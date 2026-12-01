@@ -35,6 +35,7 @@ const CHANNELS = new Set([
   'shelf:changed',
   'convert:progress',
   'share:lan-status',
+  'download:progress',
   'aura:settings-changed',
 ]);
 
@@ -194,6 +195,7 @@ contextBridge.exposeInMainWorld('island', {
     remove: (id) => ipcRenderer.invoke('shelf:remove', String(id)),
     clear: (category) => ipcRenderer.invoke('shelf:clear', category ? String(category) : 'all'),
     pickFiles: () => ipcRenderer.invoke('shelf:pick-files'),
+    readClipboardText: () => ipcRenderer.invoke('shelf:read-clipboard'),
     getFilePath: (file) => (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(file) : file?.path || ''),
   },
 
@@ -211,6 +213,13 @@ contextBridge.exposeInMainWorld('island', {
     recvBegin: (params) => ipcRenderer.invoke('p2p:recv-begin', params),
     recvChunk: (params) => ipcRenderer.invoke('p2p:recv-chunk', params),
     recvFinish: (params) => ipcRenderer.invoke('p2p:recv-finish', params),
+  },
+
+  downloader: {
+    status: () => ipcRenderer.invoke('download:status'),
+    inspect: (url) => ipcRenderer.invoke('download:inspect', String(url)),
+    start: (params) => ipcRenderer.invoke('download:start', params),
+    cancel: () => ipcRenderer.invoke('download:cancel'),
   },
 
   on: (channel, callback) => {

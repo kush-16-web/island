@@ -10,6 +10,7 @@ import IOSWeatherIcon from '../weather/IOSWeatherIcon';
 import WeatherPanel from '../weather/WeatherPanel';
 import { useWeather } from '../../hooks/useWeather';
 import { getTasks, getTaskStats } from '../../lib/tasks';
+import { shelfActions, useShelfJobs } from '../../lib/shelf-jobs';
 import { Equalizer } from '../bits';
 import TasksView from './TasksView';
 import ClipboardShelfView from './ClipboardShelfView';
@@ -63,6 +64,7 @@ export default function LauncherPanel({
   const headerTransition = getMotionTransition(MOTION.header, prefersReducedMotion);
 
   const { weather, loading: weatherLoading } = useWeather();
+  const shelfJobs = useShelfJobs();
   const [activeUtility, setActiveUtility] = useState(initialUtility);
   const [droppedClipboardItem, setDroppedClipboardItem] = useState(initialDroppedItem);
 
@@ -80,6 +82,9 @@ export default function LauncherPanel({
 
   const selectUtility = (id) => {
     setActiveUtility(id);
+    if (id !== 'clipboard' && shelfJobs.pinned) {
+      shelfActions.setPinned(false);
+    }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('island:utility-change', { detail: { activeUtility: id } }));
     }
@@ -225,8 +230,8 @@ export default function LauncherPanel({
 
   return (
     <div className="utilities-root" style={{ '--accent': (media.active && activeUtility !== 'weather') ? (accentColor || 'var(--c-info)') : 'transparent' }}>
-      {/* Top Header when viewing a detail utility (except clock, timer, and weather, which have their own continuous iOS header) */}
-      {activeUtility && activeUtility !== 'clock' && activeUtility !== 'timer' && activeUtility !== 'new_alarm' && activeUtility !== 'weather' && (
+      {/* Top Header when viewing a detail utility (except clock, timer, weather, and clipboard which have unified headers) */}
+      {activeUtility && activeUtility !== 'clock' && activeUtility !== 'timer' && activeUtility !== 'new_alarm' && activeUtility !== 'weather' && activeUtility !== 'clipboard' && (
         <div className="utilities-header">
           <div className="utilities-header__left">
             <button
@@ -653,7 +658,12 @@ export default function LauncherPanel({
                   )}
 
                   {activeUtility === 'clipboard' && (
-                    <ClipboardShelfView initialFile={droppedClipboardItem} />
+                    <ClipboardShelfView
+                      initialFile={droppedClipboardItem}
+                      onBack={() => selectUtility(null)}
+                      companionMood={companionMood}
+                      companionAnimations={companionAnimations}
+                    />
                   )}
 
                   {activeUtility === 'tasks' && (

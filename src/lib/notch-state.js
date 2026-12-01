@@ -105,6 +105,44 @@ export function evaluateNotchVisibility({
 }
 
 /**
+ * Computes content-adaptive height for Clipboard & Shelf hub views so empty
+ * states stay snug and populated grids expand smoothly.
+ */
+export function computeClipboardHubHeight(clipboardMeta) {
+  if (!clipboardMeta) return 248;
+  const {
+    subTab = 'clips',
+    itemCount = 0,
+    hasConvFile = false,
+    isImageConv = false,
+    hasShareFile = false,
+    shareMode = 'lan',
+    lanActive = false,
+    hasP2pSession = false,
+    dlHasMeta = false,
+    dlHasError = false,
+  } = clipboardMeta;
+
+  if (subTab === 'convert') {
+    if (!hasConvFile) return 212;
+    return isImageConv ? 348 : 306;
+  }
+  if (subTab === 'share') {
+    if (lanActive) return 252;
+    if (hasP2pSession) return 276;
+    if (shareMode === 'p2p') return hasShareFile ? 256 : 234;
+    return hasShareFile ? 246 : 234;
+  }
+  if (subTab === 'download') {
+    if (dlHasMeta) return 328;
+    return dlHasError ? 216 : 178;
+  }
+  if (itemCount === 0) return 206;
+  if (itemCount <= 4) return 258;
+  return 360;
+}
+
+/**
  * Computes content-driven dimensions and top-attached radii for the notch.
  */
 export function computeNotchDimensions({
@@ -113,6 +151,7 @@ export function computeNotchDimensions({
   isPeeking = false,
   mediaTitle = '',
   timerLabel = '',
+  activityLabel = '',
   tab = 'launcher',
   isLyricsFull = false,
   hasActiveMedia = false,
@@ -122,6 +161,7 @@ export function computeNotchDimensions({
   idlePrefs = null,
   measureTextFn = null,
   activeUtility = null,
+  clipboardMeta = null,
   isDropTarget = false,
 }) {
   const measure = typeof measureTextFn === 'function' ? measureTextFn : (t) => (t ? t.length * 7 : 60);
@@ -136,7 +176,7 @@ export function computeNotchDimensions({
 
   // Reactive drop target when dragging a file over the compact notch
   if (isDropTarget && notchState !== NOTCH_STATES.EXPANDED && mode !== 'hub') {
-    return { width: 316, height: 62, bottomRadius: 22 };
+    return { width: 320, height: 74, bottomRadius: 24 };
   }
 
   // Peek lip when tucked in Peek visibility mode
@@ -163,7 +203,7 @@ export function computeNotchDimensions({
         } else if (activeUtility === 'weather') {
           hubH = 352;
         } else if (activeUtility === 'clipboard') {
-          hubH = 372;
+          hubH = computeClipboardHubHeight(clipboardMeta);
         } else if (activeUtility === 'tasks') {
           hubH = 320;
         } else {
@@ -244,6 +284,11 @@ export function computeNotchDimensions({
   if (mode === 'timer') {
     const textW = Math.ceil(measure(timerLabel));
     const w = Math.min(256, Math.max(196, textW + 114));
+    return { width: w, height: 38, bottomRadius: 16 };
+  }
+  if (mode === 'activity') {
+    const textW = Math.ceil(measure(activityLabel));
+    const w = Math.min(286, Math.max(206, textW + 112));
     return { width: w, height: 38, bottomRadius: 16 };
   }
 

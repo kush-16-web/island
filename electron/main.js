@@ -48,6 +48,7 @@ const weatherService = require('./weather-service');
 const { ClipboardShelfService } = require('./clipboard-shelf');
 const { getSupportedTargets, detectMediaType, convertFile } = require('./converter');
 const { LanShareServer } = require('./share-lan');
+const { VideoDownloaderService } = require('./downloader');
 
 let geminiVoiceService = null;
 let kokoroLocalService = null;
@@ -56,6 +57,7 @@ let windowManager = null;
 let appVolumeController = null;
 let clipboardShelf = null;
 let lanShareServer = null;
+let videoDownloader = null;
 const p2pRecvStreams = new Map();
 
 // Ensure Windows taskbar grouping, Alt+Tab, and notifications use Island application identity
@@ -1348,18 +1350,21 @@ function wireIpc() {
   handle('shelf:remove', (id) => (clipboardShelf ? clipboardShelf.removeItem(id) : false));
   handle('shelf:clear', (category) => (clipboardShelf ? clipboardShelf.clear(category) : false));
   handle('shelf:pick-files', () => (clipboardShelf ? clipboardShelf.pickFiles(win) : []));
+  handle('shelf:read-clipboard', () => (clipboard ? String(clipboard.readText() || '') : ''));
 
   // Offline Image / Audio / Video Converter (Sharp + FFmpeg)
   handle('convert:inspect', (filePath) => ({
     kind: detectMediaType(filePath),
     targets: getSupportedTargets(filePath),
   }));
-  handle('convert:run', async ({ inputPath, targetFormat, quality, maxWidth }) => {
+  handle('convert:run', async ({ inputPath, targetFormat, quality, maxWidth, rotateDeg, textOverlay }) => {
     const res = await convertFile({
       inputPath,
       targetFormat,
       quality,
       maxWidth,
+      rotateDeg,
+      textOverlay,
       onProgress: (progress) => send('convert:progress', { inputPath, progress }),
     });
     if (res?.ok && res.outputPath && clipboardShelf) {
@@ -1372,6 +1377,26 @@ function wireIpc() {
   handle('share:lan-start', async (filePath) => (lanShareServer ? lanShareServer.startShare(filePath) : null));
   handle('share:lan-stop', async () => (lanShareServer ? lanShareServer.stopShare() : true));
   handle('share:lan-status', () => (lanShareServer ? lanShareServer.getStatus() : null));
+
+  // Universal Link Video & Audio Downloader (yt-dlp + bundled FFmpeg)
+  handle('download:status', () => (videoDownloader ? videoDownloader.getStatus() : { ready: false, busy: false }));
+  handle('download:inspect', async (url) => {
+    if (!videoDownloader) throw new Error('Downloader not ready');
+    return videoDownloader.inspect(url, (progress) => {
+      send('download:progress', { phase: 'setup', progress });
+    });
+  });
+  handle('download:start', async (params) => {
+    if (!videoDownloader) throw new Error('Downloader not ready');
+    const res = await videoDownloader.startDownload(params, (prog) => {
+      send('download:progress', prog);
+    });
+    if (res?.ok && res.filePath && clipboardShelf) {
+      clipboardShelf.addFile(res.filePath, 'downloaded');
+    }
+    return res;
+  });
+  handle('download:cancel', () => (videoDownloader ? videoDownloader.cancel() : false));
 
   // Chunked Local Disk I/O for WebRTC Across-the-Internet P2P File Share
   handle('p2p:stat-file', async (filePath) => {
@@ -1808,6 +1833,11 @@ if (!app.requestSingleInstanceLock()) {
     lanShareServer = new LanShareServer();
     lanShareServer.on('status', (status) => send('share:lan-status', status));
 
+    videoDownloader = new VideoDownloaderService({
+      userDataDir: app.getPath('userData'),
+      downloadsDir: app.getPath('downloads'),
+    });
+
     realtimeBroker = new RealtimeSessionBroker();
 
     globalShortcut.register(HUB_SHORTCUT, openHub);
@@ -1849,6 +1879,7 @@ if (!app.requestSingleInstanceLock()) {
     if (fullscreenWatcher) fullscreenWatcher.stop();
     if (clipboardShelf) clipboardShelf.stop();
     if (lanShareServer) lanShareServer.stopShare().catch(() => {});
+    if (videoDownloader) videoDownloader.cancel();
     if (scheduler) scheduler.stop();
     if (notifyServer) notifyServer.close();
     if (store) store.flush();

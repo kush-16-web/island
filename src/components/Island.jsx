@@ -30,6 +30,13 @@ import AmbientLiquidMetaballs from './AmbientLiquidMetaballs';
 import { useVideoAmbient, isVideoMedia } from '../hooks/useVideoAmbient';
 import { useRealtimeVoice } from '../hooks/useRealtimeVoice';
 import { getAssistantName } from '../lib/assistant';
+import {
+  useShelfJobs,
+  shelfActions,
+  getClipboardLayoutMeta,
+  getCompactLiveActivity,
+  getShelfCompanionMood,
+} from '../lib/shelf-jobs';
 
 const SIZE = {
   idle: { w: 200, h: 36 },
@@ -76,6 +83,24 @@ function CompactView({ mode, media, nextTimer, now, musicColor, playing, width }
       ) : (
         <Equalizer color={musicColor} playing={playing} />
       )}
+    </View>
+  );
+}
+
+function CompactActivityView({ activity, width }) {
+  return (
+    <View w={width} h={38} className="compact compact--activity">
+      {activity.progress != null ? (
+        <Ring fraction={activity.progress / 100} size={22} color="#ffffff" />
+      ) : (
+        <span className="notch-activity-pulse" aria-hidden="true" />
+      )}
+      <span className="compact__title">{activity.label}</span>
+      {activity.kind === 'done' ? (
+        <span className="notch-activity-badge is-done">✓</span>
+      ) : activity.progress != null ? (
+        <span className="compact__time compact__time--activity">{activity.progress}%</span>
+      ) : null}
     </View>
   );
 }
@@ -198,6 +223,7 @@ function HoverPreviewView({
   nextTimer,
   now,
   voice,
+  liveActivity = null,
   musicColor,
   isDynamicMode,
   actions,
@@ -374,6 +400,40 @@ function HoverPreviewView({
     );
   }
 
+  // Idle Hover Preview: if background Live Activity active, show compact status card
+  if (mode === 'activity' && liveActivity) {
+    return (
+      <View w={width} h={height} className="hover-preview hover-preview--timer">
+        <div className="hover-preview__row">
+          <div className="hover-preview__timer-left">
+            {liveActivity.progress != null ? (
+              <Ring fraction={liveActivity.progress / 100} size={28} color="#ffffff" />
+            ) : (
+              <span className="notch-activity-pulse" aria-hidden="true" />
+            )}
+            <div className="hover-preview__meta">
+              <div className="hover-preview__title">{liveActivity.label}</div>
+              <div className="hover-preview__sub">
+                {liveActivity.progress != null ? `${liveActivity.progress}% complete` : 'Running in background'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="hover-preview__pill-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              shelfActions.setSubTab(liveActivity.subTab || 'clips');
+              onOpenHub('launcher', 'clipboard');
+            }}
+          >
+            Open
+          </button>
+        </div>
+      </View>
+    );
+  }
+
   // Idle Hover Preview: restrained monochrome quick actions
   return (
     <View w={width} h={height} className="hover-preview hover-preview--idle">
@@ -438,6 +498,10 @@ const measureTextWidth = (text, font = '500 12.5px Geist, -apple-system, sans-se
 export default function Island() {
   const { state: s, actions } = useIsland();
   const voice = useRealtimeVoice({ media: s.media, onControl: actions.mediaControl, schedule: s.schedule });
+  const shelfJobs = useShelfJobs();
+  const liveActivity = useMemo(() => getCompactLiveActivity(shelfJobs), [shelfJobs]);
+  const shelfMood = useMemo(() => getShelfCompanionMood(shelfJobs), [shelfJobs]);
+  const clipboardMeta = useMemo(() => getClipboardLayoutMeta(shelfJobs), [shelfJobs]);
   const now = useNow(1000);
   const prefersReducedMotion = useReducedMotion();
   const { appearanceMode, isDynamic: isDynamicMode } = useThemeMode();
@@ -752,6 +816,7 @@ export default function Island() {
   if (ring) companionMood = 'timer_complete';
   else if (voice.status !== 'idle') companionMood = 'voice';
   else if (toast) companionMood = 'notification';
+  else if (shelfMood) companionMood = shelfMood;
   else if (musicArriving) companionMood = 'music_arriving';
 
   // Live position interpolation & cached lyrics for Hover Preview
@@ -774,15 +839,17 @@ export default function Island() {
   else if (hubOpen) mode = 'hub';
   else if (voice.status !== 'idle') mode = 'voice';
   else if (toast) mode = 'toast';
+  else if (liveActivity && (liveActivity.kind === 'download' || liveActivity.kind === 'convert' || liveActivity.kind === 'p2p' || liveActivity.kind === 'done')) mode = 'activity';
   else if (nextTimer && media.active) mode = 'both';
   else if (nextTimer) mode = 'timer';
   else if (media.active) mode = 'media';
+  else if (liveActivity) mode = 'activity';
 
   const { isHidden, isPeeking } = evaluateNotchVisibility({
     visibilityMode,
     notchState,
     hasActiveMedia: Boolean(media.active || media.title),
-    hasActiveTimer: Boolean(nextTimer),
+    hasActiveTimer: Boolean(nextTimer || liveActivity),
     hasActiveVoice: voice.status !== 'idle',
     hasUrgentAlert: Boolean(ring || toast),
     hovered,
@@ -825,6 +892,7 @@ export default function Island() {
     isPeeking,
     mediaTitle: media?.title || '',
     timerLabel: nextTimer?.label || '',
+    activityLabel: liveActivity?.label || '',
     tab,
     isLyricsFull,
     hasActiveMedia: media.active,
@@ -834,6 +902,7 @@ export default function Island() {
     idlePrefs,
     measureTextFn: measureTextWidth,
     activeUtility: activeLauncherUtility,
+    clipboardMeta,
     isDropTarget: isDragOverNotch,
   });
 
@@ -894,13 +963,18 @@ export default function Island() {
     pointerId: null,
   });
 
-  const openHub = useCallback((nextTab) => {
+  const openHub = useCallback((nextTab, nextUtility = undefined) => {
     clearHoverTimers();
+    if (nextUtility !== undefined) setActiveLauncherUtility(nextUtility);
     if (nextTab) setTab(nextTab);
     else if (!s.media?.active && tab === 'playing') setTab('launcher');
     setIsLyricsFull(false);
     setNotchState((prev) => transitionNotchState(prev, NOTCH_EVENTS.CLICK));
   }, [s.media?.active, tab, clearHoverTimers]);
+
+  const isPinnedOpen = hubOpen && tab === 'launcher' && activeLauncherUtility === 'clipboard' && shelfJobs.pinned;
+  const pinnedRef = useRef(isPinnedOpen);
+  pinnedRef.current = isPinnedOpen;
 
   const expandedAtRef = useRef(0);
   const prevHubOpenRef = useRef(hubOpen);
@@ -919,6 +993,7 @@ export default function Island() {
   useEffect(() => {
     if (!hubOpen) {
       setIsLyricsFull(false);
+      if (shelfJobs.pinned) shelfActions.setPinned(false);
     }
     if (prevHubOpenRef.current && !hubOpen) {
       window.island?.logLifecycle?.('hub:dismissed_session_preserved', {
@@ -926,12 +1001,13 @@ export default function Island() {
       });
     }
     prevHubOpenRef.current = hubOpen;
-  }, [hubOpen, voice.status]);
+  }, [hubOpen, voice.status, shelfJobs.pinned]);
 
   // Click-outside dismissal: when the OS window blurs (user clicked Chrome, desktop, taskbar)
   useEffect(() => {
     if (!window.island?.on) return undefined;
     return window.island.on('window:blur', () => {
+      if (pinnedRef.current) return;
       // Grace period: ignore blur events that arrive right as the window is expanding (within 450ms)
       if (Date.now() - expandedAtRef.current < 450) {
         window.island?.logLifecycle?.('window:blur:ignored_grace_period', {
@@ -948,6 +1024,7 @@ export default function Island() {
   useEffect(() => {
     if (!hubOpen) return undefined;
     const onWindowPointerDown = (e) => {
+      if (pinnedRef.current) return;
       const el = e.target instanceof Element ? e.target : e.target?.parentElement;
       if (!el || (!el.closest('.island') && !el.closest('.pet-container') && !el.closest('.lyrics-settings-popover') && !el.closest('.np__lyrics-popover') && !el.closest('[data-hit]'))) {
         window.island?.logLifecycle?.('hub:dismiss_pointerdown_outside');
@@ -1162,7 +1239,10 @@ export default function Island() {
     if (notchState === NOTCH_STATES.EXPANDED || mode === 'hub') return;
 
     // Expand into corresponding Hub control center tab
-    if (mode === 'idle') openHub('launcher');
+    if (mode === 'activity') {
+      if (liveActivity?.subTab) shelfActions.setSubTab(liveActivity.subTab);
+      openHub('launcher', 'clipboard');
+    } else if (mode === 'idle') openHub('launcher');
     else if (mode === 'voice') openHub('voice');
     else if (mode === 'media' || mode === 'both') openHub('launcher');
     else if (mode === 'timer') openHub('clock');
@@ -1188,14 +1268,18 @@ export default function Island() {
   let view;
   if (isDragOverNotch && notchState !== NOTCH_STATES.EXPANDED && mode !== 'hub') {
     view = (
-      <View w={width} h={height} className="notch-drop-zone">
-        <span className="notch-drop-zone__icon">
-          <Icon.Share width={16} height={16} />
-        </span>
-        <span className="notch-drop-zone__text">
-          <span className="notch-drop-zone__title">Drop into Island</span>
-          <span className="notch-drop-zone__sub">Stash · Convert Offline · Share QR</span>
-        </span>
+      <View w={width} h={height} className="notch-drop-zone notch-drop-zone--reactive">
+        <div className="notch-drop-zone__eyes">
+          <CompanionEyes
+            mood="music_arriving"
+            size="sm"
+            animationsEnabled={idleFlags.companionAnimations}
+          />
+        </div>
+        <div className="notch-drop-zone__tray">
+          <Icon.Download width={13} height={13} />
+          <span className="notch-drop-zone__tray-label">Drop to Stash · Convert · Share</span>
+        </div>
       </View>
     );
   } else if (isPeeking && notchState === NOTCH_STATES.COMPACT && mode !== 'ring' && mode !== 'toast') {
@@ -1245,6 +1329,7 @@ export default function Island() {
         nextTimer={nextTimer}
         now={now}
         voice={voice}
+        liveActivity={liveActivity}
         musicColor={musicColor}
         isDynamicMode={isDynamicMode}
         actions={actions}
@@ -1264,6 +1349,8 @@ export default function Island() {
     );
   } else if (mode === 'voice') {
     view = <CompactVoiceView voice={voice} width={width} />;
+  } else if (mode === 'activity' && liveActivity) {
+    view = <CompactActivityView activity={liveActivity} width={width} />;
   } else if (mode === 'idle') {
     view = (
       <View w="100%" h={height} className={`idle idle--notch${idleFlags.showEyes ? ' has-centered-eyes' : ''}`}>

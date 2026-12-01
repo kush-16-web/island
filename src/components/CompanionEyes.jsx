@@ -118,6 +118,7 @@ export default function CompanionEyes({
   const [isBlinking, setIsBlinking] = useState(false);
   const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const [headBop, setHeadBop] = useState(0);
+  const [scanPhase, setScanPhase] = useState(0);
   const blinkTimerRef = useRef(null);
   const inactivityTimerRef = useRef(null);
   const lastCursorRef = useRef({ x: null, y: null, ts: 0 });
@@ -256,6 +257,18 @@ export default function CompanionEyes({
     };
   }, [canAnimate, maxOffset]);
 
+  // Periodic lightweight animation tick for active 'working' scan gaze
+  useEffect(() => {
+    if (!canAnimate || mood !== 'working') {
+      setScanPhase(0);
+      return undefined;
+    }
+    const id = setInterval(() => {
+      setScanPhase((prev) => prev + 0.36);
+    }, 80);
+    return () => clearInterval(id);
+  }, [canAnimate, mood]);
+
   // Determine active expression glyph:
   // While playing music, STAY consistently in happy smiling arches ^ ^ (⌒ ⌒)! No rapid switching!
   let eyeType = 'capsule';
@@ -263,8 +276,8 @@ export default function CompanionEyes({
     eyeType = 'squint'; // > <
   } else if (mood === 'timer_complete') {
     eyeType = 'sleep'; // - -
-  } else if (mood === 'music' || mood === 'vibing') {
-    eyeType = 'happy'; // Stably happy smiling arches ^ ^ during music playback
+  } else if (mood === 'music' || mood === 'vibing' || mood === 'happy') {
+    eyeType = 'happy'; // Stably happy smiling arches ^ ^
   }
 
   // Combine cursor gaze with contextual mood expression
@@ -276,7 +289,14 @@ export default function CompanionEyes({
   let eyeRotate = 0;
 
   if (canAnimate) {
-    if (mood === 'music' || mood === 'vibing') {
+    if (mood === 'working') {
+      offsetX = Math.sin(scanPhase) * maxOffset * 0.95;
+      offsetY = -0.3;
+      eyeScaleY = isBlinking ? 0.08 : 1.06;
+    } else if (mood === 'patient') {
+      eyeScaleY = isBlinking ? 0.08 : 0.48;
+      offsetY = 1.2;
+    } else if (mood === 'music' || mood === 'vibing') {
       if (offsetX === 0 && offsetY === 0) {
         offsetY = 1.0; // Sweet listening gaze tilted downward towards lyrics
       }

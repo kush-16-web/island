@@ -10,7 +10,7 @@ const VIDEO_INPUTS = new Set(['.mp4', '.mkv', '.mov', '.webm', '.avi', '.m4v', '
 
 const IMAGE_TARGETS = ['png', 'jpg', 'webp', 'avif', 'gif', 'ico', 'tiff'];
 const AUDIO_TARGETS = ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac'];
-const VIDEO_TARGETS = ['mp4', 'webm', 'gif', 'mp3', 'wav'];
+const VIDEO_TARGETS = ['mp4', 'webm', 'gif', 'mp3', 'wav', 'm4a', 'flac'];
 
 function detectMediaType(filePath) {
   const ext = path.extname(String(filePath || '')).toLowerCase();
@@ -64,20 +64,81 @@ function wrapPngAsIco(pngBuffer, width = 256, height = 256) {
   return Buffer.concat([header, entry, pngBuffer]);
 }
 
-async function convertImage({ inputPath, targetFormat, quality = 88, maxWidth = 0, outputPath }) {
+function escapeXmlText(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildTextOverlaySvg(width, height, overlay) {
+  const text = String(overlay?.text || '').trim();
+  if (!text || width < 16 || height < 16) return null;
+
+  const sizeKey = overlay.size || 'md';
+  const ratio = sizeKey === 'sm' ? 0.045 : sizeKey === 'lg' ? 0.095 : 0.068;
+  const fontSize = Math.max(16, Math.min(180, Math.round(Math.min(width, height) * ratio)));
+  const pos = overlay.position || 'bottom';
+  const padY = Math.round(height * 0.08);
+  const y = pos === 'top' ? padY + fontSize : pos === 'center' ? Math.round(height / 2 + fontSize * 0.35) : height - padY;
+  const isPill = overlay.style === 'pill';
+
+  const approxCharW = fontSize * 0.56;
+  const textW = Math.min(width - 24, Math.max(fontSize * 2, Math.round(text.length * approxCharW)));
+  const pillPadX = Math.round(fontSize * 0.6);
+  const pillPadY = Math.round(fontSize * 0.32);
+  const pillW = Math.min(width - 12, textW + pillPadX * 2);
+  const pillH = Math.round(fontSize * 1.25 + pillPadY * 2);
+  const pillX = Math.round((width - pillW) / 2);
+  const pillY = Math.round(y - fontSize * 0.92 - pillPadY);
+
+  const safeText = escapeXmlText(text);
+  const pillRect = isPill
+    ? `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="${Math.round(pillH / 2)}" fill="rgba(0,0,0,0.68)" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>`
+    : '';
+  const filterDef = isPill
+    ? ''
+    : '<defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.85"/></filter></defs>';
+  const textFilter = isPill ? '' : ' filter="url(#sh)"';
+
+  return Buffer.from(
+    `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">${filterDef}${pillRect}<text x="50%" y="${y}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="${fontSize}" font-weight="700" fill="#ffffff"${textFilter}>${safeText}</text></svg>`
+  );
+}
+
+async function convertImage({ inputPath, targetFormat, quality = 88, maxWidth = 0, rotateDeg = 0, textOverlay = null, outputPath }) {
   const sharp = require('sharp');
   const fmt = String(targetFormat || 'png').toLowerCase().trim();
   const q = Math.max(10, Math.min(100, Number(quality) || 88));
+  const rot = ((Number(rotateDeg) || 0) % 360 + 360) % 360;
 
-  let pipeline = sharp(inputPath, { animated: fmt === 'gif' || fmt === 'webp' }).rotate();
+  let baseBuf = null;
+  if (rot !== 0) {
+    const oriented = await sharp(inputPath).rotate().toBuffer();
+    baseBuf = oriented;
+  }
+
+  let pipeline = baseBuf
+    ? sharp(baseBuf).rotate(rot)
+    : sharp(inputPath, { animated: fmt === 'gif' || fmt === 'webp' }).rotate();
+
   const widthLimit = Number(maxWidth) || 0;
   if (widthLimit > 0) {
     pipeline = pipeline.resize({ width: widthLimit, withoutEnlargement: true });
   }
 
+  if (textOverlay?.text && String(textOverlay.text).trim() && fmt !== 'ico') {
+    const { data, info } = await pipeline.png().toBuffer({ resolveWithObject: true });
+    const svgBuf = buildTextOverlaySvg(info.width, info.height, textOverlay);
+    pipeline = sharp(data);
+    if (svgBuf) {
+      pipeline = pipeline.composite([{ input: svgBuf, top: 0, left: 0 }]);
+    }
+  }
+
   if (fmt === 'ico') {
-    const pngBuf = await sharp(inputPath)
-      .rotate()
+    const pngBuf = await (baseBuf ? sharp(baseBuf).rotate(rot) : sharp(inputPath).rotate())
       .resize(256, 256, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .png()
       .toBuffer();
@@ -172,7 +233,7 @@ function convertWithFfmpeg({ inputPath, targetFormat, quality = 88, outputPath, 
   return new Promise((resolve, reject) => {
     const ffmpegBin = resolveFfmpegPath();
     if (!ffmpegBin || !fs.existsSync(ffmpegBin)) {
-      reject(new Error('FFmpeg binary not available'));
+      reject(new Error('Media converter engine unavailable'));
       return;
     }
 
@@ -212,13 +273,22 @@ function convertWithFfmpeg({ inputPath, targetFormat, quality = 88, outputPath, 
       if (code === 0 && fs.existsSync(outputPath)) {
         resolve({ ok: true, outputPath, sizeBytes: fs.statSync(outputPath).size });
       } else {
-        reject(new Error(`FFmpeg exited with code ${code}: ${stderrTail.slice(-300)}`));
+        reject(new Error('Could not convert this media file. Try another format or file.'));
       }
     });
   });
 }
 
-async function convertFile({ inputPath, targetFormat, quality = 88, maxWidth = 0, outputDir = null, onProgress = null }) {
+async function convertFile({
+  inputPath,
+  targetFormat,
+  quality = 88,
+  maxWidth = 0,
+  rotateDeg = 0,
+  textOverlay = null,
+  outputDir = null,
+  onProgress = null,
+}) {
   if (!inputPath || !fs.existsSync(inputPath)) {
     throw new Error('Input file not found');
   }
@@ -236,7 +306,7 @@ async function convertFile({ inputPath, targetFormat, quality = 88, maxWidth = 0
   if (typeof onProgress === 'function') onProgress(5);
 
   if (kind === 'image') {
-    const res = await convertImage({ inputPath, targetFormat: fmt, quality, maxWidth, outputPath });
+    const res = await convertImage({ inputPath, targetFormat: fmt, quality, maxWidth, rotateDeg, textOverlay, outputPath });
     if (typeof onProgress === 'function') onProgress(100);
     return { ...res, kind, targetFormat: fmt };
   }
