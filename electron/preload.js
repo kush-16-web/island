@@ -31,6 +31,7 @@ const CHANNELS = new Set([
   'notch:visibility-changed',
   'notch:reveal',
   'media:volume-changed',
+  'media:source-mode-changed',
   'aura:settings-changed',
 ]);
 
@@ -156,6 +157,8 @@ contextBridge.exposeInMainWorld('island', {
     getVolume: () => ipcRenderer.invoke('media:get-volume'),
     setVolume: (level) => ipcRenderer.invoke('media:set-volume', Number(level)),
     setMute: (muted) => ipcRenderer.invoke('media:set-mute', Boolean(muted)),
+    getSourceMode: () => ipcRenderer.invoke('media:get-source-mode'),
+    setSourceMode: (mode) => ipcRenderer.invoke('media:set-source-mode', String(mode)),
     openUrl: (url) => ipcRenderer.send('media:open-url', String(url)),
     getVideoSourceId: () => ipcRenderer.invoke('video:get-source-id'),
     resolveYouTubeId: (query) => ipcRenderer.invoke('video:resolve-youtube-id', query),

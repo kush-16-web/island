@@ -58,7 +58,10 @@ class FullscreenWatcher extends EventEmitter {
       }
     });
 
-    child.stderr.on('data', () => {});
+    child.stderr.on('data', (chunk) => {
+      const msg = String(chunk || '').trim();
+      if (msg) console.warn('[fullscreen]', msg);
+    });
     child.on('error', (err) => console.warn('[fullscreen] watcher error:', err.message));
     child.on('exit', () => {
       if (this.child === child) this.child = null;

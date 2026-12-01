@@ -18,79 +18,81 @@ export function IOSWeatherIcon({
   isDay = true,
   size = 24,
   animated = false,
+  monochrome = false,
   className = '',
   ...props
 }) {
   const c = Number(code) || 0;
   const animClass = animated ? 'ios-sf-icon--animated' : '';
-  const rootClass = `ios-sf-icon ${animClass} ${className}`.trim();
+  const monoClass = monochrome ? 'ios-sf-icon--mono' : '';
+  const rootClass = `ios-sf-icon ${animClass} ${monoClass} ${className}`.trim();
 
   // WMO Condition Mapping:
   // 0: Clear
   if (c === 0) {
     return isDay ? (
-      <SFSunIcon size={size} className={rootClass} {...props} />
+      <SFSunIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
     ) : (
-      <SFMoonIcon size={size} className={rootClass} {...props} />
+      <SFMoonIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
     );
   }
 
   // 1, 2: Mainly Clear / Partly Cloudy
   if (c === 1 || c === 2) {
     return isDay ? (
-      <SFCloudSunIcon size={size} className={rootClass} {...props} />
+      <SFCloudSunIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
     ) : (
-      <SFCloudMoonIcon size={size} className={rootClass} {...props} />
+      <SFCloudMoonIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
     );
   }
 
   // 3: Overcast / Cloudy
   if (c === 3) {
-    return <SFCloudIcon size={size} className={rootClass} {...props} />;
+    return <SFCloudIcon size={size} monochrome={monochrome} className={rootClass} {...props} />;
   }
 
   // 45, 48: Fog / Mist / Haze
   if (c === 45 || c === 48) {
-    return <SFFogIcon size={size} className={rootClass} {...props} />;
+    return <SFFogIcon size={size} monochrome={monochrome} className={rootClass} {...props} />;
   }
 
   // 51, 53, 55: Drizzle
   if (c >= 51 && c <= 55) {
-    return <SFDrizzleIcon size={size} className={rootClass} {...props} />;
+    return <SFDrizzleIcon size={size} monochrome={monochrome} className={rootClass} {...props} />;
   }
 
   // 61, 63, 65, 80, 81, 82: Rain / Showers
   if ((c >= 61 && c <= 65) || (c >= 80 && c <= 82)) {
     return isDay && c <= 63 ? (
-      <SFCloudSunRainIcon size={size} className={rootClass} {...props} />
+      <SFCloudSunRainIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
     ) : (
-      <SFRainIcon size={size} className={rootClass} {...props} />
+      <SFRainIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
     );
   }
 
   // 71, 73, 75, 77, 85, 86: Snow
   if ((c >= 71 && c <= 77) || c === 85 || c === 86) {
-    return <SFSnowIcon size={size} className={rootClass} {...props} />;
+    return <SFSnowIcon size={size} monochrome={monochrome} className={rootClass} {...props} />;
   }
 
   // 95, 96, 99: Thunderstorm
   if (c >= 95) {
-    return <SFThunderstormIcon size={size} className={rootClass} {...props} />;
+    return <SFThunderstormIcon size={size} monochrome={monochrome} className={rootClass} {...props} />;
   }
 
   return isDay ? (
-    <SFCloudSunIcon size={size} className={rootClass} {...props} />
+    <SFCloudSunIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
   ) : (
-    <SFCloudMoonIcon size={size} className={rootClass} {...props} />
+    <SFCloudMoonIcon size={size} monochrome={monochrome} className={rootClass} {...props} />
   );
 }
 
 // ============================================================================
 // 1. SUN (Apple / Windows 11 Volumetric Glowing 3D Orb)
 // ============================================================================
-export function SFSunIcon({ size = 24, className = '', ...props }) {
-  const gradId = `sf-sun-grad-${size}`;
-  const auraId = `sf-sun-aura-${size}`;
+export function SFSunIcon({ size = 24, monochrome = false, className = '', ...props }) {
+  const gradId = `sf-sun-grad-${size}-${monochrome ? 'm' : 'c'}`;
+  const auraId = `sf-sun-aura-${size}-${monochrome ? 'm' : 'c'}`;
   return (
     <svg
       width={size}
@@ -104,15 +106,35 @@ export function SFSunIcon({ size = 24, className = '', ...props }) {
     >
       <defs>
         <radialGradient id={gradId} cx="36%" cy="32%" r="68%">
-          <stop offset="0%" stopColor="#FFF275" />
-          <stop offset="30%" stopColor="#FFAE19" />
-          <stop offset="70%" stopColor="#F97316" />
-          <stop offset="100%" stopColor="#EA580C" />
+          {monochrome ? (
+            <>
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="65%" stopColor="#F4F4F5" />
+              <stop offset="100%" stopColor="#D4D4D8" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#FFF275" />
+              <stop offset="30%" stopColor="#FFAE19" />
+              <stop offset="70%" stopColor="#F97316" />
+              <stop offset="100%" stopColor="#EA580C" />
+            </>
+          )}
         </radialGradient>
         <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="rgba(249, 115, 22, 0.45)" />
-          <stop offset="65%" stopColor="rgba(249, 115, 22, 0.15)" />
-          <stop offset="100%" stopColor="rgba(249, 115, 22, 0)" />
+          {monochrome ? (
+            <>
+              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.25)" />
+              <stop offset="65%" stopColor="rgba(255, 255, 255, 0.08)" />
+              <stop offset="100%" stopColor="rgba(255, 255, 255, 0)" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="rgba(249, 115, 22, 0.45)" />
+              <stop offset="65%" stopColor="rgba(249, 115, 22, 0.15)" />
+              <stop offset="100%" stopColor="rgba(249, 115, 22, 0)" />
+            </>
+          )}
         </radialGradient>
       </defs>
       {/* Soft atmospheric ambient glow */}
@@ -120,9 +142,9 @@ export function SFSunIcon({ size = 24, className = '', ...props }) {
       {/* 3D Volumetric Sun Sphere */}
       <circle cx="24" cy="24" r="14" fill={`url(#${gradId})`} />
       {/* Subtle organic light sheen */}
-      <ellipse cx="20" cy="18" rx="6" ry="4" fill="rgba(255, 255, 255, 0.28)" transform="rotate(-20 20 18)" />
+      <ellipse cx="20" cy="18" rx="6" ry="4" fill={monochrome ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.28)'} transform="rotate(-20 20 18)" />
       {/* Radiant Apple Ray Accents */}
-      <g stroke="#FFAE19" strokeWidth="2.2" strokeLinecap="round" opacity="0.8">
+      <g stroke={monochrome ? '#FFFFFF' : '#FFAE19'} strokeWidth="2.2" strokeLinecap="round" opacity={monochrome ? '0.9' : '0.8'}>
         <line x1="24" y1="3.5" x2="24" y2="6.5" />
         <line x1="24" y1="41.5" x2="24" y2="44.5" />
         <line x1="3.5" y1="24" x2="6.5" y2="24" />
@@ -139,8 +161,8 @@ export function SFSunIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 2. MOON (SF Symbol: moon.stars.fill)
 // ============================================================================
-export function SFMoonIcon({ size = 24, className = '', ...props }) {
-  const gradId = `sf-moon-grad-${size}`;
+export function SFMoonIcon({ size = 24, monochrome = false, className = '', ...props }) {
+  const gradId = `sf-moon-grad-${size}-${monochrome ? 'm' : 'c'}`;
   return (
     <svg
       width={size}
@@ -154,9 +176,18 @@ export function SFMoonIcon({ size = 24, className = '', ...props }) {
     >
       <defs>
         <linearGradient id={gradId} x1="2" y1="3" x2="18" y2="21" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFBEB" />
-          <stop offset="35%" stopColor="#FDE68A" />
-          <stop offset="100%" stopColor="#F59E0B" />
+          {monochrome ? (
+            <>
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#D4D4D8" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#FFFBEB" />
+              <stop offset="35%" stopColor="#FDE68A" />
+              <stop offset="100%" stopColor="#F59E0B" />
+            </>
+          )}
         </linearGradient>
       </defs>
       {/* Centered Apple SF Symbols Moon Crescent */}
@@ -166,7 +197,7 @@ export function SFMoonIcon({ size = 24, className = '', ...props }) {
       />
       {/* 4-point sparkle stars */}
       <path d="M17.5 2.5L18.1 4L19.6 4.6L18.1 5.2L17.5 6.7L16.9 5.2L15.4 4.6L16.9 4L17.5 2.5Z" fill="#FFFFFF" />
-      <path d="M20.2 9L20.6 9.8L21.4 10.2L20.6 10.6L20.2 11.4L19.8 10.6L19 10.2L19.8 9.8L20.2 9Z" fill="#FDE68A" opacity="0.9" />
+      <path d="M20.2 9L20.6 9.8L21.4 10.2L20.6 10.6L20.2 11.4L19.8 10.6L19 10.2L19.8 9.8L20.2 9Z" fill={monochrome ? '#FFFFFF' : '#FDE68A'} opacity="0.9" />
     </svg>
   );
 }
@@ -174,8 +205,8 @@ export function SFMoonIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 3. CLOUD SUN (SF Symbol: cloud.sun.fill)
 // ============================================================================
-export function SFCloudSunIcon({ size = 24, className = '', ...props }) {
-  const gradId = `sf-cloud-sun-${size}`;
+export function SFCloudSunIcon({ size = 24, monochrome = false, className = '', ...props }) {
+  const gradId = `sf-cloud-sun-${size}-${monochrome ? 'm' : 'c'}`;
   return (
     <svg
       width={size}
@@ -189,15 +220,24 @@ export function SFCloudSunIcon({ size = 24, className = '', ...props }) {
     >
       <defs>
         <radialGradient id={gradId} cx="36%" cy="32%" r="68%">
-          <stop offset="0%" stopColor="#FFF275" />
-          <stop offset="30%" stopColor="#FFAE19" />
-          <stop offset="70%" stopColor="#F97316" />
-          <stop offset="100%" stopColor="#EA580C" />
+          {monochrome ? (
+            <>
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#D4D4D8" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#FFF275" />
+              <stop offset="30%" stopColor="#FFAE19" />
+              <stop offset="70%" stopColor="#F97316" />
+              <stop offset="100%" stopColor="#EA580C" />
+            </>
+          )}
         </radialGradient>
       </defs>
       {/* Sun Background */}
       <circle cx="31" cy="17" r="8" fill={`url(#${gradId})`} />
-      <g stroke="#FFAE19" strokeWidth="2.2" strokeLinecap="round" opacity="0.85">
+      <g stroke={monochrome ? '#FFFFFF' : '#FFAE19'} strokeWidth="2.2" strokeLinecap="round" opacity="0.85">
         <line x1="31" y1="4.5" x2="31" y2="7.5" />
         <line x1="39.8" y1="8.2" x2="37.6" y2="10.4" />
         <line x1="43.5" y1="17" x2="40.5" y2="17" />
@@ -206,7 +246,7 @@ export function SFCloudSunIcon({ size = 24, className = '', ...props }) {
       {/* Front Cloud */}
       <path
         d="M16.5 38C12.9 38 10 35.1 10 31.5C10 28.2 12.4 25.4 15.6 25C16.5 20.5 20.4 17 25.2 17C30.7 17 35.3 21.3 35.6 26.8C38.6 27.3 41 29.9 41 33C41 36.3 38.3 39 35 39L16.5 38Z"
-        fill="rgba(255, 255, 255, 0.92)"
+        fill={monochrome ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.92)'}
       />
     </svg>
   );
@@ -215,8 +255,8 @@ export function SFCloudSunIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 4. CLOUD MOON (SF Symbol: cloud.moon.fill)
 // ============================================================================
-export function SFCloudMoonIcon({ size = 24, className = '', ...props }) {
-  const gradId = `sf-cloud-moon-grad-${size}`;
+export function SFCloudMoonIcon({ size = 24, monochrome = false, className = '', ...props }) {
+  const gradId = `sf-cloud-moon-grad-${size}-${monochrome ? 'm' : 'c'}`;
   return (
     <svg
       width={size}
@@ -230,9 +270,18 @@ export function SFCloudMoonIcon({ size = 24, className = '', ...props }) {
     >
       <defs>
         <linearGradient id={gradId} x1="12" y1="3" x2="21" y2="13" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFBEB" />
-          <stop offset="50%" stopColor="#FDE68A" />
-          <stop offset="100%" stopColor="#F59E0B" />
+          {monochrome ? (
+            <>
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="100%" stopColor="#D4D4D8" />
+            </>
+          ) : (
+            <>
+              <stop offset="0%" stopColor="#FFFBEB" />
+              <stop offset="50%" stopColor="#FDE68A" />
+              <stop offset="100%" stopColor="#F59E0B" />
+            </>
+          )}
         </linearGradient>
       </defs>
       {/* Moon Background Peeking Over Cloud */}
@@ -252,7 +301,7 @@ export function SFCloudMoonIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 5. CLOUD (SF Symbol: cloud.fill)
 // ============================================================================
-export function SFCloudIcon({ size = 24, className = '', ...props }) {
+export function SFCloudIcon({ size = 24, monochrome = false, className = '', ...props }) {
   return (
     <svg
       width={size}
@@ -266,7 +315,7 @@ export function SFCloudIcon({ size = 24, className = '', ...props }) {
     >
       <path
         d="M16.5 37C12.9 37 10 34.1 10 30.5C10 27.2 12.4 24.4 15.6 24C16.5 19.5 20.4 16 25.2 16C30.7 16 35.3 20.3 35.6 25.8C38.6 26.3 41 28.9 41 32C41 35.3 38.3 38 35 38L16.5 37Z"
-        fill="rgba(255, 255, 255, 0.88)"
+        fill={monochrome ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.88)'}
       />
     </svg>
   );
@@ -275,7 +324,7 @@ export function SFCloudIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 6. RAIN (SF Symbol: cloud.rain.fill)
 // ============================================================================
-export function SFRainIcon({ size = 24, className = '', ...props }) {
+export function SFRainIcon({ size = 24, monochrome = false, className = '', ...props }) {
   return (
     <svg
       width={size}
@@ -289,10 +338,10 @@ export function SFRainIcon({ size = 24, className = '', ...props }) {
     >
       <path
         d="M16.5 33C12.9 33 10 30.1 10 26.5C10 23.2 12.4 20.4 15.6 20C16.5 15.5 20.4 12 25.2 12C30.7 12 35.3 16.3 35.6 21.8C38.6 22.3 41 24.9 41 28C41 31.3 38.3 34 35 34L16.5 33Z"
-        fill="rgba(255, 255, 255, 0.85)"
+        fill={monochrome ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.85)'}
       />
       {/* 3 Razor-Thin Rain Streaks */}
-      <g stroke="#38BDF8" strokeWidth="2.4" strokeLinecap="round">
+      <g stroke={monochrome ? 'rgba(255, 255, 255, 0.78)' : '#38BDF8'} strokeWidth="2.4" strokeLinecap="round">
         <line x1="17" y1="36" x2="14" y2="43" />
         <line x1="25" y1="36" x2="22" y2="43" />
         <line x1="33" y1="36" x2="30" y2="43" />
@@ -304,7 +353,7 @@ export function SFRainIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 7. SUN RAIN (SF Symbol: cloud.sun.rain.fill)
 // ============================================================================
-export function SFCloudSunRainIcon({ size = 24, className = '', ...props }) {
+export function SFCloudSunRainIcon({ size = 24, monochrome = false, className = '', ...props }) {
   return (
     <svg
       width={size}
@@ -316,12 +365,12 @@ export function SFCloudSunRainIcon({ size = 24, className = '', ...props }) {
       aria-label="Scattered Showers"
       {...props}
     >
-      <circle cx="31" cy="15" r="6.5" fill="#FDBA74" />
+      <circle cx="31" cy="15" r="6.5" fill={monochrome ? 'rgba(255, 255, 255, 0.82)' : '#FDBA74'} />
       <path
         d="M16.5 33C12.9 33 10 30.1 10 26.5C10 23.2 12.4 20.4 15.6 20C16.5 15.5 20.4 12 25.2 12C30.7 12 35.3 16.3 35.6 21.8C38.6 22.3 41 24.9 41 28C41 31.3 38.3 34 35 34L16.5 33Z"
-        fill="rgba(255, 255, 255, 0.88)"
+        fill={monochrome ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.88)'}
       />
-      <g stroke="#38BDF8" strokeWidth="2.2" strokeLinecap="round">
+      <g stroke={monochrome ? 'rgba(255, 255, 255, 0.78)' : '#38BDF8'} strokeWidth="2.2" strokeLinecap="round">
         <line x1="18" y1="36" x2="15.5" y2="42" />
         <line x1="26" y1="36" x2="23.5" y2="42" />
       </g>
@@ -332,7 +381,7 @@ export function SFCloudSunRainIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 8. DRIZZLE (SF Symbol: cloud.drizzle.fill)
 // ============================================================================
-export function SFDrizzleIcon({ size = 24, className = '', ...props }) {
+export function SFDrizzleIcon({ size = 24, monochrome = false, className = '', ...props }) {
   return (
     <svg
       width={size}
@@ -346,11 +395,11 @@ export function SFDrizzleIcon({ size = 24, className = '', ...props }) {
     >
       <path
         d="M16.5 33C12.9 33 10 30.1 10 26.5C10 23.2 12.4 20.4 15.6 20C16.5 15.5 20.4 12 25.2 12C30.7 12 35.3 16.3 35.6 21.8C38.6 22.3 41 24.9 41 28C41 31.3 38.3 34 35 34L16.5 33Z"
-        fill="rgba(255, 255, 255, 0.85)"
+        fill={monochrome ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.85)'}
       />
-      <circle cx="17" cy="38" r="1.6" fill="#38BDF8" />
-      <circle cx="24" cy="40.5" r="1.6" fill="#38BDF8" />
-      <circle cx="31" cy="38" r="1.6" fill="#38BDF8" />
+      <circle cx="17" cy="38" r="1.6" fill={monochrome ? 'rgba(255, 255, 255, 0.78)' : '#38BDF8'} />
+      <circle cx="24" cy="40.5" r="1.6" fill={monochrome ? 'rgba(255, 255, 255, 0.78)' : '#38BDF8'} />
+      <circle cx="31" cy="38" r="1.6" fill={monochrome ? 'rgba(255, 255, 255, 0.78)' : '#38BDF8'} />
     </svg>
   );
 }
@@ -358,7 +407,7 @@ export function SFDrizzleIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 9. THUNDERSTORM (SF Symbol: cloud.bolt.fill)
 // ============================================================================
-export function SFThunderstormIcon({ size = 24, className = '', ...props }) {
+export function SFThunderstormIcon({ size = 24, monochrome = false, className = '', ...props }) {
   return (
     <svg
       width={size}
@@ -372,9 +421,9 @@ export function SFThunderstormIcon({ size = 24, className = '', ...props }) {
     >
       <path
         d="M16.5 32C12.9 32 10 29.1 10 25.5C10 22.2 12.4 19.4 15.6 19C16.5 14.5 20.4 11 25.2 11C30.7 11 35.3 15.3 35.6 20.8C38.6 21.3 41 23.9 41 27C41 30.3 38.3 33 35 33L16.5 32Z"
-        fill="rgba(203, 213, 225, 0.85)"
+        fill={monochrome ? 'rgba(255, 255, 255, 0.90)' : 'rgba(203, 213, 225, 0.85)'}
       />
-      <path d="M25 24L18 34H24L22 43L31 31H25L28 24H25Z" fill="#FACC15" />
+      <path d="M25 24L18 34H24L22 43L31 31H25L28 24H25Z" fill={monochrome ? '#FFFFFF' : '#FACC15'} />
     </svg>
   );
 }
@@ -382,7 +431,7 @@ export function SFThunderstormIcon({ size = 24, className = '', ...props }) {
 // ============================================================================
 // 10. SNOW (SF Symbol: snowflake)
 // ============================================================================
-export function SFSnowIcon({ size = 24, className = '', ...props }) {
+export function SFSnowIcon({ size = 24, monochrome = false, className = '', ...props }) {
   return (
     <svg
       width={size}
@@ -396,9 +445,9 @@ export function SFSnowIcon({ size = 24, className = '', ...props }) {
     >
       <path
         d="M16.5 32C12.9 32 10 29.1 10 25.5C10 22.2 12.4 19.4 15.6 19C16.5 14.5 20.4 11 25.2 11C30.7 11 35.3 15.3 35.6 20.8C38.6 21.3 41 23.9 41 27C41 30.3 38.3 33 35 33L16.5 32Z"
-        fill="rgba(255, 255, 255, 0.88)"
+        fill={monochrome ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.88)'}
       />
-      <g stroke="#BAE6FD" strokeWidth="1.8" strokeLinecap="round">
+      <g stroke={monochrome ? 'rgba(255, 255, 255, 0.82)' : '#BAE6FD'} strokeWidth="1.8" strokeLinecap="round">
         <line x1="16" y1="36" x2="16" y2="42" />
         <line x1="13" y1="39" x2="19" y2="39" />
         <line x1="25" y1="37" x2="25" y2="43" />

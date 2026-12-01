@@ -16,6 +16,108 @@ const KNOWN_APPS = [
   [/musicbee/i, 'MusicBee'],
 ];
 
+const DEDICATED_MUSIC_APP_RE =
+  /cinhimbnkkaohfgiekfkjhmbdcndachm|youtubemusic|youtube-music|music\.youtube|spotify|applemusic|itunes|amazonmusic|musicbee|zunemusic|foobar|aimp|tidal|deezer|winamp|qobuz|soundcloud|mediaplayer/i;
+
+const BROWSER_APP_RE =
+  /chrome|msedge|edge|firefox|brave|opera|vivaldi|arc|waterfox|zen/i;
+
+const NON_MUSIC_TITLES_RE =
+  /^(instagram|reels?|tiktok|facebook|twitter|x|whatsapp|discord|netflix|prime video|hotstar|jiocinema|twitch|youtube shorts|shorts|google meet|zoom|microsoft teams)$/i;
+
+const VALID_SOURCE_MODES = new Set(['smart', 'music_only', 'all']);
+
+function normalizeSourceMode(mode) {
+  const m = String(mode || 'smart').toLowerCase().trim();
+  return VALID_SOURCE_MODES.has(m) ? m : 'smart';
+}
+
+function isDedicatedMusicApp(rawAppId) {
+  return DEDICATED_MUSIC_APP_RE.test(String(rawAppId || ''));
+}
+
+function isBrowserApp(rawAppId) {
+  const id = String(rawAppId || '');
+  if (!id || isDedicatedMusicApp(id)) return false;
+  return BROWSER_APP_RE.test(id);
+}
+
+function isKnownNonMusicClip(rawSession) {
+  if (!rawSession || !isBrowserApp(rawSession.app)) return false;
+  const title = cleanText(rawSession.title, 200);
+  const artist = cleanText(rawSession.artist, 200);
+  const dur = Number(rawSession.dur) || 0;
+
+  // Short browser clips (Instagram Reels, YouTube Shorts, X clips, autoplay previews)
+  if (dur > 0 && dur <= 50) return true;
+
+  // Bare social/streaming/meeting titles with no artist metadata
+  if (!artist && (!title || NON_MUSIC_TITLES_RE.test(title))) return true;
+  if (title && NON_MUSIC_TITLES_RE.test(title)) return true;
+
+  return false;
+}
+
+function selectPreferredMediaSession(sessions, options = {}) {
+  if (!Array.isArray(sessions) || sessions.length === 0) return null;
+  const sourceMode = normalizeSourceMode(options.sourceMode);
+  const companionActive = Boolean(options.companionActive);
+  const companionTitle = String(options.companionTrackTitle || '').toLowerCase().trim();
+
+  const active = sessions.filter((s) => {
+    if (!s || s.ok !== true) return false;
+    const status = String(s.status || '').toLowerCase();
+    if (status !== 'playing' && status !== 'paused') return false;
+    return Boolean(cleanText(s.title, 200) || cleanText(s.artist, 200));
+  });
+
+  if (active.length === 0) return null;
+
+  if (sourceMode === 'all') {
+    return (
+      active.find((s) => s.isCurrent && String(s.status || '').toLowerCase() === 'playing') ||
+      active.find((s) => String(s.status || '').toLowerCase() === 'playing') ||
+      active.find((s) => s.isCurrent) ||
+      active[0]
+    );
+  }
+
+  const isCompanionMatch = (s) => {
+    if (!companionActive || !companionTitle) return false;
+    const normTitle = cleanText(s.title, 200).toLowerCase();
+    return Boolean(normTitle && (normTitle.includes(companionTitle) || companionTitle.includes(normTitle)));
+  };
+
+  let candidates = active;
+
+  if (sourceMode === 'music_only') {
+    candidates = active.filter((s) => isDedicatedMusicApp(s.app) || !isBrowserApp(s.app) || isCompanionMatch(s));
+  } else {
+    // 'smart' mode: suppress browser short clips / Reels / bare social titles unless YTM companion confirms
+    candidates = active.filter((s) => isCompanionMatch(s) || !isKnownNonMusicClip(s));
+  }
+
+  if (candidates.length === 0) return null;
+
+  let best = null;
+  let bestScore = -1;
+  for (const s of candidates) {
+    const isPlaying = String(s.status || '').toLowerCase() === 'playing';
+    const isMusic = isDedicatedMusicApp(s.app) || isCompanionMatch(s);
+    let score = 0;
+    if (isPlaying) score += 100;
+    if (isMusic) score += 50;
+    if (!isBrowserApp(s.app)) score += 15;
+    if (s.isCurrent) score += 10;
+    if (score > bestScore) {
+      bestScore = score;
+      best = s;
+    }
+  }
+
+  return best;
+}
+
 function friendlyAppName(id) {
   const raw = String(id || '').trim();
   if (!raw) return '';
@@ -58,13 +160,15 @@ function toMediaState(raw, reportedAt, art) {
   const title = cleanText(raw.title, 200);
   const artist = cleanText(raw.artist, 200);
   if (!title && !artist) return { active: false };
+  const rawAppId = cleanText(raw.app, 200);
   return {
     active: true,
     title: title || 'Unknown title',
     artist,
     album: cleanText(raw.album, 200),
     app: friendlyAppName(raw.app),
-    rawAppId: cleanText(raw.app, 200),
+    rawAppId,
+    mediaKind: isBrowserApp(rawAppId) ? 'video' : 'music',
     status,
     positionMs: secondsToMs(raw.pos),
     durationMs: secondsToMs(raw.dur),
@@ -87,4 +191,15 @@ function createLineSplitter() {
   };
 }
 
-module.exports = { friendlyAppName, parseMediaLine, toMediaState, createLineSplitter, validArt };
+module.exports = {
+  friendlyAppName,
+  parseMediaLine,
+  toMediaState,
+  createLineSplitter,
+  validArt,
+  isDedicatedMusicApp,
+  isBrowserApp,
+  isKnownNonMusicClip,
+  selectPreferredMediaSession,
+  normalizeSourceMode,
+};

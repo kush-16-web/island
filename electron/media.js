@@ -7,13 +7,20 @@ const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
-const { createLineSplitter, parseMediaLine, toMediaState, validArt } = require('./media-parse');
+const {
+  createLineSplitter,
+  parseMediaLine,
+  toMediaState,
+  validArt,
+  selectPreferredMediaSession,
+  normalizeSourceMode,
+} = require('./media-parse');
 
 const ACTIONS = new Set(['playpause', 'play', 'pause', 'next', 'previous']);
 const RESTART_DELAY_MS = 5000;
 
 class MediaWatcher extends EventEmitter {
-  constructor({ workDir, scriptSource }) {
+  constructor({ workDir, scriptSource, sourceMode = 'smart' }) {
     super();
     this.workDir = workDir;
     this.scriptSource = scriptSource;
@@ -25,6 +32,33 @@ class MediaWatcher extends EventEmitter {
     this.artCache = new Map();
     this.pendingLookups = new Set();
     this.lastRaw = null;
+    this.lastSessions = [];
+    this.sourceMode = normalizeSourceMode(sourceMode);
+    this.companionContext = { active: false, trackTitle: '' };
+  }
+
+  setSourceMode(mode) {
+    this.sourceMode = normalizeSourceMode(mode);
+    this._reemitFromSessions();
+  }
+
+  setCompanionContext({ active = false, trackTitle = '' } = {}) {
+    this.companionContext = { active: Boolean(active), trackTitle: String(trackTitle || '') };
+  }
+
+  _reemitFromSessions() {
+    if (!this.lastSessions || this.lastSessions.length === 0) return;
+    const chosen = selectPreferredMediaSession(this.lastSessions, {
+      sourceMode: this.sourceMode,
+      companionActive: this.companionContext.active,
+      companionTrackTitle: this.companionContext.trackTitle,
+    });
+    if (!chosen) {
+      this.lastRaw = null;
+      this.emit('state', { active: false });
+      return;
+    }
+    this._processChosenRaw(chosen);
   }
 
   start() {
@@ -68,8 +102,48 @@ class MediaWatcher extends EventEmitter {
   }
 
   _onLine(line) {
-    const raw = parseMediaLine(line);
-    if (!raw) return;
+    const parsed = parseMediaLine(line);
+    if (!parsed) return;
+
+    if (Array.isArray(parsed.sessions)) {
+      this.lastSessions = parsed.sessions;
+      if (parsed.ok !== true || parsed.sessions.length === 0) {
+        this.lastRaw = null;
+        this.emit('state', { active: false });
+        return;
+      }
+      const chosen = selectPreferredMediaSession(parsed.sessions, {
+        sourceMode: this.sourceMode,
+        companionActive: this.companionContext.active,
+        companionTrackTitle: this.companionContext.trackTitle,
+      });
+      if (!chosen) {
+        this.lastRaw = null;
+        this.emit('state', { active: false });
+        return;
+      }
+      this._processChosenRaw(chosen);
+      return;
+    }
+
+    // Legacy single-session fallback
+    this.lastSessions = parsed.ok === true ? [parsed] : [];
+    const chosen = parsed.ok === true
+      ? selectPreferredMediaSession([parsed], {
+          sourceMode: this.sourceMode,
+          companionActive: this.companionContext.active,
+          companionTrackTitle: this.companionContext.trackTitle,
+        })
+      : null;
+    if (!chosen) {
+      this.lastRaw = null;
+      this.emit('state', { active: false });
+      return;
+    }
+    this._processChosenRaw(chosen);
+  }
+
+  _processChosenRaw(raw) {
     this.lastRaw = raw;
     if (raw.ok === true && raw.key) {
       const art = validArt(raw.art);
@@ -175,11 +249,11 @@ class MediaWatcher extends EventEmitter {
     if (act === 'prev') act = 'previous';
     if (act === 'play-pause' || act === 'play_pause' || act === 'playpause') act = 'playpause';
     if (process.platform !== 'win32' || !ACTIONS.has(act) || !this.scriptFile) return;
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptFile, '-Mode', 'control', '-Action', act],
-      { windowsHide: true, stdio: 'ignore' },
-    );
+    const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptFile, '-Mode', 'control', '-Action', act];
+    if (this.lastRaw && this.lastRaw.app) {
+      args.push('-TargetApp', String(this.lastRaw.app));
+    }
+    const child = spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
   }
@@ -187,11 +261,11 @@ class MediaWatcher extends EventEmitter {
   seek(positionSec) {
     if (process.platform !== 'win32' || !this.scriptFile) return;
     const sec = Math.max(0, Number(positionSec) || 0);
-    const child = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptFile, '-Mode', 'control', '-Action', 'seek', '-Position', String(sec)],
-      { windowsHide: true, stdio: 'ignore' },
-    );
+    const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptFile, '-Mode', 'control', '-Action', 'seek', '-Position', String(sec)];
+    if (this.lastRaw && this.lastRaw.app) {
+      args.push('-TargetApp', String(this.lastRaw.app));
+    }
+    const child = spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
   }

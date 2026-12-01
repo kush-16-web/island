@@ -1,13 +1,14 @@
 param(
     [string]$Mode = 'watch',
     [string]$Action = '',
-    [double]$Position = 0
+    [double]$Position = 0,
+    [string]$TargetApp = ''
 )
 
 # Reads and controls "what's playing" through the Windows System Media Transport Controls (SMTC),
-# the same source the Windows volume flyout uses. Works for Spotify, browsers, Media Player, VLC...
-#   -Mode watch    : prints one JSON line whenever the track or play state changes (and every ~1 s)
-#   -Mode control  : -Action playpause | next | previous | seek -Position <sec>
+# enumerating active sessions so smart filtering can prioritize music players over noisy browser tabs.
+#   -Mode watch    : prints one JSON line whenever active sessions change (and every ~1 s)
+#   -Mode control  : -Action playpause | next | previous | seek -Position <sec> [-TargetApp <id>]
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
@@ -34,12 +35,26 @@ $streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType]
 $manager = Await ($managerType::RequestAsync()) $managerType
 
 function Emit($payload) {
-    [Console]::Out.WriteLine(($payload | ConvertTo-Json -Compress -Depth 4))
+    [Console]::Out.WriteLine(($payload | ConvertTo-Json -Compress -Depth 5))
     [Console]::Out.Flush()
 }
 
 if ($Mode -eq 'control') {
-    $session = $manager.GetCurrentSession()
+    $session = $null
+    if ($TargetApp) {
+        try {
+            $all = $manager.GetSessions()
+            foreach ($s in $all) {
+                if (('' + $s.SourceAppUserModelId) -eq $TargetApp) {
+                    $session = $s
+                    break
+                }
+            }
+        } catch {}
+    }
+    if (-not $session) {
+        $session = $manager.GetCurrentSession()
+    }
     if ($session) {
         switch ($Action) {
             'playpause' { [void](Await ($session.TryTogglePlayPauseAsync()) ([bool])) }
@@ -72,7 +87,7 @@ function Get-Art($props) {
         $net.CopyTo($memory)
         $bytes = $memory.ToArray()
         if ($bytes.Length -eq 0 -or $bytes.Length -gt 3000000) { return $null }
-        
+
         $ct = '' + $stream.ContentType
         if (-not $ct) {
             if ($bytes.Length -gt 4 -and $bytes[0] -eq 0x89 -and $bytes[1] -eq 0x50 -and $bytes[2] -eq 0x4E -and $bytes[3] -eq 0x47) {
@@ -87,103 +102,109 @@ function Get-Art($props) {
     }
 }
 
-$lastKey = ''
-$lastStatus = ''
+$lastSig = ''
 $lastError = ''
 $lastEmit = [DateTime]::MinValue
-$artFor = ''
-$artTries = 0
-$lastArt = $null
+$artByKey = @{}
+$artTriesByKey = @{}
 
 while ($true) {
     try {
-        $session = $manager.GetCurrentSession()
-        if (-not $session) {
-            if ($lastKey -ne 'none') {
-                Emit @{ ok = $false }
-                $lastKey = 'none'
-                $lastStatus = ''
-                $lastArt = $null
-            }
-        } else {
-            $props = Await ($session.TryGetMediaPropertiesAsync()) $propsType
-            $playback = $session.GetPlaybackInfo()
-            $timeline = $session.GetTimelineProperties()
-            $status = $playback.PlaybackStatus.ToString()
-            $key = '' + $session.SourceAppUserModelId + '|' + $props.Title + '|' + $props.Artist
+        $currentSession = $manager.GetCurrentSession()
+        $currentApp = if ($currentSession) { '' + $currentSession.SourceAppUserModelId } else { '' }
+        $allSessions = $manager.GetSessions()
 
-            if ($key -ne $lastKey) {
-                $artTries = 0
-                $artFor = ''
-                $lastArt = $null
-                # Immediate micro-retries for SMTC thumbnail stream availability
-                for ($i = 0; $i -lt 4; $i++) {
-                    $art = Get-Art $props
-                    if ($art) {
-                        $lastArt = $art
-                        $artFor = $key
-                        break
-                    }
-                    Start-Sleep -Milliseconds 120
-                    try {
-                        $props = Await ($session.TryGetMediaPropertiesAsync()) $propsType
-                    } catch {}
-                }
-            }
+        $sessionPayloads = @()
+        $sigParts = @()
+        $activeKeys = @{}
 
-            $posSec = $timeline.Position.TotalSeconds
-            $durSec = ($timeline.EndTime - $timeline.StartTime).TotalSeconds
-
-            # Account for playback progression since SMTC timeline was last updated
-            if ($status -eq 'Playing' -and $timeline.LastUpdatedTime) {
+        if ($allSessions) {
+            foreach ($s in $allSessions) {
                 try {
-                    $lastUpdatedUtc = $timeline.LastUpdatedTime.UtcDateTime
-                    $sinceUpdate = ([DateTime]::UtcNow - $lastUpdatedUtc).TotalSeconds
-                    if ($sinceUpdate -gt 0 -and $sinceUpdate -lt 86400) {
-                        $posSec = $posSec + $sinceUpdate
+                    $props = Await ($s.TryGetMediaPropertiesAsync()) $propsType
+                    $playback = $s.GetPlaybackInfo()
+                    $timeline = $s.GetTimelineProperties()
+                    $status = $playback.PlaybackStatus.ToString()
+                    $appId = '' + $s.SourceAppUserModelId
+                    $title = '' + $props.Title
+                    $artist = '' + $props.Artist
+                    $key = $appId + '|' + $title + '|' + $artist
+                    $activeKeys[$key] = $true
+
+                    if (-not $artByKey.ContainsKey($key)) {
+                        $tries = if ($artTriesByKey.ContainsKey($key)) { [int]$artTriesByKey[$key] } else { 0 }
+                        if ($tries -lt 8 -and ($status -eq 'Playing' -or $status -eq 'Paused')) {
+                            $artTriesByKey[$key] = $tries + 1
+                            $art = Get-Art $props
+                            if ($art) {
+                                $artByKey[$key] = $art
+                            }
+                        }
                     }
+
+                    $posSec = $timeline.Position.TotalSeconds
+                    $durSec = ($timeline.EndTime - $timeline.StartTime).TotalSeconds
+
+                    if ($status -eq 'Playing' -and $timeline.LastUpdatedTime) {
+                        try {
+                            $lastUpdatedUtc = $timeline.LastUpdatedTime.UtcDateTime
+                            $sinceUpdate = ([DateTime]::UtcNow - $lastUpdatedUtc).TotalSeconds
+                            if ($sinceUpdate -gt 0 -and $sinceUpdate -lt 86400) {
+                                $posSec = $posSec + $sinceUpdate
+                            }
+                        } catch {}
+                    }
+
+                    if ($durSec -gt 0 -and $posSec -gt $durSec) {
+                        $posSec = $durSec
+                    }
+
+                    $cachedArt = if ($artByKey.ContainsKey($key)) { $artByKey[$key] } else { $null }
+                    $isCurr = ($currentApp -and $appId -eq $currentApp)
+
+                    $sessionPayloads += @{
+                        ok        = $true
+                        key       = $key
+                        app       = $appId
+                        title     = $title
+                        artist    = $artist
+                        album     = '' + $props.AlbumTitle
+                        status    = $status
+                        pos       = $posSec
+                        dur       = $durSec
+                        art       = $cachedArt
+                        isCurrent = $isCurr
+                    }
+                    $hasArtFlag = if ($cachedArt) { '1' } else { '0' }
+                    $sigParts += ($key + ':' + $status + ':' + $isCurr + ':' + $hasArtFlag)
                 } catch {}
             }
+        }
 
-            if ($durSec -gt 0 -and $posSec -gt $durSec) {
-                $posSec = $durSec
+        # Evict stale art entries that are no longer active sessions
+        $staleKeys = @()
+        foreach ($k in $artByKey.Keys) {
+            if (-not $activeKeys.ContainsKey($k)) { $staleKeys += $k }
+        }
+        foreach ($k in $staleKeys) {
+            $artByKey.Remove($k)
+            $artTriesByKey.Remove($k)
+        }
+
+        if ($sessionPayloads.Count -eq 0) {
+            if ($lastSig -ne 'none') {
+                Emit @{ ok = $false; sessions = @() }
+                $lastSig = 'none'
             }
-
-            $payload = @{
-                ok     = $true
-                key    = $key
-                app    = '' + $session.SourceAppUserModelId
-                title  = '' + $props.Title
-                artist = '' + $props.Artist
-                album  = '' + $props.AlbumTitle
-                status = $status
-                pos    = $posSec
-                dur    = $durSec
-                art    = $lastArt
-            }
-
-            $changed = ($key -ne $lastKey) -or ($status -ne $lastStatus)
-
-            # Some players publish the cover a moment after the title, so retry a few times.
-            if ($artFor -ne $key -and $artTries -lt 10) {
-                $artTries++
-                $art = Get-Art $props
-                if ($art) {
-                    $lastArt = $art
-                    $payload.art = $art
-                    $artFor = $key
-                    $changed = $true
-                }
-            }
-
+        } else {
+            $sig = [string]::Join(';;', $sigParts)
+            $changed = ($sig -ne $lastSig)
             $now = [DateTime]::UtcNow
-            # Emit on state/track change, or every 1 second during active playback for 1:1 timeline sync
             if ($changed -or (($now - $lastEmit).TotalSeconds -ge 1)) {
-                Emit $payload
+                Emit @{ ok = $true; sessions = $sessionPayloads }
                 $lastEmit = $now
             }
-            $lastKey = $key
-            $lastStatus = $status
+            $lastSig = $sig
             $lastError = ''
         }
     } catch {
@@ -192,7 +213,7 @@ while ($true) {
             Emit @{ ok = $false; err = $message }
             $lastError = $message
         }
-        $lastKey = ''
+        $lastSig = ''
     }
     Start-Sleep -Milliseconds 1000
 }

@@ -37,7 +37,10 @@ export function useLyrics(media, currentPositionMs, userOffsetMs) {
 
   const trackKey = useMemo(() => {
     if (!media || !media.active || !media.title) return '';
-    return `${media.title}|${media.artist || ''}`;
+    const cleanT = media.title.trim().toLowerCase();
+    const rawArtist = media.artist || '';
+    const cleanA = rawArtist.split(/\s+[•·|]\s+/)[0].trim().toLowerCase();
+    return `${cleanT}|${cleanA}`;
   }, [media?.active, media?.title, media?.artist]);
 
   const activeTrackRef = useRef('');
@@ -54,6 +57,7 @@ export function useLyrics(media, currentPositionMs, userOffsetMs) {
     activeTrackRef.current = trackKey;
 
     let cancelled = false;
+    setLyricsData(null);
     setLoading(true);
 
     if (media.lyrics && (media.lyrics.found || (Array.isArray(media.lyrics.lines) && media.lyrics.lines.length > 0))) {
@@ -76,9 +80,10 @@ export function useLyrics(media, currentPositionMs, userOffsetMs) {
     }
 
     const durationSec = media.durationMs ? media.durationMs / 1000 : 0;
+    const cleanArtist = media.artist ? media.artist.split(/\s+[•·|]\s+/)[0].trim() : '';
     fetchLyrics({
       title: media.title,
-      artist: media.artist,
+      artist: cleanArtist || media.artist,
       durationSec,
     }).then((res) => {
       if (cancelled) return;

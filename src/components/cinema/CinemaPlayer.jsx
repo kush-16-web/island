@@ -11,6 +11,7 @@ import { Icon } from '../icons';
 import './cinema-player.css';
 
 const ATMOSPHERE_OPTIONS = [
+  { id: 'classic', name: 'Dynamic Cover' },
   { id: 'dynamic', name: 'Liquid Metaballs' },
   { id: 'shards', name: 'Aero Shards' },
   { id: 'gradient-waves', name: 'Gradient Waves' },
@@ -58,7 +59,7 @@ export default function CinemaPlayer() {
       const hash = typeof window !== 'undefined' ? window.location.hash : '';
       const params = new URLSearchParams(hash.includes('?') ? hash.split('?')[1] : '');
       const queryMode = params.get('mode');
-      const validModes = ['dynamic', 'shards', 'gradient-waves', 'light-rays'];
+      const validModes = ['classic', 'dynamic', 'shards', 'gradient-waves', 'light-rays'];
       if (queryMode && validModes.includes(queryMode)) return queryMode;
       const saved = localStorage.getItem('island_metaballs_mode');
       if (saved && validModes.includes(saved)) return saved;
@@ -161,8 +162,9 @@ export default function CinemaPlayer() {
   // Clear optimistic seek once SMTC catches up or after 3s timeout
   useEffect(() => {
     if (optimisticSeek) {
+      const elapsedSinceSeek = Date.now() - optimisticSeek.timestamp;
       const diff = Math.abs((media?.positionMs || 0) - optimisticSeek.posMs);
-      if (diff < 2000 || Date.now() - optimisticSeek.timestamp > 3000) {
+      if (elapsedSinceSeek > 500 && (diff < 2000 || elapsedSinceSeek > 3000)) {
         setOptimisticSeek(null);
       }
     }
@@ -183,7 +185,7 @@ export default function CinemaPlayer() {
   const hasDuration = effectiveDurationMs > 0;
   const rawPosition = Math.min(hasDuration ? effectiveDurationMs : Infinity, Math.max(0, basePosMs + elapsed));
 
-  if (isPlaying && rawPosition > 0) {
+  if (isPlaying && rawPosition >= 0) {
     lastValidPosRef.current = rawPosition;
   }
 
@@ -191,10 +193,8 @@ export default function CinemaPlayer() {
   if (optimisticSeek && Date.now() - optimisticSeek.timestamp < 3000) {
     const optElapsed = isPlaying ? Date.now() - optimisticSeek.timestamp : 0;
     displayPositionMs = Math.min(hasDuration ? effectiveDurationMs : Infinity, Math.max(0, optimisticSeek.posMs + optElapsed));
-  } else if (rawPosition === 0 && lastValidPosRef.current > 0) {
-    displayPositionMs = lastValidPosRef.current;
   }
-  if (displayPositionMs > 0) {
+  if (displayPositionMs >= 0) {
     lastValidPosRef.current = displayPositionMs;
   }
 
@@ -202,12 +202,24 @@ export default function CinemaPlayer() {
   const [injectedLyrics, setInjectedLyrics] = useState(() => (typeof window !== 'undefined' && window.__mockLyricsData ? window.__mockLyricsData : null));
   const { lyricsData: realLyricsData, activeLineIndex: realActiveLineIndex } = useLyrics(media, displayPositionMs);
   const lastLyricsDataRef = useRef(null);
+
+  // Reset lyrics cache & scroll position immediately whenever track changes
+  const trackId = `${media?.title || ''}__${media?.artist || ''}`;
+  const prevTrackIdRef = useRef(trackId);
+  if (prevTrackIdRef.current !== trackId) {
+    prevTrackIdRef.current = trackId;
+    lastLyricsDataRef.current = null;
+    if (containerRef.current) {
+      containerRef.current.scrollTop = 0;
+    }
+  }
+
   if (realLyricsData && realLyricsData.found && realLyricsData.lines?.length > 0) {
     lastLyricsDataRef.current = realLyricsData;
   }
   const effectiveLyrics = (realLyricsData && realLyricsData.found && realLyricsData.lines?.length > 0)
     ? realLyricsData
-    : (injectedLyrics || realLyricsData || lastLyricsDataRef.current);
+    : (injectedLyrics || (realLyricsData?.notFound ? null : lastLyricsDataRef.current) || realLyricsData);
 
   const activeLineIndex = useMemo(() => {
     if (realActiveLineIndex >= 0 && (!injectedLyrics || (realLyricsData && realLyricsData.found))) {
@@ -381,6 +393,7 @@ export default function CinemaPlayer() {
   const handleSeek = (posSec) => {
     const targetMs = Math.max(0, Math.min(hasDuration ? effectiveDurationMs : Infinity, posSec * 1000));
     userScrollingRef.current = false;
+    lastValidPosRef.current = targetMs;
     setOptimisticSeek({ posMs: targetMs, timestamp: Date.now() });
     if (window.island?.media?.seek) {
       window.island.media.seek(posSec);
@@ -419,6 +432,7 @@ export default function CinemaPlayer() {
   const scrollTimeoutRef = useRef(null);
   const scrollAnimRef = useRef(null);
   const isProgrammaticScrollRef = useRef(false);
+  const programmaticTimerRef = useRef(null);
 
   const isReducedMotion = typeof window !== 'undefined'
     && window.matchMedia
@@ -433,9 +447,10 @@ export default function CinemaPlayer() {
 
     const containerHeight = container.clientHeight;
     const activeOffset = activeEl.offsetTop;
-    const activeHeight = activeEl.clientHeight;
 
-    const targetScroll = Math.max(0, activeOffset - containerHeight / 2 + activeHeight / 2);
+    // Top-anchored reading stream: active line sits at ~18% from the top
+    // so upcoming lines cascade downward below it like an open book
+    const targetScroll = Math.max(0, activeOffset - containerHeight * 0.18);
 
     if (scrollAnimRef.current) cancelAnimationFrame(scrollAnimRef.current);
 
@@ -461,10 +476,14 @@ export default function CinemaPlayer() {
         scrollAnimRef.current = requestAnimationFrame(step);
       } else {
         scrollAnimRef.current = null;
-        isProgrammaticScrollRef.current = false;
+        if (programmaticTimerRef.current) clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = setTimeout(() => {
+          isProgrammaticScrollRef.current = false;
+        }, 120);
       }
     };
 
+    if (programmaticTimerRef.current) clearTimeout(programmaticTimerRef.current);
     isProgrammaticScrollRef.current = true;
     scrollAnimRef.current = requestAnimationFrame(step);
 
@@ -472,6 +491,15 @@ export default function CinemaPlayer() {
       if (scrollAnimRef.current) cancelAnimationFrame(scrollAnimRef.current);
     };
   }, [activeLineIndex, isReducedMotion]);
+
+  // Real mouse wheel/touch gesture explicitly engages manual scroll
+  const handleLyricsWheel = useCallback(() => {
+    userScrollingRef.current = true;
+    if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
+    scrollTimeoutRef.current = setTimeout(() => {
+      userScrollingRef.current = false;
+    }, 2800);
+  }, []);
 
   // Detect user manual scroll to pause auto-scroll for 2.8s
   const handleLyricsScroll = useCallback(() => {
@@ -486,6 +514,7 @@ export default function CinemaPlayer() {
   useEffect(() => {
     return () => {
       if (scrollTimeoutRef.current) clearTimeout(scrollTimeoutRef.current);
+      if (programmaticTimerRef.current) clearTimeout(programmaticTimerRef.current);
       if (scrollAnimRef.current) cancelAnimationFrame(scrollAnimRef.current);
     };
   }, []);
@@ -741,6 +770,7 @@ export default function CinemaPlayer() {
               className="cinema-lyrics-reel"
               ref={containerRef}
               onScroll={handleLyricsScroll}
+              onWheel={handleLyricsWheel}
             >
               <div className="cinema-lyrics-reel__inner">
                 {lines.map((line, idx) => {

@@ -738,24 +738,47 @@ export async function fetchLyrics({ title, artist, album, durationSec }) {
       // Third try: title only
       const primaryArtist = cleanArtist ? cleanArtist.split(/[&,]/)[0].trim() : '';
       const candidateQueries = [
-        cleanArtist ? `${cleanTitle || title} ${cleanArtist}` : cleanTitle || title,
-        primaryArtist && primaryArtist !== cleanArtist ? `${cleanTitle || title} ${primaryArtist}` : '',
-        cleanTitle || title,
+        cleanArtist ? { q: `${cleanTitle || title} ${cleanArtist}`, isTitleOnly: false } : null,
+        primaryArtist && primaryArtist !== cleanArtist ? { q: `${cleanTitle || title} ${primaryArtist}`, isTitleOnly: false } : null,
+        { q: cleanTitle || title, isTitleOnly: true },
       ].filter(Boolean);
 
-      for (const query of candidateQueries) {
+      for (const item of candidateQueries) {
         try {
           const searchUrl = new URL(`${API_BASE}/search`);
-          searchUrl.searchParams.set('q', query);
+          searchUrl.searchParams.set('q', item.q);
           const searchRes = await fetch(searchUrl.toString(), {
             headers: { 'User-Agent': USER_AGENT },
           });
           if (searchRes.ok) {
             const searchResults = await searchRes.json();
             if (Array.isArray(searchResults) && searchResults.length > 0) {
-              // Prefer result with synced lyrics over plain lyrics
-              data = searchResults.find((r) => r.syncedLyrics && r.syncedLyrics.trim().length > 0) || searchResults[0];
-              if (data) break;
+              const scored = searchResults.map((r) => {
+                let score = 0;
+                const rDuration = Number(r.duration) || 0;
+                const hasDurationMatch = durationSec > 0 && rDuration > 0 && Math.abs(rDuration - durationSec) <= 6;
+                const rArtist = (r.artistName || '').toLowerCase();
+                const targetArtist = cleanArtist.toLowerCase();
+                const hasArtistMatch = targetArtist && (rArtist.includes(targetArtist) || targetArtist.includes(rArtist));
+
+                if (hasDurationMatch) score += 10;
+                if (hasArtistMatch) score += 20;
+                if (r.syncedLyrics && r.syncedLyrics.trim().length > 0) score += 5;
+                if (r.hasWordSync) score += 2;
+
+                return { r, score, hasArtistMatch, hasDurationMatch };
+              });
+
+              // If title-only query, strictly require at least an artist match OR a close duration match
+              const validCandidates = item.isTitleOnly
+                ? scored.filter((s) => s.hasArtistMatch || s.hasDurationMatch)
+                : scored;
+
+              if (validCandidates.length > 0) {
+                validCandidates.sort((a, b) => b.score - a.score);
+                data = validCandidates[0].r;
+                if (data) break;
+              }
             }
           }
         } catch {}

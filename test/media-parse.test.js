@@ -1,7 +1,17 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { friendlyAppName, parseMediaLine, toMediaState, createLineSplitter, validArt } = require('../electron/media-parse');
+const {
+  friendlyAppName,
+  parseMediaLine,
+  toMediaState,
+  createLineSplitter,
+  validArt,
+  isDedicatedMusicApp,
+  isBrowserApp,
+  isKnownNonMusicClip,
+  selectPreferredMediaSession,
+} = require('../electron/media-parse');
 
 test('friendlyAppName maps common players and falls back sensibly', () => {
   assert.equal(friendlyAppName('Spotify.exe'), 'Spotify');
@@ -46,4 +56,31 @@ test('validArt only accepts reasonably sized image data URLs', () => {
   assert.equal(validArt('javascript:alert(1)'), null);
   assert.equal(validArt('data:text/html;base64,AAAA'), null);
   assert.equal(validArt(`data:image/png;base64,${'A'.repeat(5000000)}`), null);
+});
+
+test('smart SMTC filter prioritizes music apps and suppresses short browser reels', () => {
+  assert.equal(isDedicatedMusicApp('Spotify.exe'), true);
+  assert.equal(isDedicatedMusicApp('chrome.exe'), false);
+  assert.equal(isBrowserApp('chrome.exe'), true);
+  assert.equal(isBrowserApp('Spotify.exe'), false);
+
+  const reel = { ok: true, app: 'chrome.exe', title: 'Instagram', artist: '', status: 'Playing', dur: 18, isCurrent: true };
+  const spotifyPlaying = { ok: true, app: 'Spotify.exe', title: 'One More Hour', artist: 'Tame Impala', status: 'Playing', dur: 432, isCurrent: false };
+  const spotifyPaused = { ok: true, app: 'Spotify.exe', title: 'Let It Happen', artist: 'Tame Impala', status: 'Paused', dur: 467, isCurrent: false };
+  const ytLongVideo = { ok: true, app: 'chrome.exe', title: 'Lofi Beats Radio', artist: 'Lofi Girl', status: 'Playing', dur: 1800, isCurrent: true };
+
+  assert.equal(isKnownNonMusicClip(reel), true);
+  assert.equal(isKnownNonMusicClip(ytLongVideo), false);
+
+  // Smart mode picks Spotify over a current Chrome short clip/Instagram reel
+  assert.equal(selectPreferredMediaSession([reel, spotifyPlaying], { sourceMode: 'smart' }).app, 'Spotify.exe');
+  // Smart mode drops bare Instagram reel completely if nothing else is active
+  assert.equal(selectPreferredMediaSession([reel], { sourceMode: 'smart' }), null);
+  // Smart mode falls back to Spotify paused or allows long YouTube video
+  assert.equal(selectPreferredMediaSession([spotifyPaused, ytLongVideo], { sourceMode: 'smart' }).app, 'chrome.exe');
+  // Music-only mode ignores Chrome video completely
+  assert.equal(selectPreferredMediaSession([spotifyPaused, ytLongVideo], { sourceMode: 'music_only' }).app, 'Spotify.exe');
+  assert.equal(selectPreferredMediaSession([ytLongVideo], { sourceMode: 'music_only' }), null);
+  // All mode preserves current Chrome session
+  assert.equal(selectPreferredMediaSession([reel, spotifyPaused], { sourceMode: 'all' }).app, 'chrome.exe');
 });

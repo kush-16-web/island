@@ -88,6 +88,7 @@ export function useHighResArt(media) {
       if (!targetHdUrl) {
         // Attempt background verified enrichment (guaranteed exact track match)
         if (title && artist) {
+          setIsLoading(true);
           enrichTrackMetadata(title, artist).then((enriched) => {
             if (seq !== reqSequenceRef.current || activeTrackRef.current !== trackKey) return;
             if (enriched?.artwork) {
@@ -96,18 +97,32 @@ export function useHighResArt(media) {
                 if (ok) {
                   setDisplayArt(enriched.artwork);
                   setIsUpgraded(true);
+                  setIsLoading(false);
                   highResCache.set(rawArt, enriched.artwork);
                   highResCache.set(trackKey, enriched.artwork);
+                } else {
+                  setIsLoading(false);
+                  highResCache.set(rawArt, rawArt);
+                  highResCache.set(trackKey, rawArt);
                 }
               });
+            } else {
+              setIsLoading(false);
+              highResCache.set(rawArt, rawArt);
+              highResCache.set(trackKey, rawArt);
             }
-          }).catch(() => {});
+          }).catch(() => {
+            setIsLoading(false);
+            highResCache.set(rawArt, rawArt);
+            highResCache.set(trackKey, rawArt);
+          });
+        } else {
+          highResCache.set(rawArt, rawArt);
+          highResCache.set(trackKey, rawArt);
+          setIsUpgraded(false);
+          setIsLoading(false);
         }
 
-        highResCache.set(rawArt, rawArt);
-        highResCache.set(trackKey, rawArt);
-        setIsUpgraded(false);
-        setIsLoading(false);
         return () => {
           if (graceTimeout) clearTimeout(graceTimeout);
         };

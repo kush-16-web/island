@@ -1213,7 +1213,7 @@ export default function Island() {
     view = <CompactVoiceView voice={voice} width={width} />;
   } else if (mode === 'idle') {
     view = (
-      <View w={width} h={height} className={`idle idle--notch${idleFlags.showEyes ? ' has-centered-eyes' : ''}`}>
+      <View w="100%" h={height} className={`idle idle--notch${idleFlags.showEyes ? ' has-centered-eyes' : ''}`}>
         <div className="idle__slot idle__slot--left">
           <IdleWidget
             type={idleFlags.leftWidget}

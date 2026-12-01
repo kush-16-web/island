@@ -91,11 +91,17 @@ export function getIdleNotchPrefs() {
       }
     }
 
+    let resolvedLeft = leftWidget || IDLE_WIDGETS.WEATHER;
+    let resolvedRight = rightWidget || IDLE_WIDGETS.DATE;
+    if (resolvedLeft !== IDLE_WIDGETS.NONE && resolvedLeft === resolvedRight) {
+      resolvedRight = IDLE_WIDGETS.NONE;
+    }
+
     return {
       ...DEFAULT_IDLE_PREFS,
       ...parsed,
-      leftWidget: leftWidget || IDLE_WIDGETS.WEATHER,
-      rightWidget: rightWidget || IDLE_WIDGETS.DATE,
+      leftWidget: resolvedLeft,
+      rightWidget: resolvedRight,
       preset: Object.values(IDLE_PRESETS).includes(parsed?.preset)
         ? parsed.preset
         : DEFAULT_IDLE_PREFS.preset,
@@ -108,6 +114,17 @@ export function getIdleNotchPrefs() {
 export function setIdleNotchPrefs(patch) {
   const current = getIdleNotchPrefs();
   const next = { ...current, ...patch };
+
+  // Prevent choosing the same widget on both left and right sides simultaneously
+  if (next.leftWidget && next.leftWidget !== IDLE_WIDGETS.NONE && next.leftWidget === next.rightWidget) {
+    if (patch.leftWidget !== undefined) {
+      next.rightWidget = IDLE_WIDGETS.NONE;
+    } else if (patch.rightWidget !== undefined) {
+      next.leftWidget = IDLE_WIDGETS.NONE;
+    } else {
+      next.rightWidget = IDLE_WIDGETS.NONE;
+    }
+  }
 
   // Apply preset defaults when switching preset directly
   if (patch.preset && patch.preset !== IDLE_PRESETS.CUSTOM) {

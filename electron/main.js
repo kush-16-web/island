@@ -854,7 +854,12 @@ function wireScheduler() {
 
 function wireMedia() {
   const scriptSource = fs.readFileSync(path.join(__dirname, 'ps', 'smtc.ps1'), 'utf8');
-  media = new MediaWatcher({ workDir: path.join(app.getPath('userData'), 'scripts'), scriptSource });
+  const initialSourceMode = store ? store.get('media_source_mode', 'smart') : 'smart';
+  media = new MediaWatcher({
+    workDir: path.join(app.getPath('userData'), 'scripts'),
+    scriptSource,
+    sourceMode: initialSourceMode,
+  });
   media.on('state', async (state) => {
     mediaState = state;
     if (state.active && state.title) {
@@ -886,9 +891,18 @@ function wireMedia() {
 function wireNotifyServer() {
   companionBridge = new CompanionBridge();
   companionBridge.on('connection-change', (data) => {
+    if (media && !data?.connected) {
+      media.setCompanionContext({ active: false, trackTitle: '' });
+    }
     send('companion:status-changed', data);
   });
   companionBridge.on('state-update', (data) => {
+    if (media && data?.track) {
+      media.setCompanionContext({
+        active: data.event === 'playing' || data.event === 'paused',
+        trackTitle: data.track.title || '',
+      });
+    }
     if (data.track && data.track.videoId) {
       if (!mediaState) {
         mediaState = { active: true, title: '', artist: '' };
@@ -1247,12 +1261,23 @@ function wireIpc() {
   // Fullscreen autohide settings
   handle('settings:get-autohide', () => (store ? store.get('autohide_fullscreen') !== false : true));
   handle('settings:set-autohide', (enabled) => {
-    if (store) store.set('autohide_fullscreen', Boolean(enabled));
+    const next = Boolean(enabled);
+    if (store) store.set('autohide_fullscreen', next);
+    if (fullscreenWatcher && fullscreenWatcher.isFullscreen && win && !win.isDestroyed()) {
+      if (next) win.hide();
+      else if (visible) win.showInactive();
+    }
     return true;
   });
   handle('settings:get-autohide-pet', () => (store ? store.get('autohide_pet_fullscreen') !== false : true));
   handle('settings:set-autohide-pet', (enabled) => {
-    if (store) store.set('autohide_pet_fullscreen', Boolean(enabled));
+    const next = Boolean(enabled);
+    if (store) store.set('autohide_pet_fullscreen', next);
+    if (fullscreenWatcher && fullscreenWatcher.isFullscreen && petWin && !petWin.isDestroyed()) {
+      const petVisible = store ? store.get('island_pet_visible', false) : false;
+      if (next) petWin.hide();
+      else if (visible && petVisible) petWin.showInactive();
+    }
     return true;
   });
 
@@ -1296,6 +1321,16 @@ function wireIpc() {
   // Fullscreen Cinema Music Mode
   listen('cinema:open', () => windowManager && windowManager.openCinema());
   listen('cinema:close', () => windowManager && windowManager.closeCinema());
+
+  // Media source filtering mode ('smart' | 'music_only' | 'all')
+  handle('media:get-source-mode', () => (store ? store.get('media_source_mode', 'smart') : 'smart'));
+  handle('media:set-source-mode', (mode) => {
+    const normalized = ['smart', 'music_only', 'all'].includes(String(mode)) ? String(mode) : 'smart';
+    if (store) store.set('media_source_mode', normalized);
+    if (media) media.setSourceMode(normalized);
+    send('media:source-mode-changed', { mode: normalized });
+    return normalized;
+  });
 
   // Dedicated Pet Window IPC
   listen('pet:move-by', ({ dx, dy }) => {

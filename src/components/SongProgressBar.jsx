@@ -128,18 +128,15 @@ export default function SongProgressBar({
       setScrubPositionMs(null);
       onSeek?.(finalMs / 1000);
     } else {
-      // It was a click-to-seek: animate smoothly toward target over 180ms
-      setScrubPositionMs(finalMs);
+      // Click-to-seek: dispatch final seek immediately with 0ms lag
+      setScrubPositionMs(null);
 
       if (!prefersReducedMotion) {
         setAnimatingSeek(true);
         if (animTimerRef.current) clearTimeout(animTimerRef.current);
         animTimerRef.current = setTimeout(() => {
           setAnimatingSeek(false);
-          setScrubPositionMs(null);
-        }, 180);
-      } else {
-        setScrubPositionMs(null);
+        }, 120);
       }
 
       onSeek?.(finalMs / 1000);

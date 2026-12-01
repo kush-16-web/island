@@ -65,7 +65,7 @@ export function IdleWidget({
       const isDay = weather?.isDay ?? true;
       return (
         <span className="idle-widget idle-widget--weather idle__weather" title="Local Weather">
-          <IOSWeatherIcon code={code} isDay={isDay} size={15} />
+          <IOSWeatherIcon code={code} isDay={isDay} size={15} monochrome />
           <span className="idle-widget__temp">{temp != null ? `${temp}°` : '--°'}</span>
         </span>
       );

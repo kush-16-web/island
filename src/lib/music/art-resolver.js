@@ -101,7 +101,12 @@ const trackArtCache = new Map();
 
 function isStrictTrackMatch(resultTrack, resultArtist, targetTitle, targetArtist) {
   if (!resultTrack || !targetTitle) return false;
-  const clean = (s) => (s || '').toLowerCase().replace(/[[\]()_.,!?'"-]/g, ' ').replace(/\s+/g, ' ').trim();
+  const clean = (s) => (s || '')
+    .split(/\s+[•·|]\s+/)[0]
+    .toLowerCase()
+    .replace(/[[\]()_.,!?'"-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const rT = clean(resultTrack);
   const tT = clean(targetTitle);
   const rA = clean(resultArtist);
@@ -128,12 +133,13 @@ function isStrictTrackMatch(resultTrack, resultArtist, targetTitle, targetArtist
 export async function enrichTrackMetadata(title, artist = '') {
   if (!title) return { artwork: null, artist: null, album: null, provider: null };
 
-  const cacheKey = `${title.toLowerCase().trim()}__${(artist || '').toLowerCase().trim()}`;
+  const cleanArtist = artist.split(/\s+[•·|]\s+/)[0].trim();
+  const cacheKey = `${title.toLowerCase().trim()}__${(cleanArtist || '').toLowerCase().trim()}`;
   if (trackArtCache.has(cacheKey)) {
     return trackArtCache.get(cacheKey);
   }
 
-  const query = `${title} ${artist}`.trim();
+  const query = `${title} ${cleanArtist}`.trim();
 
   // 1. Query iTunes API (Fast, public, provides crystal-clear 1000x1000 studio album covers)
   try {

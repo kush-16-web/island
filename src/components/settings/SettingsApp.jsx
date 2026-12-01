@@ -134,6 +134,7 @@ export default function SettingsApp() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [copiedDiag, setCopiedDiag] = useState(false);
   const [notchVisibility, setNotchVisibility] = useState('always');
+  const [mediaSourceMode, setMediaSourceMode] = useState('smart');
   const [displayInfo, setDisplayInfo] = useState({ selectedDisplayId: null, displays: [] });
   const [idlePrefs, setIdlePrefsState] = useState(getIdleNotchPrefs);
 
@@ -170,6 +171,11 @@ export default function SettingsApp() {
         if (m) setNotchVisibility(m);
       }).catch(() => {});
     }
+    if (window.island?.media?.getSourceMode) {
+      window.island.media.getSourceMode().then((m) => {
+        if (m) setMediaSourceMode(m);
+      }).catch(() => {});
+    }
     if (window.island?.getNotchDisplays) {
       window.island.getNotchDisplays().then((info) => {
         if (info) setDisplayInfo(info);
@@ -191,10 +197,14 @@ export default function SettingsApp() {
       const unsubVis = window.island.on('notch:visibility-changed', (data) => {
         if (data?.mode) setNotchVisibility(data.mode);
       });
+      const unsubMediaMode = window.island.on('media:source-mode-changed', (data) => {
+        if (data?.mode) setMediaSourceMode(data.mode);
+      });
       return () => {
         unsubTab?.();
         unsubPet?.();
         unsubVis?.();
+        unsubMediaMode?.();
       };
     }
     return undefined;
@@ -204,6 +214,15 @@ export default function SettingsApp() {
     setNotchVisibility(mode);
     if (window.island?.setNotchVisibilityMode) {
       window.island.setNotchVisibilityMode(mode);
+    }
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2000);
+  };
+
+  const handleSelectMediaSourceMode = (mode) => {
+    setMediaSourceMode(mode);
+    if (window.island?.media?.setSourceMode) {
+      window.island.media.setSourceMode(mode);
     }
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2000);
@@ -498,7 +517,7 @@ export default function SettingsApp() {
 
                     <div className="idle-concept-card__stage">
                       <div
-                        className="idle-concept-notch"
+                        className="idle-concept-notch idle-concept-notch--snug"
                         style={{
                           width: computeNotchDimensions({ notchState: 'compact', mode: 'idle', idlePrefs }).width,
                           height: computeNotchDimensions({ notchState: 'compact', mode: 'idle', idlePrefs }).height,
@@ -547,7 +566,7 @@ export default function SettingsApp() {
                         <label className="idle-concept-control__label">Left widget</label>
                         <AppleDropdown
                           value={idlePrefs.leftWidget || 'weather'}
-                          options={IDLE_WIDGET_OPTIONS}
+                          options={IDLE_WIDGET_OPTIONS.filter((o) => o.id === 'none' || o.id !== (idlePrefs.rightWidget || 'none'))}
                           onChange={(val) => handleUpdateIdlePrefs({ leftWidget: val })}
                         />
                       </div>
@@ -556,7 +575,7 @@ export default function SettingsApp() {
                         <label className="idle-concept-control__label">Right widget</label>
                         <AppleDropdown
                           value={idlePrefs.rightWidget || 'date'}
-                          options={IDLE_WIDGET_OPTIONS}
+                          options={IDLE_WIDGET_OPTIONS.filter((o) => o.id === 'none' || o.id !== (idlePrefs.leftWidget || 'none'))}
                           onChange={(val) => handleUpdateIdlePrefs({ rightWidget: val })}
                         />
                       </div>
@@ -660,8 +679,48 @@ export default function SettingsApp() {
                 <div className="settings-pane-inner">
                   <h2 className="settings-pane__title">Music & Lyrics</h2>
                   <p className="settings-pane__desc">
-                    Word-by-word karaoke synchronization and typography.
+                    Media source filtering, karaoke synchronization, and player preferences.
                   </p>
+
+                  <h3 className="settings-subhead" style={{ marginTop: 4 }}>Now Playing Sources</h3>
+                  <div className="settings-list-group" style={{ marginBottom: 18 }}>
+                    <button
+                      type="button"
+                      className={`settings-item-row settings-item-row--selectable${mediaSourceMode === 'smart' ? ' is-selected' : ''}`}
+                      onClick={() => handleSelectMediaSourceMode('smart')}
+                    >
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Smart Music Priority</span>
+                        <span className="settings-item-row__sub">Prioritizes Spotify &amp; music apps; hides short social reels &amp; clips.</span>
+                      </div>
+                      {mediaSourceMode === 'smart' && <span className="settings-tag">Active</span>}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`settings-item-row settings-item-row--selectable${mediaSourceMode === 'music_only' ? ' is-selected' : ''}`}
+                      onClick={() => handleSelectMediaSourceMode('music_only')}
+                    >
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Dedicated Music Apps Only</span>
+                        <span className="settings-item-row__sub">Ignores browser videos like YouTube, Netflix, and Instagram completely.</span>
+                      </div>
+                      {mediaSourceMode === 'music_only' && <span className="settings-tag">Active</span>}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`settings-item-row settings-item-row--selectable${mediaSourceMode === 'all' ? ' is-selected' : ''}`}
+                      onClick={() => handleSelectMediaSourceMode('all')}
+                    >
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">All Media Sources</span>
+                        <span className="settings-item-row__sub">Shows every browser tab and media player detected by Windows.</span>
+                      </div>
+                      {mediaSourceMode === 'all' && <span className="settings-tag">Active</span>}
+                    </button>
+                  </div>
+
                   <div className="settings-notice-banner">
                     Lyric typography styles (Classic, Kinetic, Ghost + Wave) are configured in the Island Player lyrics popover.
                   </div>

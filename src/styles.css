@@ -9303,14 +9303,15 @@ button:hover .lucide-icon--bell {
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 0 14px;
-  gap: 12px;
+  padding: 0 15px;
+  gap: 10px;
+  box-sizing: border-box;
 }
 
 .idle__slot {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   flex-shrink: 0;
 }
@@ -9328,7 +9329,7 @@ button:hover .lucide-icon--bell {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  margin: 0 3px;
+  margin: 0 2px;
 }
 
 .idle__date {
@@ -12891,6 +12892,15 @@ button:hover .lucide-icon--bell {
   transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), height 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.idle-concept-notch--snug {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 15px;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
 .idle-concept-card__controls {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -13082,31 +13092,14 @@ button:hover .lucide-icon--bell {
 }
 
 .idle-widget--battery {
-  color: rgba(244, 244, 246, 0.88);
+  color: rgba(244, 244, 246, 0.92);
 }
 
-.idle-widget--weather {
+/* Authentic iOS Status Bar Battery Pill Capsule */
+.ios-battery {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-}
-
-.idle-widget--weather .idle-widget__temp {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist Variable", system-ui, sans-serif;
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: -0.2px;
-  color: #ffffff;
-  line-height: 1;
-}
-
-/* iOS 16+ Style Battery Capsule */
-.idle-widget--battery.ios-battery {
-  display: inline-flex;
-  align-items: center;
-  user-select: none;
-  line-height: 1;
-  padding: 0 1px;
+  padding-right: 3px;
 }
 
 .ios-battery__capsule {
@@ -13114,42 +13107,31 @@ button:hover .lucide-icon--bell {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26.5px;
-  height: 12.5px;
-  border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+  width: 24px;
+  height: 13px;
+  border-radius: 3.8px;
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 0.75px rgba(255, 255, 255, 0.28);
+  padding: 0 2px;
   box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.ios-battery__cap {
-  position: absolute;
-  right: -3px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 1.5px;
-  height: 4.5px;
-  background: rgba(255, 255, 255, 0.45);
-  border-radius: 0 1px 1px 0;
 }
 
 .ios-battery__fill {
   position: absolute;
-  left: 1.5px;
-  top: 1.5px;
-  bottom: 1.5px;
-  max-width: calc(100% - 3px);
-  border-radius: 2.2px;
-  background: #ffffff;
-  transition: width 0.35s cubic-bezier(0.2, 0.9, 0.3, 1), background-color 0.3s ease;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 3.5px;
+  background: rgba(255, 255, 255, 0.92);
+  transition: width 0.35s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.25s ease;
 }
 
 .ios-battery--charging .ios-battery__fill {
-  background: #34c759;
+  background: #30d158;
 }
 
-.ios-battery--low:not(.ios-battery--charging) .ios-battery__fill {
-  background: #ff3b30;
+.ios-battery--low .ios-battery__fill {
+  background: #ff453a;
 }
 
 .ios-battery__label {
@@ -13158,27 +13140,41 @@ button:hover .lucide-icon--bell {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 1.5px;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Geist Variable", system-ui, sans-serif;
-  font-size: 8.5px;
+  gap: 1px;
+  font-size: 9px;
   font-weight: 700;
-  letter-spacing: -0.2px;
-  pointer-events: none;
   line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
 }
 
 .ios-battery__label--dark {
-  color: #000000;
+  color: #09090b;
 }
 
 .ios-battery__label--light {
   color: #ffffff;
+  text-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.8);
 }
 
 .ios-battery__bolt {
-  display: block;
   flex-shrink: 0;
-  color: #000000;
+  margin-right: 0.5px;
+}
+
+.ios-battery__cap {
+  position: absolute;
+  right: -2.6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1.75px;
+  height: 5px;
+  border-radius: 0 1.5px 1.5px 0;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.ios-battery--charging .ios-battery__cap {
+  background: rgba(48, 209, 88, 0.75);
 }
 
 .idle-widget--cpu {

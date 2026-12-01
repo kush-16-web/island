@@ -86,7 +86,8 @@ void main() {
   float glowLight = uGlow * source * smoothstep(-0.2, 0.6, cosAngle);
   float spread = pow(max(angle, 0.0), 1.0 / uSpread);
   float lengthFalloff = clamp(1.0 - distance / (uReach * uLength), 0.0, 1.0);
-  float fadeFalloff = clamp(1.0 - distance / (uReach * uFade), 0.0, 1.0);
+  float fadeLinear = clamp(1.0 - distance / (uReach * uFade), 0.0, 1.0);
+  float fadeFalloff = smoothstep(0.0, 1.0, fadeLinear);
   float envelope = spread * lengthFalloff * fadeFalloff;
   float reveal = uIntensity * uIntro.y * (1.0 - smoothstep(uIntro.x - 0.35, uIntro.x, depth));
   if ((envelope * 1.6 + glowLight) * reveal < 0.0015) {
@@ -104,36 +105,50 @@ void main() {
   float widthB = abs(0.15 * 22.3991 * cos(phaseC) + 0.2 * 18.0234 * sin(phaseD)) * uDensity * slope;
   float pulseA = uPulsating > 0.5 ? 0.8 + 0.2 * sin(uTime * 4.5) : 1.0;
   float pulseB = uPulsating > 0.5 ? 0.8 + 0.2 * sin(uTime * 3.3) : 1.0;
-  float rayLight = envelope * (0.5 * shape(strengthA, widthA) * pulseA + 0.4 * shape(strengthB, widthB) * pulseB);
 
-  // Concert Multi-Tone Beam Rig:
+  // Luminous beam shafts floating atop a delicate atmospheric mist:
+  float beamShafts = envelope * (0.48 * shape(strengthA, widthA) * pulseA + 0.40 * shape(strengthB, widthB) * pulseB);
+  float ambientWash = envelope * 0.07; // Subtle mist only, keeping rays crisp and center clean
+  float rayLight = ambientWash + beamShafts;
+
+  // Concert Multi-Tone Beam Rig (Universal Continuous Per-Ray Frequency Split):
   // Signed angular offset relative to spotlight aiming axis (-PI to +PI)
   float around = atan(uAim.x * dir.y - uAim.y * dir.x, cosAngle);
   float spreadNorm = max(uSpread * 0.72, 0.12);
   float normAngle = abs(around) / spreadNorm;
 
-  // 1. Center Beams: Lead Vocals & Melodic Highs (uBands.z)
-  // Tight central spotlight cone; ignites and reaches deep when singer hits notes
-  float centerBeam = exp(-pow(normAngle * 1.85, 2.0));
+  // Harmonically assign individual ray fingers to specific frequency bands:
+  // uBands.x: Sub-bass & drum kicks (outer flanks and rhythmic bass rays)
+  // uBands.y: Low-mids, bass guitars, warm body
+  // uBands.z: Guitars, piano chords, lead vocals, central solos
+  // uBands.w: High cymbals, acoustic transients, sparkle
+  float rayCoord = (around / spreadNorm) * (uDensity * 5.5);
 
-  // 2. Outer Wings: Sub-Bass & Drum Kicks (uBands.x)
-  // Left and right flank concert arrays that pulse outward on drum beats
-  float wingBeams = smoothstep(0.32, 0.82, normAngle);
+  float wSub = 0.45 * (1.0 + sin(rayCoord * 1.0 + 0.0)) * smoothstep(0.12, 0.70, normAngle)
+             + 0.35 * exp(-pow(normAngle * 2.8, 2.0));
+  float wLowMid = 0.50 * (1.0 + sin(rayCoord * 2.0 + 1.57));
+  float wVocals = exp(-pow(normAngle * 1.5, 2.0)) * 0.70 
+                + 0.30 * (0.5 + 0.5 * cos(rayCoord * 3.0));
+  float wHighs = 0.45 * (1.0 + cos(rayCoord * 4.0 + 3.14159)) * (0.6 + 0.4 * sin(phaseC));
 
-  // 3. Mid Sectors: Guitars & Synth Harmonies (uBands.y)
-  // Intermediate beam fan bridging center to outer perimeter
-  float midBeams = smoothstep(0.10, 0.40, normAngle) * (1.0 - smoothstep(0.50, 0.90, normAngle));
+  float sumW = max(wSub + wLowMid + wVocals + wHighs, 1e-4);
 
-  // Discrete DMX-style tone dimmers (never pitch black: maintains warm 0.25-0.30 resting beam):
-  float centerTone = mix(0.30, 1.25, uBands.z); // Vocals / High solos
-  float wingTone = mix(0.25, 1.20, uBands.x);   // Sub-bass / Heavy kicks
-  float midTone = mix(0.26, 1.12, uBands.y);    // Synths / Harmonies
+  // Composite audio energy for cohesive ambient stage breathing:
+  float compositeAudio = (uBands.x * 0.30 + uBands.y * 0.25 + uBands.z * 0.30 + uBands.w * 0.15);
+  float sharedTone = mix(0.40, 1.15, compositeAudio);
 
-  float beamToneMod = (centerBeam * centerTone + wingBeams * wingTone + midBeams * midTone)
-                    / max(centerBeam + wingBeams + midBeams, 1e-4);
+  // Per-instrument tone modulations:
+  float tSub = mix(0.35, 1.30, uBands.x);
+  float tLowMid = mix(0.38, 1.22, uBands.y);
+  float tVocals = mix(0.42, 1.34, uBands.z);
+  float tHighs = mix(0.32, 1.20, uBands.w);
 
-  // Modulate rayLight directly: preserves dark inter-ray gaps without merging into fog!
-  rayLight *= beamToneMod;
+  float distinctTone = (wSub * tSub + wLowMid * tLowMid + wVocals * tVocals + wHighs * tHighs) / sumW;
+
+  // 65% distinct per-ray instrument articulation + 35% cohesive ambient stage wash:
+  float finalTone = mix(sharedTone, distinctTone, 0.65);
+
+  rayLight *= finalTone;
 
   if (uHaze > 0.0) {
     vec2 drift = vec2(around * 2.2 + uTime * 0.035, depth * 2.6 - uTime * 0.11);

@@ -239,14 +239,37 @@ export function computeNotchDimensions({
     return { width: w, height: 38, bottomRadius: 16 };
   }
 
-  // Idle compact notch: responsive to enabled idle items while keeping eyes centered
-  const leftWidget = idlePrefs?.leftWidget ?? (idlePrefs?.showTime ? 'clock' : (idlePrefs?.showWeather ? 'weather' : 'none'));
-  const rightWidget = idlePrefs?.rightWidget ?? (idlePrefs?.showDate ? 'date' : (idlePrefs?.showWeather && leftWidget !== 'weather' ? 'weather' : 'none'));
-  const hasLeft = Boolean(leftWidget && leftWidget !== 'none');
-  const hasRight = Boolean(rightWidget && rightWidget !== 'none');
-  const extrasCount = (hasLeft ? 1 : 0) + (hasRight ? 1 : 0);
-  const hasWide = leftWidget === 'date' || rightWidget === 'date' || leftWidget === 'tasks' || rightWidget === 'tasks';
-  const idleW = extrasCount === 0 ? 200 : extrasCount === 1 ? (hasWide ? 228 : 220) : (hasWide ? 254 : 242);
+  // Idle compact notch: snug content-adaptive width hugging widgets + centered eyes
+  if (!idlePrefs) {
+    return { width: 200, height: 36, bottomRadius: 16 };
+  }
+  const leftWidget = idlePrefs.leftWidget ?? (idlePrefs.showTime ? 'clock' : (idlePrefs.showWeather ? 'weather' : 'none'));
+  const rightWidget = idlePrefs.rightWidget ?? (idlePrefs.showDate ? 'date' : (idlePrefs.showWeather && leftWidget !== 'weather' ? 'weather' : 'none'));
+  const WIDGET_COMPACT_WIDTHS = {
+    none: 0,
+    battery: 28,
+    clock: 36,
+    cpu: 38,
+    tasks: 38,
+    weather: 40,
+    timer: 46,
+    date: 74,
+  };
+  const showEyes = idlePrefs.showEyes !== false;
+  const eyesW = showEyes ? 36 : 0;
+  const leftW = leftWidget !== 'none' ? (WIDGET_COMPACT_WIDTHS[leftWidget] ?? 40) : 0;
+  const rightW = rightWidget !== 'none' ? (WIDGET_COMPACT_WIDTHS[rightWidget] ?? 40) : 0;
+
+  let idleW;
+  if (leftW === 0 && rightW === 0) {
+    idleW = showEyes ? 114 : 92;
+  } else {
+    const slots = (leftW > 0 ? 1 : 0) + (eyesW > 0 ? 1 : 0) + (rightW > 0 ? 1 : 0);
+    const gaps = Math.max(0, slots - 1) * 10 + (showEyes ? 4 : 0);
+    const padX = 30; // 15px crisp outer padding on both left & right
+    const minW = (leftW === 0 || rightW === 0) ? 110 : 154;
+    idleW = Math.min(256, Math.max(minW, leftW + eyesW + rightW + gaps + padX));
+  }
   return { width: idleW, height: 36, bottomRadius: 16 };
 }
 
