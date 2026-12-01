@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
-const { app, BrowserWindow, Menu, Tray, desktopCapturer, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require('electron');
 
 function getSystemAccentColor() {
   if (process.platform !== 'win32' || !systemPreferences || !systemPreferences.getAccentColor) return null;
@@ -45,12 +45,18 @@ const { KokoroLocalService } = require('./kokoro-tts');
 const { windowsTtsService } = require('./windows-tts');
 const { GroqService } = require('./groq');
 const weatherService = require('./weather-service');
+const { ClipboardShelfService } = require('./clipboard-shelf');
+const { getSupportedTargets, detectMediaType, convertFile } = require('./converter');
+const { LanShareServer } = require('./share-lan');
 
 let geminiVoiceService = null;
 let kokoroLocalService = null;
 let groqService = null;
 let windowManager = null;
 let appVolumeController = null;
+let clipboardShelf = null;
+let lanShareServer = null;
+const p2pRecvStreams = new Map();
 
 // Ensure Windows taskbar grouping, Alt+Tab, and notifications use Island application identity
 if (process.platform === 'win32') {
@@ -1332,6 +1338,105 @@ function wireIpc() {
     return normalized;
   });
 
+  // Clipboard & Drop Shelf (Phase 2)
+  handle('shelf:list', () => (clipboardShelf ? clipboardShelf.list() : []));
+  handle('shelf:add-file', (filePath) => (clipboardShelf ? clipboardShelf.addFile(filePath, 'drop') : null));
+  handle('shelf:add-text', (text) => (clipboardShelf ? clipboardShelf.addText(text, 'manual') : null));
+  handle('shelf:copy', (id) => (clipboardShelf ? clipboardShelf.copyItem(id) : false));
+  handle('shelf:open', (id) => (clipboardShelf ? clipboardShelf.openItem(id) : false));
+  handle('shelf:reveal', (id) => (clipboardShelf ? clipboardShelf.revealItem(id) : false));
+  handle('shelf:remove', (id) => (clipboardShelf ? clipboardShelf.removeItem(id) : false));
+  handle('shelf:clear', (category) => (clipboardShelf ? clipboardShelf.clear(category) : false));
+  handle('shelf:pick-files', () => (clipboardShelf ? clipboardShelf.pickFiles(win) : []));
+
+  // Offline Image / Audio / Video Converter (Sharp + FFmpeg)
+  handle('convert:inspect', (filePath) => ({
+    kind: detectMediaType(filePath),
+    targets: getSupportedTargets(filePath),
+  }));
+  handle('convert:run', async ({ inputPath, targetFormat, quality, maxWidth }) => {
+    const res = await convertFile({
+      inputPath,
+      targetFormat,
+      quality,
+      maxWidth,
+      onProgress: (progress) => send('convert:progress', { inputPath, progress }),
+    });
+    if (res?.ok && res.outputPath && clipboardShelf) {
+      clipboardShelf.addFile(res.outputPath, 'converted');
+    }
+    return res;
+  });
+
+  // Local Wi-Fi QR File Share
+  handle('share:lan-start', async (filePath) => (lanShareServer ? lanShareServer.startShare(filePath) : null));
+  handle('share:lan-stop', async () => (lanShareServer ? lanShareServer.stopShare() : true));
+  handle('share:lan-status', () => (lanShareServer ? lanShareServer.getStatus() : null));
+
+  // Chunked Local Disk I/O for WebRTC Across-the-Internet P2P File Share
+  handle('p2p:stat-file', async (filePath) => {
+    const resolved = path.resolve(String(filePath || ''));
+    if (!resolved || !fs.existsSync(resolved)) throw new Error('File not found');
+    const st = fs.statSync(resolved);
+    if (!st.isFile()) throw new Error('Not a file');
+    return { filePath: resolved, name: path.basename(resolved), size: st.size };
+  });
+
+  handle('p2p:read-chunk', async ({ filePath, offset, length }) => {
+    const fh = await fs.promises.open(path.resolve(String(filePath)), 'r');
+    try {
+      const len = Math.max(1, Math.min(2 * 1024 * 1024, Number(length) || 65536));
+      const buf = Buffer.allocUnsafe(len);
+      const { bytesRead } = await fh.read(buf, 0, len, Math.max(0, Number(offset) || 0));
+      return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+    } finally {
+      await fh.close();
+    }
+  });
+
+  handle('p2p:recv-begin', async ({ transferId, fileName }) => {
+    const recvDir = path.join(app.getPath('downloads'), 'Island Received');
+    fs.mkdirSync(recvDir, { recursive: true });
+    const safeName = path.basename(String(fileName || `received_${Date.now()}`)).replace(/[<>:"/\\|?*]/g, '_');
+    const ext = path.extname(safeName);
+    const stem = path.basename(safeName, ext);
+    let outPath = path.join(recvDir, safeName);
+    let idx = 1;
+    while (fs.existsSync(outPath)) {
+      outPath = path.join(recvDir, `${stem}_${idx}${ext}`);
+      idx += 1;
+    }
+    const stream = fs.createWriteStream(outPath);
+    p2pRecvStreams.set(String(transferId), { stream, outPath });
+    return { outPath };
+  });
+
+  handle('p2p:recv-chunk', async ({ transferId, chunk }) => {
+    const entry = p2pRecvStreams.get(String(transferId));
+    if (!entry) throw new Error('Unknown P2P transfer');
+    const buf = Buffer.from(chunk);
+    if (!entry.stream.write(buf)) {
+      await new Promise((resolve) => entry.stream.once('drain', resolve));
+    }
+    return true;
+  });
+
+  handle('p2p:recv-finish', async ({ transferId, cancel = false }) => {
+    const id = String(transferId);
+    const entry = p2pRecvStreams.get(id);
+    if (!entry) return { ok: false };
+    p2pRecvStreams.delete(id);
+    await new Promise((resolve) => entry.stream.end(resolve));
+    if (cancel) {
+      try { fs.unlinkSync(entry.outPath); } catch {}
+      return { ok: false };
+    }
+    if (clipboardShelf) {
+      clipboardShelf.addFile(entry.outPath, 'received');
+    }
+    return { ok: true, outPath: entry.outPath };
+  });
+
   // Dedicated Pet Window IPC
   listen('pet:move-by', ({ dx, dy }) => {
     if (!petWin || petWin.isDestroyed()) return;
@@ -1690,6 +1795,19 @@ if (!app.requestSingleInstanceLock()) {
     wireNotifyServer();
     wireFullscreen();
 
+    clipboardShelf = new ClipboardShelfService({
+      userDataDir: app.getPath('userData'),
+      clipboard,
+      nativeImage,
+      shell,
+      dialog,
+    });
+    clipboardShelf.on('changed', (items) => send('shelf:changed', items));
+    clipboardShelf.start();
+
+    lanShareServer = new LanShareServer();
+    lanShareServer.on('status', (status) => send('share:lan-status', status));
+
     realtimeBroker = new RealtimeSessionBroker();
 
     globalShortcut.register(HUB_SHORTCUT, openHub);
@@ -1729,6 +1847,8 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (media) media.stop();
     if (fullscreenWatcher) fullscreenWatcher.stop();
+    if (clipboardShelf) clipboardShelf.stop();
+    if (lanShareServer) lanShareServer.stopShare().catch(() => {});
     if (scheduler) scheduler.stop();
     if (notifyServer) notifyServer.close();
     if (store) store.flush();

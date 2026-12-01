@@ -458,16 +458,54 @@ export default function Island() {
   const [dock, setDock] = useState({ edge: 'top', preset: 'center', align: 'center' });
   const [visibilityMode, setVisibilityMode] = useState('always');
   const [activeLauncherUtility, setActiveLauncherUtility] = useState(null);
+  const [droppedClipboardItem, setDroppedClipboardItem] = useState(null);
+  const [isDragOverNotch, setIsDragOverNotch] = useState(false);
+  const lastNotchDragTsRef = useRef(0);
 
   useEffect(() => {
-    const onUtilChange = (e) => setActiveLauncherUtility(e.detail?.activeUtility || null);
+    const onUtilChange = (e) => {
+      if (e.detail?.activeUtility !== undefined) {
+        setActiveLauncherUtility(e.detail.activeUtility || null);
+      }
+      if (e.detail?.droppedItem) {
+        setDroppedClipboardItem(e.detail.droppedItem);
+      }
+    };
     window.addEventListener('island:utility-change', onUtilChange);
     return () => window.removeEventListener('island:utility-change', onUtilChange);
   }, []);
 
+  // Bulletproof watchdog: clears drop-hover immediately if cursor leaves notch or drag cancels outside
+  useEffect(() => {
+    if (!isDragOverNotch) return undefined;
+    const clearDropHover = () => setIsDragOverNotch(false);
+    const onDocLeave = (e) => {
+      if (!e.relatedTarget) setIsDragOverNotch(false);
+    };
+    const timer = setInterval(() => {
+      if (Date.now() - lastNotchDragTsRef.current > 130) {
+        setIsDragOverNotch(false);
+      }
+    }, 55);
+    window.addEventListener('dragend', clearDropHover);
+    window.addEventListener('drop', clearDropHover);
+    window.addEventListener('blur', clearDropHover);
+    document.addEventListener('dragleave', onDocLeave);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('dragend', clearDropHover);
+      window.removeEventListener('drop', clearDropHover);
+      window.removeEventListener('blur', clearDropHover);
+      document.removeEventListener('dragleave', onDocLeave);
+    };
+  }, [isDragOverNotch]);
+
   useEffect(() => {
     if (notchState !== NOTCH_STATES.EXPANDED || tab !== 'launcher') {
       setActiveLauncherUtility(null);
+      if (notchState !== NOTCH_STATES.EXPANDED) {
+        setDroppedClipboardItem(null);
+      }
     }
   }, [notchState, tab]);
   const [idlePrefs, setIdlePrefs] = useState(getIdleNotchPrefs);
@@ -796,6 +834,7 @@ export default function Island() {
     idlePrefs,
     measureTextFn: measureTextWidth,
     activeUtility: activeLauncherUtility,
+    isDropTarget: isDragOverNotch,
   });
 
   // Dynamic Liquid Metaballs user preference (dynamic/white/off)
@@ -1147,7 +1186,19 @@ export default function Island() {
   }
 
   let view;
-  if (isPeeking && notchState === NOTCH_STATES.COMPACT && mode !== 'ring' && mode !== 'toast') {
+  if (isDragOverNotch && notchState !== NOTCH_STATES.EXPANDED && mode !== 'hub') {
+    view = (
+      <View w={width} h={height} className="notch-drop-zone">
+        <span className="notch-drop-zone__icon">
+          <Icon.Share width={16} height={16} />
+        </span>
+        <span className="notch-drop-zone__text">
+          <span className="notch-drop-zone__title">Drop into Island</span>
+          <span className="notch-drop-zone__sub">Stash · Convert Offline · Share QR</span>
+        </span>
+      </View>
+    );
+  } else if (isPeeking && notchState === NOTCH_STATES.COMPACT && mode !== 'ring' && mode !== 'toast') {
     view = <div className="notch-peek-lip" aria-label="Reveal Island" />;
   } else if (mode === 'ring') {
     view = <RingView ring={ring} actions={actions} />;
@@ -1180,6 +1231,8 @@ export default function Island() {
           isDynamicMode={isDynamicMode}
           companionMood={companionMood}
           companionAnimations={idleFlags.companionAnimations}
+          initialUtility={activeLauncherUtility}
+          initialDroppedItem={droppedClipboardItem}
         />
       </View>
     );
@@ -1255,13 +1308,15 @@ export default function Island() {
     view = <CompactView mode={mode} media={media} nextTimer={nextTimer} now={now} musicColor={musicColor} playing={playing} width={width} />;
   }
 
-  const contentKey = isPeeking && notchState === NOTCH_STATES.COMPACT
-    ? 'peek'
-    : mode === 'toast'
-      ? `toast-${toast.id}`
-      : mode === 'ring'
-        ? `ring-${ring.key}`
-        : `${notchState}-${mode}`;
+  const contentKey = isDragOverNotch && notchState !== NOTCH_STATES.EXPANDED && mode !== 'hub'
+    ? 'drop-target'
+    : isPeeking && notchState === NOTCH_STATES.COMPACT
+      ? 'peek'
+      : mode === 'toast'
+        ? `toast-${toast.id}`
+        : mode === 'ring'
+          ? `ring-${ring.key}`
+          : `${notchState}-${mode}`;
 
   const motionTransition = getMotionTransition(NOTCH_TRANSITION, prefersReducedMotion);
   const contentTransition = getMotionTransition(MOTION.content, prefersReducedMotion);
@@ -1269,9 +1324,9 @@ export default function Island() {
   return (
     <div className="stage" data-dock={dock.edge || 'top'} data-align={dock.align || 'center'} data-valign={dock.vAlign || 'top'}>
       <motion.div
-        className={`island island--notch${isHidden ? ' is-hidden' : ''}${isPeeking ? ' is-peeking' : ''}${isPitchBlack ? ' is-pitch-black is-idle-black' : ''}`}
+        className={`island island--notch${isHidden ? ' is-hidden' : ''}${isPeeking ? ' is-peeking' : ''}${isPitchBlack ? ' is-pitch-black is-idle-black' : ''}${isDragOverNotch ? ' is-drag-target' : ''}`}
         data-hit={isHidden ? undefined : true}
-        data-mode={mode}
+        data-mode={isDragOverNotch ? 'drop' : mode}
         data-notch-state={notchState}
         data-appearance={appearanceMode}
         data-idle-black={isPitchBlack ? 'true' : undefined}
@@ -1298,6 +1353,49 @@ export default function Island() {
         onPointerEnter={handleNotchPointerEnter}
         onPointerLeave={handleNotchPointerLeave}
         onPointerDown={onIslandPointerDown}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          lastNotchDragTsRef.current = Date.now();
+          setIsDragOverNotch(true);
+          clearHoverTimers();
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          lastNotchDragTsRef.current = Date.now();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+          if (!isDragOverNotch) setIsDragOverNotch(true);
+          clearHoverTimers();
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) {
+            setIsDragOverNotch(false);
+          }
+        }}
+        onDrop={async (e) => {
+          e.preventDefault();
+          setIsDragOverNotch(false);
+          const files = Array.from(e.dataTransfer?.files || []);
+          let lastAdded = null;
+          for (const f of files) {
+            const fp = window.island?.shelf?.getFilePath?.(f) || f.path;
+            if (fp && window.island?.shelf?.addFile) {
+              const res = await window.island.shelf.addFile(fp);
+              if (res) lastAdded = res;
+            }
+          }
+          if (!lastAdded) {
+            const txt = e.dataTransfer?.getData('text/plain');
+            if (txt && window.island?.shelf?.addText) {
+              lastAdded = await window.island.shelf.addText(txt);
+            }
+          }
+          if (lastAdded) {
+            setDroppedClipboardItem(lastAdded);
+            setActiveLauncherUtility('clipboard');
+            openHub('launcher');
+          }
+        }}
       >
         {/* Dynamic Frosted Album Art Diffusion (retained when media is active/paused, pitch black when idle) */}
         {!isIdleBlack && isDynamicMode && media.active && isVideo && videoAmbientColor ? (

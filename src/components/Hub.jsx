@@ -57,6 +57,8 @@ export default function Hub({
   isDynamicMode = true,
   companionMood = 'idle',
   companionAnimations = true,
+  initialUtility = null,
+  initialDroppedItem = null,
 }) {
   const previous = useRef(tabIndex(tab));
   const dir = tabIndex(tab) >= previous.current ? 1 : -1;
@@ -176,6 +178,8 @@ export default function Hub({
                 activeLine={activeLine}
                 volume={volume}
                 onVolumeChange={onVolumeChange}
+                initialUtility={initialUtility}
+                initialDroppedItem={initialDroppedItem}
               />
             )}
             {tab === 'playing' && (

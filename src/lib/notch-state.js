@@ -122,6 +122,7 @@ export function computeNotchDimensions({
   idlePrefs = null,
   measureTextFn = null,
   activeUtility = null,
+  isDropTarget = false,
 }) {
   const measure = typeof measureTextFn === 'function' ? measureTextFn : (t) => (t ? t.length * 7 : 60);
 
@@ -131,6 +132,11 @@ export function computeNotchDimensions({
   }
   if (mode === 'toast') {
     return { width: 384, height: 66, bottomRadius: 22 };
+  }
+
+  // Reactive drop target when dragging a file over the compact notch
+  if (isDropTarget && notchState !== NOTCH_STATES.EXPANDED && mode !== 'hub') {
+    return { width: 316, height: 62, bottomRadius: 22 };
   }
 
   // Peek lip when tucked in Peek visibility mode
@@ -156,6 +162,8 @@ export function computeNotchDimensions({
           else hubH = 270;
         } else if (activeUtility === 'weather') {
           hubH = 352;
+        } else if (activeUtility === 'clipboard') {
+          hubH = 372;
         } else if (activeUtility === 'tasks') {
           hubH = 320;
         } else {

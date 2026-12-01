@@ -1,7 +1,7 @@
 'use strict';
 // The only bridge between the web UI and the OS side. Nothing here exposes Node or the filesystem.
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const CHANNELS = new Set([
   'notification',
@@ -32,6 +32,9 @@ const CHANNELS = new Set([
   'notch:reveal',
   'media:volume-changed',
   'media:source-mode-changed',
+  'shelf:changed',
+  'convert:progress',
+  'share:lan-status',
   'aura:settings-changed',
 ]);
 
@@ -179,6 +182,35 @@ contextBridge.exposeInMainWorld('island', {
 
   weather: {
     getTelemetry: (params) => ipcRenderer.invoke('weather:get-telemetry', params),
+  },
+
+  shelf: {
+    list: () => ipcRenderer.invoke('shelf:list'),
+    addFile: (filePath) => ipcRenderer.invoke('shelf:add-file', String(filePath)),
+    addText: (text) => ipcRenderer.invoke('shelf:add-text', String(text)),
+    copy: (id) => ipcRenderer.invoke('shelf:copy', String(id)),
+    open: (id) => ipcRenderer.invoke('shelf:open', String(id)),
+    reveal: (id) => ipcRenderer.invoke('shelf:reveal', String(id)),
+    remove: (id) => ipcRenderer.invoke('shelf:remove', String(id)),
+    clear: (category) => ipcRenderer.invoke('shelf:clear', category ? String(category) : 'all'),
+    pickFiles: () => ipcRenderer.invoke('shelf:pick-files'),
+    getFilePath: (file) => (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(file) : file?.path || ''),
+  },
+
+  converter: {
+    inspect: (filePath) => ipcRenderer.invoke('convert:inspect', String(filePath)),
+    run: (params) => ipcRenderer.invoke('convert:run', params),
+  },
+
+  share: {
+    startLan: (filePath) => ipcRenderer.invoke('share:lan-start', String(filePath)),
+    stopLan: () => ipcRenderer.invoke('share:lan-stop'),
+    getLanStatus: () => ipcRenderer.invoke('share:lan-status'),
+    statFile: (filePath) => ipcRenderer.invoke('p2p:stat-file', String(filePath)),
+    readChunk: (params) => ipcRenderer.invoke('p2p:read-chunk', params),
+    recvBegin: (params) => ipcRenderer.invoke('p2p:recv-begin', params),
+    recvChunk: (params) => ipcRenderer.invoke('p2p:recv-chunk', params),
+    recvFinish: (params) => ipcRenderer.invoke('p2p:recv-finish', params),
   },
 
   on: (channel, callback) => {

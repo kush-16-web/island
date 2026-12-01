@@ -9,21 +9,25 @@ import ClockPanel from '../ClockPanel';
 import IOSWeatherIcon from '../weather/IOSWeatherIcon';
 import WeatherPanel from '../weather/WeatherPanel';
 import { useWeather } from '../../hooks/useWeather';
-import { getTasks, toggleTask, addTask, deleteTask, getTaskStats } from '../../lib/tasks';
+import { getTasks, getTaskStats } from '../../lib/tasks';
 import { Equalizer } from '../bits';
+import TasksView from './TasksView';
+import ClipboardShelfView from './ClipboardShelfView';
 
 const UTILITIES = [
   { id: 'clock', title: 'Clock', sub: 'Alarms & timers', Glyph: Icon.Clock },
   { id: 'weather', title: 'Weather', sub: 'Local conditions', Glyph: Icon.Sun },
   { id: 'assistant', title: 'Ask Island', sub: 'Text & voice chat', Glyph: Icon.Waveform },
-  { id: 'tasks', title: 'Clipboard', sub: 'Quick tasks & clips', Glyph: Icon.Clipboard },
+  { id: 'clipboard', title: 'Clipboard', sub: 'Shelf, Convert & Share', Glyph: Icon.Clipboard },
+  { id: 'tasks', title: 'Tasks', sub: 'To-Do checklist', Glyph: Icon.CheckSquare },
   { id: 'controls', title: 'Controls', sub: 'Notch & audio', Glyph: Icon.Sliders },
 ];
 
 const QUICK_ACTIONS = [
   { id: 'clock', title: 'Clock', Glyph: Icon.Clock },
   { id: 'assistant', title: 'Ask Island', Glyph: Icon.Waveform },
-  { id: 'tasks', title: 'Clipboard', Glyph: Icon.Clipboard },
+  { id: 'clipboard', title: 'Clipboard', Glyph: Icon.Clipboard },
+  { id: 'tasks', title: 'Tasks', Glyph: Icon.CheckSquare },
   { id: 'controls', title: 'Controls', Glyph: Icon.Sliders },
 ];
 
@@ -50,6 +54,8 @@ export default function LauncherPanel({
   volume = 75,
   onVolumeChange,
   activeLine = null,
+  initialUtility = null,
+  initialDroppedItem = null,
 }) {
   const prefersReducedMotion = useReducedMotion();
   const morphTransition = getMotionTransition(MOTION.morph, prefersReducedMotion);
@@ -57,7 +63,20 @@ export default function LauncherPanel({
   const headerTransition = getMotionTransition(MOTION.header, prefersReducedMotion);
 
   const { weather, loading: weatherLoading } = useWeather();
-  const [activeUtility, setActiveUtility] = useState(null);
+  const [activeUtility, setActiveUtility] = useState(initialUtility);
+  const [droppedClipboardItem, setDroppedClipboardItem] = useState(initialDroppedItem);
+
+  useEffect(() => {
+    if (initialUtility !== undefined && initialUtility !== null) {
+      setActiveUtility(initialUtility);
+    }
+  }, [initialUtility]);
+
+  useEffect(() => {
+    if (initialDroppedItem) {
+      setDroppedClipboardItem(initialDroppedItem);
+    }
+  }, [initialDroppedItem]);
 
   const selectUtility = (id) => {
     setActiveUtility(id);
@@ -70,6 +89,9 @@ export default function LauncherPanel({
     const handleExternalUtil = (e) => {
       if (e.detail?.activeUtility !== undefined) {
         setActiveUtility(e.detail.activeUtility);
+      }
+      if (e.detail?.droppedItem) {
+        setDroppedClipboardItem(e.detail.droppedItem);
       }
     };
     window.addEventListener('island:utility-change', handleExternalUtil);
@@ -94,7 +116,6 @@ export default function LauncherPanel({
   };
   const [draftPrompt, setDraftPrompt] = useState('');
   const [tasks, setTasksState] = useState(getTasks);
-  const [newTaskTitle, setNewTaskTitle] = useState('');
 
   useEffect(() => {
     const onTasksChanged = () => setTasksState(getTasks());
@@ -178,7 +199,15 @@ export default function LauncherPanel({
     return `${visibilityMode === 'always' ? 'Always' : visibilityMode === 'smart_hide' ? 'Smart' : 'Peek'} · ${volume}%`;
   };
 
-  const activeMeta = UTILITIES.find((u) => u.id === activeUtility) || (activeUtility === 'tasks' ? { title: "Clipboard" } : activeUtility === 'clock' || activeUtility === 'timer' || activeUtility === 'new_alarm' ? { title: "Alarms" } : null);
+  const activeMeta =
+    UTILITIES.find((u) => u.id === activeUtility) ||
+    (activeUtility === 'clipboard'
+      ? { title: 'Clipboard & Drop' }
+      : activeUtility === 'tasks'
+        ? { title: 'Tasks' }
+        : activeUtility === 'clock' || activeUtility === 'timer' || activeUtility === 'new_alarm'
+          ? { title: 'Alarms' }
+          : null);
 
   const dateObj = new Date(now || Date.now());
   const dateStr = dateObj.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -248,7 +277,7 @@ export default function LauncherPanel({
               height: '100%',
               display: 'flex',
               flexDirection: 'column',
-              gap: 12,
+              gap: 8,
             }}
           >
             {/* Top iOS Header: Left (Date/Time/Greeting), Center (Eyes), Right (Dots & Weather) */}
@@ -623,73 +652,12 @@ export default function LauncherPanel({
                     </div>
                   )}
 
+                  {activeUtility === 'clipboard' && (
+                    <ClipboardShelfView initialFile={droppedClipboardItem} />
+                  )}
+
                   {activeUtility === 'tasks' && (
-                    <div className="utility-pane utility-pane--tasks">
-                      <div className="ios-tasks-card">
-                        <div className="ios-tasks-progress-row">
-                          <div className="ios-tasks-progress-track">
-                            <div className="ios-tasks-progress-fill" style={{ width: `${taskStats.percent}%` }} />
-                          </div>
-                          <span className="ios-tasks-progress-label">{taskStats.percent}% done</span>
-                        </div>
-
-                        <div className="ios-tasks-list">
-                          {tasks.map((task) => (
-                            <div
-                              key={task.id}
-                              className={`ios-task-item${task.completed ? ' is-completed' : ''}`}
-                              onClick={() => toggleTask(task.id)}
-                            >
-                              <button
-                                type="button"
-                                className={`ios-task-checkbox${task.completed ? ' is-checked' : ''}`}
-                                aria-label={task.completed ? 'Mark uncompleted' : 'Mark completed'}
-                              >
-                                {task.completed && (
-                                  <svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M3 8.5l3.5 3.5 6.5-7" />
-                                  </svg>
-                                )}
-                              </button>
-                              <span className="ios-task-text">{task.title}</span>
-                              <button
-                                type="button"
-                                className="ios-task-delete"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  deleteTask(task.id);
-                                }}
-                                title="Delete task"
-                              >
-                                ×
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-
-                        <form
-                          className="ios-task-composer"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            if (newTaskTitle.trim()) {
-                              addTask(newTaskTitle.trim());
-                              setNewTaskTitle('');
-                            }
-                          }}
-                        >
-                          <input
-                            type="text"
-                            className="ios-task-input"
-                            placeholder="Add a new task…"
-                            value={newTaskTitle}
-                            onChange={(e) => setNewTaskTitle(e.target.value)}
-                          />
-                          <button type="submit" className="ios-task-add-btn" disabled={!newTaskTitle.trim()}>
-                            Add
-                          </button>
-                        </form>
-                      </div>
-                    </div>
+                    <TasksView tasks={tasks} taskStats={taskStats} />
                   )}
                 </motion.div>
               </motion.div>
