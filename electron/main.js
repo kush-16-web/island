@@ -1382,8 +1382,8 @@ function wireIpc() {
   handle('download:status', () => (videoDownloader ? videoDownloader.getStatus() : { ready: false, busy: false }));
   handle('download:inspect', async (url) => {
     if (!videoDownloader) throw new Error('Downloader not ready');
-    return videoDownloader.inspect(url, (progress) => {
-      send('download:progress', { phase: 'setup', progress });
+    return videoDownloader.inspect(url, (prog) => {
+      send('download:progress', prog);
     });
   });
   handle('download:start', async (params) => {

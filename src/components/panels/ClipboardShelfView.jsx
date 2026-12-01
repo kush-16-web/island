@@ -659,7 +659,6 @@ export default function ClipboardShelfView({
 
                 {convError && (
                   <div className="shelf-quiet-note">
-                    <span className="shelf-quiet-note__dot" />
                     <span>{convError}</span>
                   </div>
                 )}
@@ -788,7 +787,6 @@ export default function ClipboardShelfView({
 
                   {convError && (
                   <div className="shelf-quiet-note">
-                    <span className="shelf-quiet-note__dot" />
                     <span>{convError}</span>
                   </div>
                 )}
@@ -1102,6 +1100,10 @@ export default function ClipboardShelfView({
             </div>
           )}
 
+          {dlFetching && dlPhase === 'probe' && (
+            <div className="shelf-dl-hint">Scanning page for video stream…</div>
+          )}
+
           {dlFetching && dlPhase === 'setup' && (
             <div className="shelf-field">
               <span className="shelf-selected-row__sub">Preparing downloader ({dlProgress}%)…</span>
@@ -1113,7 +1115,6 @@ export default function ClipboardShelfView({
 
           {dlError && (
             <div className="shelf-quiet-note">
-              <span className="shelf-quiet-note__dot" />
               <span>{dlError}</span>
             </div>
           )}

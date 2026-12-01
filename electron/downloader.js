@@ -265,6 +265,94 @@ function downloadHttpsWithRedirects(url, destPath, onProgress, redirects = 0) {
   });
 }
 
+async function probeEmbeddedStream(pageUrl) {
+  let electron;
+  try {
+    electron = require('electron');
+  } catch {
+    return null;
+  }
+  const { BrowserWindow, session } = electron || {};
+  if (!BrowserWindow || !session) return null;
+
+  const probeSession = session.fromPartition(`stream-probe-${Date.now()}`, { cache: false });
+  const candidates = [];
+  const headersByUrl = new Map();
+
+  const onBeforeSend = (details, callback) => {
+    const u = String(details.url || '');
+    if (/\.(?:m3u8|mp4|webm)(?:[?#]|$)/i.test(u) && !/doubleclick|googlesyndication|ads|analytics|tracking/i.test(u)) {
+      const ref = details.requestHeaders?.Referer || details.requestHeaders?.referer || pageUrl;
+      const ua = details.requestHeaders?.['User-Agent'] || details.requestHeaders?.['user-agent'] || '';
+      headersByUrl.set(u, { referer: ref, userAgent: ua });
+    }
+    callback({ requestHeaders: details.requestHeaders });
+  };
+
+  const onHeaders = (details, callback) => {
+    const u = String(details.url || '');
+    const ct = String((details.responseHeaders?.['content-type'] || details.responseHeaders?.['Content-Type'] || [])[0] || '').toLowerCase();
+    const isPlaylist = /\.m3u8(?:[?#]|$)/i.test(u) || ct.includes('mpegurl');
+    const isVideo = /\.(?:mp4|webm)(?:[?#]|$)/i.test(u) || ct.startsWith('video/');
+    if ((isPlaylist || isVideo) && !/doubleclick|googlesyndication|ads|analytics|tracking/i.test(u)) {
+      const hdr = headersByUrl.get(u) || { referer: pageUrl, userAgent: '' };
+      candidates.push({
+        streamUrl: u,
+        isPlaylist,
+        referer: hdr.referer,
+        userAgent: hdr.userAgent,
+      });
+    }
+    callback({ cancel: false });
+  };
+
+  probeSession.webRequest.onBeforeSendHeaders(onBeforeSend);
+  probeSession.webRequest.onHeadersReceived(onHeaders);
+
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 720,
+    show: false,
+    webPreferences: {
+      session: probeSession,
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  win.webContents.setAudioMuted(true);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  try {
+    await win.loadURL(pageUrl);
+    let title = '';
+    try {
+      title = String(win.webContents.getTitle() || '').trim();
+    } catch {}
+    if (/just a moment|verify you are human|attention required|captcha/i.test(title)) {
+      throw new Error('This site requires browser verification or uses protected playback.');
+    }
+
+    const deadline = Date.now() + 9000;
+    while (Date.now() < deadline) {
+      if (candidates.some((c) => c.isPlaylist)) {
+        await new Promise((r) => setTimeout(r, 450));
+        break;
+      }
+      if (candidates.length > 0 && Date.now() > deadline - 5500) break;
+      await new Promise((r) => setTimeout(r, 350));
+    }
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => Number(b.isPlaylist) - Number(a.isPlaylist));
+    return { ...candidates[0], pageTitle: title };
+  } finally {
+    try { probeSession.webRequest.onBeforeSendHeaders(null); } catch {}
+    try { probeSession.webRequest.onHeadersReceived(null); } catch {}
+    try { if (!win.isDestroyed()) win.destroy(); } catch {}
+  }
+}
+
 class VideoDownloaderService {
   constructor({ userDataDir, downloadsDir }) {
     this.userDataDir = userDataDir;
@@ -298,12 +386,9 @@ class VideoDownloaderService {
     return this.ensurePromise;
   }
 
-  async inspect(rawUrl, onSetupProgress = null) {
-    const cleanUrl = validateHttpUrl(rawUrl);
-    const bin = await this.ensureBinary(onSetupProgress);
-
-    const rawJson = await new Promise((resolve, reject) => {
-      const child = spawn(bin, ['--dump-json', '--no-playlist', '--no-warnings', '--', cleanUrl], {
+  async runDumpJson(bin, targetUrl, extraArgs = []) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(bin, ['--dump-json', '--no-playlist', '--no-warnings', ...extraArgs, '--', targetUrl], {
         windowsHide: true,
       });
       let stdout = '';
@@ -316,10 +401,46 @@ class VideoDownloaderService {
           resolve(stdout.trim());
         } else {
           const line = stderr.trim().split(/\r?\n/).filter((l) => !/^WARNING:/i.test(l)).pop();
-          reject(new Error(formatDownloaderError(line || 'Could not inspect this link')));
+          reject(new Error(line || 'Could not inspect this link'));
         }
       });
     });
+  }
+
+  async inspect(rawUrl, onProgress = null) {
+    const cleanUrl = validateHttpUrl(rawUrl);
+    const bin = await this.ensureBinary((pct) => onProgress?.({ phase: 'setup', progress: pct }));
+
+    let rawJson = '';
+    let resolvedUrl = cleanUrl;
+    let referer = '';
+    let userAgent = '';
+    let pageTitle = '';
+
+    try {
+      rawJson = await this.runDumpJson(bin, cleanUrl);
+    } catch (firstErr) {
+      if (!/Unsupported URL/i.test(firstErr?.message || '')) {
+        throw new Error(formatDownloaderError(firstErr.message));
+      }
+      onProgress?.({ phase: 'probe', progress: 0 });
+      const probed = await probeEmbeddedStream(cleanUrl);
+      if (!probed?.streamUrl) {
+        throw new Error(formatDownloaderError(firstErr.message));
+      }
+      resolvedUrl = probed.streamUrl;
+      referer = probed.referer || cleanUrl;
+      userAgent = probed.userAgent || '';
+      pageTitle = probed.pageTitle || '';
+
+      const probeArgs = ['--referer', referer];
+      if (userAgent) probeArgs.push('--user-agent', userAgent);
+      try {
+        rawJson = await this.runDumpJson(bin, resolvedUrl, probeArgs);
+      } catch (probeErr) {
+        throw new Error(formatDownloaderError(probeErr.message));
+      }
+    }
 
     const firstJsonLine = rawJson.split(/\r?\n/).find((l) => l.trim().startsWith('{')) || rawJson;
     const info = JSON.parse(firstJsonLine);
@@ -328,9 +449,11 @@ class VideoDownloaderService {
 
     return {
       ok: true,
-      url: cleanUrl,
-      title: info.title || 'Video',
-      uploader: info.uploader || info.channel || info.extractor_key || 'Web',
+      url: resolvedUrl,
+      referer,
+      userAgent,
+      title: pageTitle && (!info.title || /^master|index|playlist$/i.test(info.title)) ? pageTitle : (info.title || 'Video'),
+      uploader: info.uploader || info.channel || info.extractor_key || new URL(cleanUrl).hostname.replace(/^www\./, ''),
       thumbnail: info.thumbnail || '',
       durationLabel: formatDuration(info.duration),
       aspectRatio,
@@ -340,7 +463,7 @@ class VideoDownloaderService {
     };
   }
 
-  async startDownload({ url, formatExpr, mode = 'video', ext = 'mp4' }, onProgress = null) {
+  async startDownload({ url, formatExpr, mode = 'video', ext = 'mp4', referer = '', userAgent = '' }, onProgress = null) {
     const cleanUrl = validateHttpUrl(url);
     const bin = await this.ensureBinary();
     fs.mkdirSync(this.downloadsDir, { recursive: true });
@@ -357,6 +480,8 @@ class VideoDownloaderService {
     if (ffmpegBin && fs.existsSync(ffmpegBin)) {
       args.push('--ffmpeg-location', ffmpegBin);
     }
+    if (referer) args.push('--referer', referer);
+    if (userAgent) args.push('--user-agent', userAgent);
 
     if (mode === 'audio') {
       const audioExt = ext === 'm4a' ? 'm4a' : 'mp3';

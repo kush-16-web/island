@@ -421,6 +421,8 @@ export const shelfActions = {
         formatExpr: fmt.formatExpr,
         mode: fmt.mode,
         ext: fmt.ext,
+        referer: dlMeta.referer || '',
+        userAgent: dlMeta.userAgent || '',
       });
       setState({ dlRunning: false, dlPhase: 'done', dlProgress: 100, dlResult: res });
       showRecentDone('download', `Saved .${String(fmt.ext || 'MP4').toUpperCase()}`, 'download');

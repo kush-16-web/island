@@ -525,6 +525,7 @@ export default function Island() {
   const [droppedClipboardItem, setDroppedClipboardItem] = useState(null);
   const [isDragOverNotch, setIsDragOverNotch] = useState(false);
   const lastNotchDragTsRef = useRef(0);
+  const openedByHoverRef = useRef(false);
 
   useEffect(() => {
     const onUtilChange = (e) => {
@@ -942,17 +943,29 @@ export default function Island() {
     clearHoverTimers();
     hoverEnterTimerRef.current = setTimeout(() => {
       hoverEnterTimerRef.current = null;
+      if (mode === 'idle' && notchState === NOTCH_STATES.COMPACT) {
+        openedByHoverRef.current = true;
+        if (!s.media?.active && tab === 'playing') setTab('launcher');
+        setIsLyricsFull(false);
+        setNotchState((prev) => transitionNotchState(prev, NOTCH_EVENTS.CLICK));
+        return;
+      }
       setNotchState((prev) => transitionNotchState(prev, NOTCH_EVENTS.POINTER_ENTER_READY));
-    }, 115);
-  }, [clearHoverTimers]);
+    }, 140);
+  }, [clearHoverTimers, mode, notchState, s.media?.active, tab]);
 
   const handleNotchPointerLeave = useCallback(() => {
     setHovered(false);
     clearHoverTimers();
     hoverLeaveTimerRef.current = setTimeout(() => {
       hoverLeaveTimerRef.current = null;
+      if (openedByHoverRef.current && !pinnedRef.current) {
+        openedByHoverRef.current = false;
+        setNotchState((prev) => transitionNotchState(prev, NOTCH_EVENTS.COLLAPSE));
+        return;
+      }
       setNotchState((prev) => transitionNotchState(prev, NOTCH_EVENTS.POINTER_LEAVE_READY));
-    }, 180);
+    }, 220);
   }, [clearHoverTimers]);
 
   const dragRef = useRef({
@@ -965,6 +978,7 @@ export default function Island() {
 
   const openHub = useCallback((nextTab, nextUtility = undefined) => {
     clearHoverTimers();
+    openedByHoverRef.current = false;
     if (nextUtility !== undefined) setActiveLauncherUtility(nextUtility);
     if (nextTab) setTab(nextTab);
     else if (!s.media?.active && tab === 'playing') setTab('launcher');
@@ -1231,6 +1245,7 @@ export default function Island() {
 
   const onIslandPointerDown = (e) => {
     if (e.button !== 0) return;
+    openedByHoverRef.current = false;
     if (e.target.closest('button, input, textarea, a, [role="button"], [role="tab"], .interactive, .mini-lyrics, .precision-lyric-container, .full-lyrics__scroller, .lyrics-settings-popover, .np__scrubber, .seek-bar, .cinema-hud, .full-lyrics__body')) {
       return;
     }
