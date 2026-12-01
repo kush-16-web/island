@@ -115,6 +115,8 @@ export function computeClipboardHubHeight(clipboardMeta) {
     itemCount = 0,
     hasConvFile = false,
     isImageConv = false,
+    isVideoConv = false,
+    convCropOpen = false,
     hasShareFile = false,
     shareMode = 'lan',
     lanActive = false,
@@ -125,13 +127,18 @@ export function computeClipboardHubHeight(clipboardMeta) {
 
   if (subTab === 'convert') {
     if (!hasConvFile) return 212;
-    return isImageConv ? 348 : 306;
+    if (convCropOpen) return 382;
+    if (isImageConv || isVideoConv) return 352;
+    return 306;
   }
   if (subTab === 'share') {
     if (lanActive) return 252;
     if (hasP2pSession) return 276;
     if (shareMode === 'p2p') return hasShareFile ? 256 : 234;
     return hasShareFile ? 246 : 234;
+  }
+  if (subTab === 'notes') {
+    return 304;
   }
   if (subTab === 'download') {
     if (dlHasMeta) return 328;

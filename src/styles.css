@@ -14167,6 +14167,7 @@ button:hover .lucide-icon--bell {
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
 }
 
 /* Clipboard Header Pin Button */
@@ -15359,4 +15360,310 @@ button:hover .lucide-icon--bell {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Quick Notes & Snippets Scratchpad */
+.shelf-notes-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.shelf-notes-textarea {
+  width: 100%;
+  resize: none;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f4f4f6;
+  font-family: inherit;
+  font-size: 11.5px;
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+.shelf-notes-textarea::placeholder {
+  color: rgba(244, 244, 246, 0.36);
+}
+
+.shelf-notes-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shelf-snippets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shelf-snippet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.shelf-snippet-row__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: #f4f4f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Studio Save / Save Copy / Revert + Checkerboard + Draggable Text */
+.shelf-studio-canvas.is-checkerboard {
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 0 7px, 7px -7px, -7px 0;
+}
+
+.shelf-studio-overlay--draggable {
+  left: auto;
+  right: auto;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+  max-width: 90%;
+  white-space: nowrap;
+}
+
+.shelf-studio-overlay--draggable:active {
+  cursor: grabbing;
+}
+
+.shelf-mini-btn.is-active-tool {
+  background: #ffffff;
+  color: #09090b;
+  border-color: #ffffff;
+}
+
+.shelf-save-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shelf-save-row .shelf-primary-btn {
+  flex: 1;
+}
+
+.shelf-secondary-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 13px;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.shelf-secondary-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* 8-Handle Interactive Crop + Pan/Zoom Stage */
+.shelf-crop-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.shelf-crop-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.shelf-crop-viewport {
+  position: relative;
+  width: 100%;
+  height: 214px;
+  border-radius: 11px;
+  background: #050507;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.shelf-crop-media-wrap {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  max-height: 100%;
+  transform-origin: center center;
+}
+
+.shelf-crop-media {
+  max-width: 456px;
+  max-height: 210px;
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.shelf-crop-box {
+  position: absolute;
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-sizing: border-box;
+  cursor: move;
+}
+
+.shelf-crop-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.shelf-crop-box.is-dragging .shelf-crop-grid,
+.shelf-crop-box:hover .shelf-crop-grid {
+  opacity: 1;
+}
+
+.shelf-crop-grid__v1,
+.shelf-crop-grid__v2 {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.shelf-crop-grid__v1 {
+  left: 33.33%;
+}
+
+.shelf-crop-grid__v2 {
+  left: 66.66%;
+}
+
+.shelf-crop-grid__h1,
+.shelf-crop-grid__h2 {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.shelf-crop-grid__h1 {
+  top: 33.33%;
+}
+
+.shelf-crop-grid__h2 {
+  top: 66.66%;
+}
+
+.shelf-crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #ffffff;
+  border: 1.5px solid #09090b;
+  border-radius: 3px;
+  box-sizing: border-box;
+}
+
+.shelf-crop-handle--nw {
+  top: -6px;
+  left: -6px;
+  cursor: nwse-resize;
+}
+
+.shelf-crop-handle--ne {
+  top: -6px;
+  right: -6px;
+  cursor: nesw-resize;
+}
+
+.shelf-crop-handle--sw {
+  bottom: -6px;
+  left: -6px;
+  cursor: nesw-resize;
+}
+
+.shelf-crop-handle--se {
+  bottom: -6px;
+  right: -6px;
+  cursor: nwse-resize;
+}
+
+.shelf-crop-handle--n {
+  top: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.shelf-crop-handle--s {
+  bottom: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.shelf-crop-handle--w {
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 22px;
+  cursor: ew-resize;
+}
+
+.shelf-crop-handle--e {
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 22px;
+  cursor: ew-resize;
+}
+
+.shelf-crop-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.shelf-crop-zoom-slider {
+  width: 150px;
+  accent-color: #ffffff;
+  cursor: pointer;
 }

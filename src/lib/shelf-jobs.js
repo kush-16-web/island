@@ -50,7 +50,14 @@ let state = {
   convQuality: 88,
   convWidth: 0,
   convRotate: 0,
+  convCrop: null,
+  convCropOpen: false,
+  convNaturalSize: { width: 0, height: 0 },
+  convRemoveBg: false,
+  convHasRevert: false,
   convOverlayText: '',
+  convOverlayX: 0.5,
+  convOverlayY: 0.84,
   convOverlayPos: 'bottom', // 'top' | 'center' | 'bottom'
   convOverlayStyle: 'pill', // 'pill' | 'clean'
   convRunning: false,
@@ -116,6 +123,7 @@ async function inspectConvFile(file) {
     setState({
       convInfo: nextInfo,
       targetFmt: nextInfo.targets?.[0] || '',
+      convHasRevert: Boolean(nextInfo.hasRevert),
     });
   } catch {
     setState({ convInfo: { kind: 'unsupported', targets: [] }, targetFmt: '' });
@@ -174,13 +182,32 @@ export const shelfActions = {
   applyDroppedFile(item) {
     if (!item) return;
     if (item.filePath) {
-      setState({ convFile: item, shareFile: item, convRotate: 0, convOverlayText: '' });
+      setState({
+        convFile: item,
+        shareFile: item,
+        convRotate: 0,
+        convCrop: null,
+        convCropOpen: false,
+        convRemoveBg: false,
+        convOverlayText: '',
+        convOverlayX: 0.5,
+        convOverlayY: 0.84,
+      });
       inspectConvFile(item);
     }
   },
 
   selectConvFile(item) {
-    setState({ convFile: item || null, convRotate: 0, convOverlayText: '' });
+    setState({
+      convFile: item || null,
+      convRotate: 0,
+      convCrop: null,
+      convCropOpen: false,
+      convRemoveBg: false,
+      convOverlayText: '',
+      convOverlayX: 0.5,
+      convOverlayY: 0.84,
+    });
     inspectConvFile(item);
   },
 
@@ -202,6 +229,30 @@ export const shelfActions = {
 
   rotateConvImage() {
     setState((prev) => ({ convRotate: (prev.convRotate + 90) % 360, convResult: null }));
+  },
+
+  setConvCrop(convCrop) {
+    setState({ convCrop, convResult: null });
+  },
+
+  setConvCropOpen(convCropOpen) {
+    setState({ convCropOpen: Boolean(convCropOpen) });
+  },
+
+  setConvNaturalSize(convNaturalSize) {
+    setState({ convNaturalSize });
+  },
+
+  toggleConvRemoveBg() {
+    setState((prev) => {
+      const next = !prev.convRemoveBg;
+      const forcePng = next && prev.targetFmt === 'jpg' ? 'png' : prev.targetFmt;
+      return { convRemoveBg: next, targetFmt: forcePng, convResult: null };
+    });
+  },
+
+  setConvOverlayXY(x, y) {
+    setState({ convOverlayX: x, convOverlayY: y, convResult: null });
   },
 
   setConvOverlayText(convOverlayText) {
@@ -241,218 +292,261 @@ export const shelfActions = {
     return null;
   },
 
-  async runConvert() {
-    const {
-      convFile,
-      targetFmt,
-      convRunning,
-      convQuality,
-      convWidth,
-      convRotate,
-      convOverlayText,
-      convOverlayPos,
-      convOverlayStyle,
-      convInfo,
-    } = state;
-    if (!convFile?.filePath || !targetFmt || convRunning) return null;
-    setState({ convRunning: true, convProgress: 6, convResult: null, convError: '' });
-    try {
-      const res = await window.island.converter.run({
-        inputPath: convFile.filePath,
-        targetFormat: targetFmt,
-        quality: convQuality,
-        maxWidth: convInfo.kind === 'image' ? convWidth : 0,
-        rotateDeg: convInfo.kind === 'image' ? convRotate : 0,
-        textOverlay: convInfo.kind === 'image' && convOverlayText.trim()
-          ? { text: convOverlayText.trim(), position: convOverlayPos, style: convOverlayStyle, size: 'md' }
-          : null,
-      });
-      setState({ convResult: res, convProgress: 100, convRunning: false });
-      showRecentDone('convert', `Saved .${String(res.targetFormat || targetFmt).toUpperCase()}`, 'convert');
-      return res;
-    } catch (err) {
-      setState({ convError: cleanErrorMessage(err, 'Conversion failed'), convRunning: false });
-      return null;
-    }
-  },
+  async runConvert(saveMode = 'copy') {
+      const {
+        convFile,
+        targetFmt,
+        convRunning,
+        convQuality,
+        convWidth,
+        convRotate,
+        convCrop,
+        convNaturalSize,
+        convRemoveBg,
+        convOverlayText,
+        convOverlayX,
+        convOverlayY,
+        convOverlayPos,
+        convOverlayStyle,
+        convInfo,
+      } = state;
+      if (!convFile?.filePath || !targetFmt || convRunning) return null;
+      setState({ convRunning: true, convProgress: 6, convResult: null, convError: '' });
+      try {
+        const res = await window.island.converter.run({
+          inputPath: convFile.filePath,
+          targetFormat: targetFmt,
+          quality: convQuality,
+          maxWidth: convInfo.kind === 'image' ? convWidth : 0,
+          rotateDeg: convInfo.kind === 'image' ? convRotate : 0,
+          crop: (convInfo.kind === 'image' || convInfo.kind === 'video') ? convCrop : null,
+          naturalWidth: convNaturalSize.width || 0,
+          naturalHeight: convNaturalSize.height || 0,
+          removeBg: convInfo.kind === 'image' ? convRemoveBg : false,
+          saveMode,
+          textOverlay: convInfo.kind === 'image' && convOverlayText.trim()
+              ? {
+                text: convOverlayText.trim(),
+                x: convOverlayX,
+                y: convOverlayY,
+                position: convOverlayPos,
+                style: convOverlayStyle,
+                size: 'md',
+              }
+              : null,
+        });
+        setState({
+          convResult: res,
+          convProgress: 100,
+          convRunning: false,
+          convHasRevert: Boolean(res?.hasRevert || state.convHasRevert),
+        });
+        showRecentDone('convert', `Saved .${String(res.targetFormat || targetFmt).toUpperCase()}`, 'convert');
+        return res;
+      } catch (err) {
+        setState({ convError: cleanErrorMessage(err, 'Conversion failed'), convRunning: false });
+        return null;
+      }
+    },
 
-  setShareMode(shareMode) {
-    setState({ shareMode });
-  },
+  async revertConvFile() {
+      const { convFile, convRunning } = state;
+      if (!convFile?.filePath || convRunning) return null;
+      try {
+        const res = await window.island.converter.revert(convFile.filePath);
+        setState({
+          convHasRevert: false,
+          convResult: null,
+          convRotate: 0,
+          convCrop: null,
+          convRemoveBg: false,
+          convOverlayText: '',
+        });
+        showRecentDone('convert', 'Reverted to Original', 'convert');
+        return res;
+      } catch (err) {
+        setState({ convError: cleanErrorMessage(err, 'Could not revert file') });
+        return null;
+      }
+    },
 
-  setP2pDirection(p2pDirection) {
-    setState({ p2pDirection });
-  },
+    setShareMode(shareMode) {
+      setState({ shareMode });
+    },
 
-  setP2pRoomInput(p2pRoomInput) {
-    setState({ p2pRoomInput });
-  },
+    setP2pDirection(p2pDirection) {
+      setState({ p2pDirection });
+    },
+
+    setP2pRoomInput(p2pRoomInput) {
+      setState({ p2pRoomInput });
+    },
 
   async startLanShare() {
-    const { shareFile, lanBusy } = state;
-    if (!shareFile?.filePath || lanBusy) return null;
-    setState({ lanBusy: true });
-    try {
-      const st = await window.island.share.startLan(shareFile.filePath);
-      setState({ lanStatus: st, lanBusy: false });
-      return st;
-    } catch {
-      setState({ lanBusy: false });
-      return null;
-    }
-  },
+      const { shareFile, lanBusy } = state;
+      if (!shareFile?.filePath || lanBusy) return null;
+      setState({ lanBusy: true });
+      try {
+        const st = await window.island.share.startLan(shareFile.filePath);
+        setState({ lanStatus: st, lanBusy: false });
+        return st;
+      } catch {
+        setState({ lanBusy: false });
+        return null;
+      }
+    },
 
   async stopLanShare() {
-    await window.island?.share?.stopLan?.();
-    setState({ lanStatus: null });
-  },
+      await window.island?.share?.stopLan?.();
+      setState({ lanStatus: null });
+    },
 
   async startP2PSend() {
-    const { shareFile } = state;
-    if (!shareFile?.filePath) return;
-    p2pController?.stop?.();
-    setState({ p2pProgress: 0, p2pCompleted: null, p2pStatusText: 'Starting room…' });
-    try {
-      const code = generateShareCode();
-      const ctrl = await startP2PSend({
-        filePath: shareFile.filePath,
-        roomCode: code,
-        onStatus: (txt) => setState({ p2pStatusText: txt }),
-        onProgress: (pct) => setState({ p2pProgress: pct }),
-        onDone: () => {
-          setState({ p2pCompleted: { ok: true } });
-          showRecentDone('p2p', 'File Sent!', 'share');
-        },
-      });
-      p2pController = ctrl;
-      setState({ p2pSession: ctrl });
-    } catch (err) {
-      setState({ p2pStatusText: err?.message || 'Failed to start P2P room' });
-    }
-  },
+      const { shareFile } = state;
+      if (!shareFile?.filePath) return;
+      p2pController?.stop?.();
+      setState({ p2pProgress: 0, p2pCompleted: null, p2pStatusText: 'Starting room…' });
+      try {
+        const code = generateShareCode();
+        const ctrl = await startP2PSend({
+          filePath: shareFile.filePath,
+          roomCode: code,
+          onStatus: (txt) => setState({ p2pStatusText: txt }),
+          onProgress: (pct) => setState({ p2pProgress: pct }),
+          onDone: () => {
+            setState({ p2pCompleted: { ok: true } });
+            showRecentDone('p2p', 'File Sent!', 'share');
+          },
+        });
+        p2pController = ctrl;
+        setState({ p2pSession: ctrl });
+      } catch (err) {
+        setState({ p2pStatusText: err?.message || 'Failed to start P2P room' });
+      }
+    },
 
-  startP2PReceive() {
-    const { p2pRoomInput } = state;
-    if (!p2pRoomInput.trim()) return;
-    p2pController?.stop?.();
-    setState({ p2pProgress: 0, p2pCompleted: null, p2pStatusText: 'Connecting…' });
-    try {
-      const ctrl = startP2PReceive({
-        roomCode: p2pRoomInput,
-        onStatus: (txt) => setState({ p2pStatusText: txt }),
-        onProgress: (pct) => setState({ p2pProgress: pct }),
-        onComplete: (res) => {
-          setState({ p2pCompleted: res });
-          showRecentDone('p2p', 'File Received!', 'clips');
-        },
-      });
-      p2pController = ctrl;
-      setState({ p2pSession: ctrl });
-    } catch (err) {
-      setState({ p2pStatusText: err?.message || 'Invalid room code' });
-    }
-  },
+    startP2PReceive() {
+      const { p2pRoomInput } = state;
+      if (!p2pRoomInput.trim()) return;
+      p2pController?.stop?.();
+      setState({ p2pProgress: 0, p2pCompleted: null, p2pStatusText: 'Connecting…' });
+      try {
+        const ctrl = startP2PReceive({
+          roomCode: p2pRoomInput,
+          onStatus: (txt) => setState({ p2pStatusText: txt }),
+          onProgress: (pct) => setState({ p2pProgress: pct }),
+          onComplete: (res) => {
+            setState({ p2pCompleted: res });
+            showRecentDone('p2p', 'File Received!', 'clips');
+          },
+        });
+        p2pController = ctrl;
+        setState({ p2pSession: ctrl });
+      } catch (err) {
+        setState({ p2pStatusText: err?.message || 'Invalid room code' });
+      }
+    },
 
-  stopP2P() {
-    p2pController?.stop?.();
-    p2pController = null;
-    setState({ p2pSession: null, p2pStatusText: '', p2pProgress: 0 });
-  },
+    stopP2P() {
+      p2pController?.stop?.();
+      p2pController = null;
+      setState({ p2pSession: null, p2pStatusText: '', p2pProgress: 0 });
+    },
 
-  setDlUrl(dlUrl) {
-    setState({ dlUrl, dlError: '' });
-  },
+    setDlUrl(dlUrl) {
+      setState({ dlUrl, dlError: '' });
+    },
 
-  setDlFormatId(dlFormatId) {
-    setState({ dlFormatId, dlResult: null, dlError: '' });
-  },
+    setDlFormatId(dlFormatId) {
+      setState({ dlFormatId, dlResult: null, dlError: '' });
+    },
 
   async inspectDownloadUrl(overrideUrl = null) {
-    const urlToUse = String(overrideUrl !== null ? overrideUrl : state.dlUrl || '').trim();
-    if (!urlToUse) return null;
-    setState({
-      dlUrl: urlToUse,
-      dlFetching: true,
-      dlMeta: null,
-      dlFormatId: '',
-      dlResult: null,
-      dlError: '',
-      dlPhase: 'inspect',
-      dlProgress: 0,
-    });
-    try {
-      const meta = await window.island.downloader.inspect(urlToUse);
+      const urlToUse = String(overrideUrl !== null ? overrideUrl : state.dlUrl || '').trim();
+      if (!urlToUse) return null;
       setState({
-        dlFetching: false,
-        dlMeta: meta,
-        dlFormatId: meta?.formats?.[0]?.id || '',
-        dlPhase: '',
+        dlUrl: urlToUse,
+        dlFetching: true,
+        dlMeta: null,
+        dlFormatId: '',
+        dlResult: null,
+        dlError: '',
+        dlPhase: 'inspect',
         dlProgress: 0,
       });
-      return meta;
-    } catch (err) {
-      setState({
-        dlFetching: false,
-        dlPhase: '',
-        dlError: cleanErrorMessage(err, 'Could not fetch this link'),
-      });
-      return null;
-    }
-  },
+      try {
+        const meta = await window.island.downloader.inspect(urlToUse);
+        setState({
+          dlFetching: false,
+          dlMeta: meta,
+          dlFormatId: meta?.formats?.[0]?.id || '',
+          dlPhase: '',
+          dlProgress: 0,
+        });
+        return meta;
+      } catch (err) {
+        setState({
+          dlFetching: false,
+          dlPhase: '',
+          dlError: cleanErrorMessage(err, 'Could not fetch this link'),
+        });
+        return null;
+      }
+    },
 
   async startDownload() {
-    const { dlMeta, dlFormatId, dlRunning } = state;
-    if (!dlMeta?.url || dlRunning) return null;
-    const fmt = (dlMeta.formats || []).find((f) => f.id === dlFormatId) || dlMeta.formats?.[0];
-    if (!fmt) return null;
+      const { dlMeta, dlFormatId, dlRunning } = state;
+      if (!dlMeta?.url || dlRunning) return null;
+      const fmt = (dlMeta.formats || []).find((f) => f.id === dlFormatId) || dlMeta.formats?.[0];
+      if (!fmt) return null;
 
-    setState({
-      dlRunning: true,
-      dlPhase: 'downloading',
-      dlProgress: 2,
-      dlSpeed: '',
-      dlEta: '',
-      dlResult: null,
-      dlError: '',
-    });
-    try {
-      const res = await window.island.downloader.start({
-        url: dlMeta.url,
-        formatExpr: fmt.formatExpr,
-        mode: fmt.mode,
-        ext: fmt.ext,
-        referer: dlMeta.referer || '',
-        userAgent: dlMeta.userAgent || '',
-      });
-      setState({ dlRunning: false, dlPhase: 'done', dlProgress: 100, dlResult: res });
-      showRecentDone('download', `Saved .${String(fmt.ext || 'MP4').toUpperCase()}`, 'download');
-      return res;
-    } catch (err) {
       setState({
-        dlRunning: false,
-        dlPhase: '',
-        dlError: cleanErrorMessage(err, 'Download failed'),
+        dlRunning: true,
+        dlPhase: 'downloading',
+        dlProgress: 2,
+        dlSpeed: '',
+        dlEta: '',
+        dlResult: null,
+        dlError: '',
       });
-      return null;
-    }
-  },
+      try {
+        const res = await window.island.downloader.start({
+          url: dlMeta.url,
+          formatExpr: fmt.formatExpr,
+          mode: fmt.mode,
+          ext: fmt.ext,
+          referer: dlMeta.referer || '',
+          userAgent: dlMeta.userAgent || '',
+        });
+        setState({ dlRunning: false, dlPhase: 'done', dlProgress: 100, dlResult: res });
+        showRecentDone('download', `Saved .${String(fmt.ext || 'MP4').toUpperCase()}`, 'download');
+        return res;
+      } catch (err) {
+        setState({
+          dlRunning: false,
+          dlPhase: '',
+          dlError: cleanErrorMessage(err, 'Download failed'),
+        });
+        return null;
+      }
+    },
 
   async cancelDownload() {
-    await window.island?.downloader?.cancel?.();
-    setState({ dlRunning: false, dlPhase: '', dlProgress: 0, dlSpeed: '', dlEta: '' });
-  },
-};
-
-export function useShelfJobs() {
-  initShelfJobsStore();
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
+      await window.island?.downloader?.cancel?.();
+      setState({ dlRunning: false, dlPhase: '', dlProgress: 0, dlSpeed: '', dlEta: '' });
     },
-    () => state,
-    () => state
-  );
+  };
+
+  export function useShelfJobs() {
+    initShelfJobsStore();
+return useSyncExternalStore(
+  (cb) => {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  },
+  () => state,
+  () => state
+);
 }
 
 /**
@@ -464,6 +558,8 @@ export function getClipboardLayoutMeta(s) {
     itemCount: s.items.length,
     hasConvFile: Boolean(s.convFile),
     isImageConv: s.convInfo?.kind === 'image',
+    isVideoConv: s.convInfo?.kind === 'video',
+    convCropOpen: Boolean(s.convCropOpen),
     hasShareFile: Boolean(s.shareFile),
     shareMode: s.shareMode,
     lanActive: Boolean(s.lanStatus?.active),

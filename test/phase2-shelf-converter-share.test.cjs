@@ -9,7 +9,8 @@ const http = require('http');
 const sharp = require('sharp');
 
 const { classifyExtension, ClipboardShelfService } = require('../electron/clipboard-shelf');
-const { detectMediaType, getSupportedTargets, convertFile } = require('../electron/converter');
+const { detectMediaType, getSupportedTargets, convertFile, computePixelCropRect } = require('../electron/converter');
+const { OriginalsVault } = require('../electron/originals');
 const { LanShareServer } = require('../electron/share-lan');
 const { curateFormats, parseProgressLine, formatAspectRatio, formatDownloaderError, validateHttpUrl } = require('../electron/downloader');
 
@@ -33,8 +34,11 @@ test('classifyExtension & detectMediaType categorize files accurately', () => {
 
 test('Adaptive clipboard hub height and Live Activity dimensions compute cleanly', async () => {
   const { computeClipboardHubHeight, computeNotchDimensions, NOTCH_STATES } = await import('../src/lib/notch-state.js');
+  assert.equal(computeClipboardHubHeight({ subTab: 'notes' }), 304);
   assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: false }), 212);
-  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, isImageConv: true }), 348);
+  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, isImageConv: true }), 352);
+  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, isVideoConv: true }), 352);
+  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, convCropOpen: true }), 382);
   assert.equal(computeClipboardHubHeight({ subTab: 'share', shareMode: 'lan', hasShareFile: false }), 234);
   assert.equal(computeClipboardHubHeight({ subTab: 'download', dlHasMeta: false, dlHasError: false }), 178);
   assert.equal(computeClipboardHubHeight({ subTab: 'download', dlHasMeta: false, dlHasError: true }), 216);
@@ -113,6 +117,21 @@ test('ClipboardShelfService adds, deduplicates, categorizes, and clears items', 
   shelf.clear('text');
   assert.equal(shelf.list().length, 2);
 
+  // pasteFromClipboard reads pre-existing clipboard text on demand
+  const mockShelf = new ClipboardShelfService({
+    userDataDir: tmpDir,
+    clipboard: {
+      readText: () => 'https://example.com/reel/123',
+      readImage: () => ({ isEmpty: () => true }),
+      readBuffer: () => Buffer.alloc(0),
+    },
+    nativeImage: null,
+    shell: null,
+    dialog: null,
+  });
+  const pasted = mockShelf.pasteFromClipboard();
+  assert.equal(pasted.category, 'links');
+
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -170,6 +189,52 @@ test('LanShareServer serves local download page, QR dataURL, and binary stream',
   assert.equal(body, 'Island LAN Share Works!');
   await srv.stopShare();
   assert.equal(srv.getStatus(), null);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('computePixelCropRect rounds even dimensions for video and validates bounds', () => {
+  const rect = computePixelCropRect(1921, 1081, { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, true);
+  assert.equal(rect.width % 2, 0);
+  assert.equal(rect.height % 2, 0);
+  assert.equal(rect.left % 2, 0);
+  assert.equal(rect.top % 2, 0);
+  assert.ok(rect.width > 0 && rect.height > 0);
+});
+
+test('Offline converter crop + saveMode overwrite + OriginalsVault.revert restores original', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'island-revert-'));
+  const srcPng = path.join(tmpDir, 'photo.png');
+  await sharp({
+    create: { width: 100, height: 80, channels: 4, background: { r: 20, g: 180, b: 90, alpha: 1 } },
+  }).png().toFile(srcPng);
+
+  const vault = new OriginalsVault(tmpDir);
+  assert.equal(vault.hasOriginal(srcPng), false);
+
+  const res = await convertFile({
+    inputPath: srcPng,
+    targetFormat: 'png',
+    crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 },
+    saveMode: 'overwrite',
+    originalsVault: vault,
+    outputDir: tmpDir,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.outputPath, srcPng);
+  assert.equal(vault.hasOriginal(srcPng), true);
+
+  const editedMeta = await sharp(srcPng).metadata();
+  assert.equal(editedMeta.width, 50);
+  assert.equal(editedMeta.height, 40);
+
+  const rev = vault.revert(srcPng);
+  assert.equal(rev.ok, true);
+  assert.equal(vault.hasOriginal(srcPng), false);
+
+  const revertedMeta = await sharp(srcPng).metadata();
+  assert.equal(revertedMeta.width, 100);
+  assert.equal(revertedMeta.height, 80);
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

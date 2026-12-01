@@ -3,9 +3,12 @@ import { motion } from 'framer-motion';
 import { Icon } from '../icons';
 import CompanionEyes from '../CompanionEyes';
 import { formatHumanEta, shelfActions, useShelfJobs } from '../../lib/shelf-jobs';
+import { createSnippet, loadNotesState, saveNotesState } from '../../lib/notes';
+import CropZoomStage from './CropZoomStage';
 
 const SUB_TABS = [
   { id: 'clips', label: 'Shelf' },
+  { id: 'notes', label: 'Notes' },
   { id: 'convert', label: 'Convert' },
   { id: 'share', label: 'Share' },
   { id: 'download', label: 'Download' },
@@ -15,6 +18,8 @@ const CATEGORIES = [
   { id: 'all', label: 'All' },
   { id: 'links', label: 'Links' },
   { id: 'images', label: 'Images' },
+  { id: 'videos', label: 'Videos' },
+  { id: 'audio', label: 'Audio' },
   { id: 'files', label: 'Files' },
 ];
 
@@ -106,8 +111,13 @@ export default function ClipboardShelfView({
     convQuality,
     convWidth,
     convRotate,
+    convCrop,
+    convCropOpen,
+    convRemoveBg,
+    convHasRevert,
     convOverlayText,
-    convOverlayPos,
+    convOverlayX,
+    convOverlayY,
     convOverlayStyle,
     convRunning,
     convProgress,
@@ -138,9 +148,48 @@ export default function ClipboardShelfView({
 
   const [category, setCategory] = useState('all');
   const [copiedId, setCopiedId] = useState(null);
+  const [notesState, setNotesState] = useState(loadNotesState);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const lastDragOverTsRef = useRef(0);
   const lastAppliedDropIdRef = useRef(null);
+  const previewCanvasRef = useRef(null);
+  const [draggingText, setDraggingText] = useState(false);
+
+  useEffect(() => {
+    if (!draggingText) return undefined;
+    const onMove = (e) => {
+      const rect = previewCanvasRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      const nx = Math.max(0.08, Math.min(0.92, (e.clientX - rect.left) / rect.width));
+      const ny = Math.max(0.1, Math.min(0.9, (e.clientY - rect.top) / rect.height));
+      shelfActions.setConvOverlayXY(nx, ny);
+    };
+    const onUp = () => setDraggingText(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingText]);
+
+  useEffect(() => {
+    saveNotesState(notesState);
+  }, [notesState]);
+
+  // Ctrl+V paste support directly on Shelf
+  useEffect(() => {
+    if (subTab !== 'clips') return undefined;
+    const onPasteKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'v') return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      e.preventDefault();
+      window.island?.shelf?.pasteClipboard?.();
+    };
+    window.addEventListener('keydown', onPasteKey);
+    return () => window.removeEventListener('keydown', onPasteKey);
+  }, [subTab]);
 
   useEffect(() => {
     if (initialFile?.id && initialFile.id !== lastAppliedDropIdRef.current) {
@@ -170,7 +219,9 @@ export default function ClipboardShelfView({
     if (category === 'all') return true;
     if (category === 'links') return item.category === 'links' || item.category === 'text';
     if (category === 'images') return item.category === 'images';
-    if (category === 'files') return item.category === 'videos' || item.category === 'audio' || item.category === 'files';
+    if (category === 'videos') return item.category === 'videos';
+    if (category === 'audio') return item.category === 'audio';
+    if (category === 'files') return item.category === 'files';
     return true;
   });
 
@@ -339,6 +390,14 @@ export default function ClipboardShelfView({
               <button
                 type="button"
                 className="shelf-action-chip"
+                onClick={() => window.island?.shelf?.pasteClipboard?.()}
+                title="Paste from clipboard (Ctrl+V)"
+              >
+                Paste
+              </button>
+              <button
+                type="button"
+                className="shelf-action-chip"
                 onClick={() => shelfActions.pickFile()}
                 title="Add file to Shelf"
               >
@@ -486,6 +545,108 @@ export default function ClipboardShelfView({
         </div>
       )}
 
+      {/* 1B. QUICK NOTES & SNIPPETS SCRATCHPAD */}
+      {subTab === 'notes' && (
+        <div className="shelf-scroll-body">
+          <div className="shelf-notes-pad">
+            <textarea
+              className="shelf-notes-textarea"
+              placeholder="Quick notes, commands, IPs, links… (auto-saved, Ctrl+Enter to pin snippet)"
+              value={notesState.scratchpad}
+              onChange={(e) => setNotesState((prev) => ({ ...prev, scratchpad: e.target.value }))}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  const snip = createSnippet(notesState.scratchpad);
+                  if (snip) {
+                    setNotesState((prev) => ({ scratchpad: '', snippets: [snip, ...prev.snippets] }));
+                  }
+                }
+              }}
+              rows={3}
+            />
+            <div className="shelf-notes-bar">
+              <span className="shelf-selected-row__sub">Auto-saved locally</span>
+              <div className="shelf-toolbar__actions">
+                {notesState.scratchpad.trim() && (
+                  <>
+                    <button
+                      type="button"
+                      className="shelf-action-chip"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(notesState.scratchpad);
+                        setCopiedId('scratchpad');
+                        setTimeout(() => setCopiedId((p) => (p === 'scratchpad' ? null : p)), 1200);
+                      }}
+                    >
+                      {copiedId === 'scratchpad' ? 'Copied' : 'Copy'}
+                    </button>
+                    <button
+                      type="button"
+                      className="shelf-capsule-submit"
+                      onClick={() => {
+                        const snip = createSnippet(notesState.scratchpad);
+                        if (snip) {
+                          setNotesState((prev) => ({ scratchpad: '', snippets: [snip, ...prev.snippets] }));
+                        }
+                      }}
+                    >
+                      Pin Snippet
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {notesState.snippets.length > 0 && (
+            <div className="shelf-snippets-list">
+              {notesState.snippets.map((snip) => (
+                <div key={snip.id} className="shelf-snippet-row">
+                  <span className="shelf-snippet-row__text" title={snip.text}>{snip.text}</span>
+                  <div className="shelf-item__btns">
+                    <button
+                      type="button"
+                      className="shelf-mini-btn"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(snip.text);
+                        setCopiedId(snip.id);
+                        setTimeout(() => setCopiedId((p) => (p === snip.id ? null : p)), 1200);
+                      }}
+                    >
+                      {copiedId === snip.id ? '✓' : 'Copy'}
+                    </button>
+                    {snip.isLink && (
+                      <button
+                        type="button"
+                        className="shelf-mini-btn"
+                        onClick={() => {
+                          shelfActions.setSubTab('download');
+                          shelfActions.inspectDownloadUrl(snip.text);
+                        }}
+                      >
+                        Fetch
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="shelf-mini-del"
+                      onClick={() => setNotesState((prev) => ({
+                        ...prev,
+                        snippets: prev.snippets.filter((s) => s.id !== snip.id),
+                      }))}
+                      title="Delete snippet"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 2. 100% OFFLINE CONVERTER & 2-COLUMN IMAGE QUICK-EDIT STUDIO */}
       {subTab === 'convert' && (
         <div className="shelf-scroll-body">
@@ -504,12 +665,40 @@ export default function ClipboardShelfView({
                 </div>
               )}
             </div>
-          ) : convInfo.kind === 'image' ? (
+          ) : convCropOpen && (convInfo.kind === 'image' || convInfo.kind === 'video') ? (
+            <CropZoomStage
+              kind={convInfo.kind}
+              src={convFile.previewUrl || `file:///${String(convFile.filePath || '').replace(/\\/g, '/')}`}
+              rotateDeg={convRotate}
+              crop={convCrop}
+              onCropChange={(c) => shelfActions.setConvCrop(c)}
+              onNaturalSize={(sz) => shelfActions.setConvNaturalSize(sz)}
+              onDone={() => shelfActions.setConvCropOpen(false)}
+            />
+          ) : (convInfo.kind === 'image' || convInfo.kind === 'video') ? (
             <div className="shelf-studio-split">
-              {/* Left Column: Large Live Preview Canvas + Quick Edit Tools */}
+              {/* Left Column: Live Image/Video Preview Canvas + Quick Edit Tools */}
               <div className="shelf-studio-preview-col">
-                <div className="shelf-studio-canvas">
-                  {convFile.previewUrl ? (
+                <div
+                  ref={previewCanvasRef}
+                  className={`shelf-studio-canvas${convRemoveBg ? ' is-checkerboard' : ''}`}
+                >
+                  {convInfo.kind === 'video' ? (
+                    <video
+                      src={`file:///${String(convFile.filePath || '').replace(/\\/g, '/')}`}
+                      className="shelf-studio-img"
+                      muted
+                      loop
+                      controls
+                      playsInline
+                      onLoadedMetadata={(e) => {
+                        shelfActions.setConvNaturalSize({
+                          width: e.currentTarget.videoWidth || 0,
+                          height: e.currentTarget.videoHeight || 0,
+                        });
+                      }}
+                    />
+                  ) : convFile.previewUrl ? (
                     <img
                       src={convFile.previewUrl}
                       alt=""
@@ -519,8 +708,21 @@ export default function ClipboardShelfView({
                   ) : (
                     <Icon.Folder width={24} height={24} />
                   )}
-                  {convOverlayText.trim() && (
-                    <span className={`shelf-studio-overlay is-${convOverlayPos} is-${convOverlayStyle}`}>
+
+                  {convInfo.kind === 'image' && convOverlayText.trim() && (
+                    <span
+                      className={`shelf-studio-overlay shelf-studio-overlay--draggable is-${convOverlayStyle}`}
+                      style={{
+                        left: `${convOverlayX * 100}%`,
+                        top: `${convOverlayY * 100}%`,
+                      }}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDraggingText(true);
+                      }}
+                      title="Drag text anywhere on image"
+                    >
                       {convOverlayText}
                     </span>
                   )}
@@ -529,35 +731,36 @@ export default function ClipboardShelfView({
                 <div className="shelf-studio-tools">
                   <button
                     type="button"
-                    className="shelf-mini-btn"
-                    onClick={() => shelfActions.rotateConvImage()}
-                    title="Rotate 90° clockwise"
+                    className={`shelf-mini-btn${convCrop ? ' is-active-tool' : ''}`}
+                    onClick={() => shelfActions.setConvCropOpen(true)}
+                    title="8-Handle Crop & Zoom"
                   >
-                    ↻ {convRotate}°
+                    Crop
                   </button>
-                  <button
-                    type="button"
-                    className="shelf-mini-btn"
-                    onClick={() => {
-                      const next = convOverlayPos === 'bottom' ? 'center' : convOverlayPos === 'center' ? 'top' : 'bottom';
-                      shelfActions.setConvOverlayPos(next);
-                    }}
-                    title="Text position (Top / Mid / Bottom)"
-                  >
-                    {convOverlayPos === 'top' ? 'Top' : convOverlayPos === 'center' ? 'Mid' : 'Bot'}
-                  </button>
-                  <button
-                    type="button"
-                    className="shelf-mini-btn"
-                    onClick={() => shelfActions.setConvOverlayStyle(convOverlayStyle === 'pill' ? 'clean' : 'pill')}
-                    title="Text style (Pill / Shadow)"
-                  >
-                    {convOverlayStyle === 'pill' ? 'Pill' : 'Text'}
-                  </button>
+                  {convInfo.kind === 'image' && (
+                    <>
+                      <button
+                        type="button"
+                        className="shelf-mini-btn"
+                        onClick={() => shelfActions.rotateConvImage()}
+                        title="Rotate 90° clockwise"
+                      >
+                        ↻ {convRotate}°
+                      </button>
+                      <button
+                        type="button"
+                        className={`shelf-mini-btn${convRemoveBg ? ' is-active-tool' : ''}`}
+                        onClick={() => shelfActions.toggleConvRemoveBg()}
+                        title="Offline AI Background Removal"
+                      >
+                        BG Off
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
-              {/* Right Column: Text Overlay + Format + Quality + Width + Export */}
+              {/* Right Column: Options + Save / Save Copy / Revert */}
               <div className="shelf-studio-controls-col">
                 <div className="shelf-selected-row">
                   <div className="shelf-selected-row__info">
@@ -566,40 +769,86 @@ export default function ClipboardShelfView({
                       {getFormatLabel(convFile)} · {convFile.sizeLabel || ''}
                     </span>
                   </div>
-                  <button type="button" className="shelf-action-chip" onClick={() => shelfActions.pickFile()}>
-                    Change
-                  </button>
-                </div>
-
-                <div className="shelf-capsule-bar shelf-capsule-bar--sm">
-                  <input
-                    type="text"
-                    className="shelf-capsule-input"
-                    placeholder="Add text on image…"
-                    value={convOverlayText}
-                    onChange={(e) => shelfActions.setConvOverlayText(e.target.value)}
-                  />
-                  {convOverlayText && (
-                    <button
-                      type="button"
-                      className="shelf-mini-del"
-                      onClick={() => shelfActions.setConvOverlayText('')}
-                      title="Clear text"
-                    >
-                      ×
+                  <div className="shelf-toolbar__actions">
+                    {convHasRevert && (
+                      <button
+                        type="button"
+                        className="shelf-action-chip"
+                        onClick={() => shelfActions.revertConvFile()}
+                        title="Restore untouched original file"
+                      >
+                        Revert
+                      </button>
+                    )}
+                    <button type="button" className="shelf-action-chip" onClick={() => shelfActions.pickFile()}>
+                      Change
                     </button>
-                  )}
+                  </div>
                 </div>
 
-                <div className="shelf-field">
-                  <span className="shelf-field__label">Format</span>
-                  <FormatTargetPills
-                    targets={convInfo.targets}
-                    activeTarget={targetFmt}
-                    layoutKey="shelf-fmt-glide"
-                    onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
-                  />
-                </div>
+                {convInfo.kind === 'image' ? (
+                  <>
+                    <div className="shelf-capsule-bar shelf-capsule-bar--sm">
+                      <input
+                        type="text"
+                        className="shelf-capsule-input"
+                        placeholder="Add text & drag on preview…"
+                        value={convOverlayText}
+                        onChange={(e) => shelfActions.setConvOverlayText(e.target.value)}
+                      />
+                      {convOverlayText.trim() && (
+                        <button
+                          type="button"
+                          className="shelf-mini-btn"
+                          onClick={() => shelfActions.setConvOverlayStyle(convOverlayStyle === 'pill' ? 'clean' : 'pill')}
+                        >
+                          {convOverlayStyle === 'pill' ? 'Pill' : 'Text'}
+                        </button>
+                      )}
+                      {convOverlayText && (
+                        <button
+                          type="button"
+                          className="shelf-mini-del"
+                          onClick={() => shelfActions.setConvOverlayText('')}
+                          title="Clear text"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="shelf-field">
+                      <span className="shelf-field__label">Format</span>
+                      <FormatTargetPills
+                        targets={convInfo.targets}
+                        activeTarget={targetFmt}
+                        layoutKey="shelf-fmt-glide"
+                        onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="shelf-field">
+                      <span className="shelf-field__label">Video</span>
+                      <FormatTargetPills
+                        targets={videoTargets}
+                        activeTarget={targetFmt}
+                        layoutKey="shelf-fmt-glide"
+                        onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
+                      />
+                    </div>
+                    <div className="shelf-field">
+                      <span className="shelf-field__label">Extract Audio</span>
+                      <FormatTargetPills
+                        targets={audioExtractTargets}
+                        activeTarget={targetFmt}
+                        layoutKey="shelf-fmt-glide"
+                        onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div className="shelf-studio-row-2">
                   <div className="shelf-field">
@@ -624,31 +873,6 @@ export default function ClipboardShelfView({
                       ))}
                     </div>
                   </div>
-
-                  {targetFmt !== 'ico' && (
-                    <div className="shelf-field">
-                      <span className="shelf-field__label">Width</span>
-                      <div className="shelf-pills">
-                        {[
-                          { label: 'Orig', val: 0 },
-                          { label: '1280', val: 1280 },
-                          { label: '800', val: 800 },
-                        ].map((w) => (
-                          <button
-                            key={w.val}
-                            type="button"
-                            className={`shelf-pill${convWidth === w.val ? ' is-active' : ''}`}
-                            onClick={() => shelfActions.setConvWidth(w.val)}
-                          >
-                            {convWidth === w.val && (
-                              <motion.span layoutId="shelf-width-glide" className="shelf-pill__glide" transition={GLIDE_SPRING} />
-                            )}
-                            <span className="shelf-pill__label">{w.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 {convRunning && (
@@ -689,18 +913,31 @@ export default function ClipboardShelfView({
                     </button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    className="shelf-primary-btn"
-                    disabled={convRunning || !targetFmt}
-                    onClick={() => shelfActions.runConvert()}
-                  >
-                    {convRunning
-                      ? `Saving ${convProgress}%…`
-                      : (convOverlayText.trim() || convRotate !== 0)
-                        ? `Apply Edit & Save .${targetFmt.toUpperCase()}`
-                        : `Convert → .${targetFmt.toUpperCase()}`}
-                  </button>
+                  <div className="shelf-save-row">
+                    {convFile.ext?.replace('.', '').toLowerCase() === targetFmt && (
+                      <button
+                        type="button"
+                        className="shelf-secondary-btn"
+                        disabled={convRunning || !targetFmt}
+                        onClick={() => shelfActions.runConvert('overwrite')}
+                        title="Update file in place (backed up for Revert)"
+                      >
+                        Save
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="shelf-primary-btn"
+                      disabled={convRunning || !targetFmt}
+                      onClick={() => shelfActions.runConvert('copy')}
+                    >
+                      {convRunning
+                        ? `Saving ${convProgress}%…`
+                        : convInfo.kind === 'video' && !VIDEO_ONLY_TARGETS.has(targetFmt)
+                          ? `Extract .${targetFmt.toUpperCase()}`
+                          : `Save Copy (.${targetFmt.toUpperCase()})`}
+                    </button>
+                  </div>
                 )}
               </div>
             </div>

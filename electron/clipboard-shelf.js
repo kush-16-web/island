@@ -71,7 +71,7 @@ class ClipboardShelfService extends EventEmitter {
     try {
       fs.mkdirSync(this.userDataDir, { recursive: true });
       fs.writeFileSync(this.shelfFile, JSON.stringify(this.items, null, 2), 'utf8');
-    } catch {}
+    } catch { }
   }
 
   _emitChanged() {
@@ -93,7 +93,7 @@ class ClipboardShelfService extends EventEmitter {
       if (img && !img.isEmpty()) {
         this.lastImageHash = crypto.createHash('sha1').update(img.toPNG()).digest('hex');
       }
-    } catch {}
+    } catch { }
 
     this.pollTimer = setInterval(() => this._poll(), 700);
   }
@@ -127,7 +127,7 @@ class ClipboardShelfService extends EventEmitter {
               }
             }
           }
-        } catch {}
+        } catch { }
       }
 
       // 2. Check copied text / URL
@@ -162,7 +162,43 @@ class ClipboardShelfService extends EventEmitter {
           }
         }
       }
-    } catch {}
+    } catch { }
+  }
+
+  pasteFromClipboard() {
+    if (!this.clipboard) return null;
+    try {
+      if (process.platform === 'win32' && typeof this.clipboard.readBuffer === 'function') {
+        try {
+          const buf = this.clipboard.readBuffer('FileNameW');
+          if (buf && buf.length > 2) {
+            const decoded = buf.toString('ucs2').split('\0')[0].trim();
+            if (decoded && fs.existsSync(decoded) && fs.statSync(decoded).isFile()) {
+              this.lastFilePath = decoded;
+              return this.addFile(decoded, 'paste');
+            }
+          }
+        } catch { }
+      }
+
+      const img = this.clipboard.readImage();
+      if (img && !img.isEmpty()) {
+        const png = img.toPNG();
+        if (png && png.length > 0) {
+          const hash = crypto.createHash('sha1').update(png).digest('hex');
+          this.lastImageHash = hash;
+          this._addClipboardImage(img, png, hash);
+          return this.items[0] || null;
+        }
+      }
+
+      const text = (this.clipboard.readText() || '').trim();
+      if (text) {
+        this.lastTextHash = crypto.createHash('sha1').update(text).digest('hex');
+        return this.addText(text, 'paste');
+      }
+    } catch { }
+    return null;
   }
 
   _addClipboardImage(img, pngBuffer, hash) {
@@ -230,120 +266,120 @@ class ClipboardShelfService extends EventEmitter {
     const name = path.basename(resolved);
     let previewUrl = null;
 
-    if (category === 'images' && this.nativeImage && stat.size < 15 * 1024 * 1024) {
-      try {
-        const img = this.nativeImage.createFromPath(resolved);
-        if (img && !img.isEmpty()) {
-          previewUrl = img.resize({ width: 120 }).toDataURL();
-        }
-      } catch {}
+      if (category === 'images' && this.nativeImage && stat.size < 15 * 1024 * 1024) {
+        try {
+          const img = this.nativeImage.createFromPath(resolved);
+          if (img && !img.isEmpty()) {
+            previewUrl = img.resize({ width: 320 }).toDataURL();
+          }
+        } catch { }
+      }
+
+      this.items = this.items.filter((x) => x.filePath !== resolved);
+      const item = {
+        id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'file',
+        category,
+        source,
+        title: name,
+        filePath: resolved,
+        ext,
+        sizeBytes: stat.size,
+        sizeLabel: formatBytes(stat.size),
+        previewUrl,
+        createdAt: Date.now(),
+      };
+      this.items.unshift(item);
+      if (this.items.length > MAX_ITEMS) this.items.length = MAX_ITEMS;
+      this._emitChanged();
+      return item;
     }
 
-    this.items = this.items.filter((x) => x.filePath !== resolved);
-    const item = {
-      id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      kind: 'file',
-      category,
-      source,
-      title: name,
-      filePath: resolved,
-      ext,
-      sizeBytes: stat.size,
-      sizeLabel: formatBytes(stat.size),
-      previewUrl,
-      createdAt: Date.now(),
-    };
-    this.items.unshift(item);
-    if (this.items.length > MAX_ITEMS) this.items.length = MAX_ITEMS;
-    this._emitChanged();
-    return item;
-  }
+    copyItem(id) {
+      const item = this.items.find((x) => x.id === id);
+      if (!item || !this.clipboard) return false;
+      this.skipNextCapture = true;
+      try {
+        if (item.text) {
+          this.clipboard.writeText(item.text);
+          this.lastTextHash = crypto.createHash('sha1').update(item.text).digest('hex');
+          return true;
+        }
+        if (item.filePath && fs.existsSync(item.filePath)) {
+          if (item.category === 'images' && this.nativeImage) {
+            const img = this.nativeImage.createFromPath(item.filePath);
+            if (img && !img.isEmpty()) {
+              this.clipboard.writeImage(img);
+              return true;
+            }
+          }
+          this.clipboard.writeText(item.filePath);
+          this.lastTextHash = crypto.createHash('sha1').update(item.filePath).digest('hex');
+          return true;
+        }
+      } catch {
+        this.skipNextCapture = false;
+      }
+      return false;
+    }
 
-  copyItem(id) {
-    const item = this.items.find((x) => x.id === id);
-    if (!item || !this.clipboard) return false;
-    this.skipNextCapture = true;
-    try {
-      if (item.text) {
-        this.clipboard.writeText(item.text);
-        this.lastTextHash = crypto.createHash('sha1').update(item.text).digest('hex');
+    openItem(id) {
+      const item = this.items.find((x) => x.id === id);
+      if (!item || !this.shell) return false;
+      if (item.kind === 'link' && item.text) {
+        this.shell.openExternal(item.text);
         return true;
       }
       if (item.filePath && fs.existsSync(item.filePath)) {
-        if (item.category === 'images' && this.nativeImage) {
-          const img = this.nativeImage.createFromPath(item.filePath);
-          if (img && !img.isEmpty()) {
-            this.clipboard.writeImage(img);
-            return true;
-          }
-        }
-        this.clipboard.writeText(item.filePath);
-        this.lastTextHash = crypto.createHash('sha1').update(item.filePath).digest('hex');
+        this.shell.openPath(item.filePath);
         return true;
       }
-    } catch {
-      this.skipNextCapture = false;
+      return false;
     }
-    return false;
-  }
 
-  openItem(id) {
-    const item = this.items.find((x) => x.id === id);
-    if (!item || !this.shell) return false;
-    if (item.kind === 'link' && item.text) {
-      this.shell.openExternal(item.text);
+    revealItem(id) {
+      const item = this.items.find((x) => x.id === id);
+      if (!item || !item.filePath || !fs.existsSync(item.filePath) || !this.shell) return false;
+      this.shell.showItemInFolder(item.filePath);
       return true;
     }
-    if (item.filePath && fs.existsSync(item.filePath)) {
-      this.shell.openPath(item.filePath);
-      return true;
+
+    removeItem(id) {
+      const prevLen = this.items.length;
+      this.items = this.items.filter((x) => x.id !== id);
+      if (this.items.length !== prevLen) {
+        this._emitChanged();
+        return true;
+      }
+      return false;
     }
-    return false;
-  }
 
-  revealItem(id) {
-    const item = this.items.find((x) => x.id === id);
-    if (!item || !item.filePath || !fs.existsSync(item.filePath) || !this.shell) return false;
-    this.shell.showItemInFolder(item.filePath);
-    return true;
-  }
-
-  removeItem(id) {
-    const prevLen = this.items.length;
-    this.items = this.items.filter((x) => x.id !== id);
-    if (this.items.length !== prevLen) {
+    clear(category = 'all') {
+      if (!category || category === 'all') {
+        this.items = [];
+      } else if (category === 'media_files') {
+        this.items = this.items.filter((x) => x.category === 'links' || x.category === 'text');
+      } else {
+        this.items = this.items.filter((x) => x.category !== category);
+      }
       this._emitChanged();
       return true;
     }
-    return false;
-  }
-
-  clear(category = 'all') {
-    if (!category || category === 'all') {
-      this.items = [];
-    } else if (category === 'media_files') {
-      this.items = this.items.filter((x) => x.category === 'links' || x.category === 'text');
-    } else {
-      this.items = this.items.filter((x) => x.category !== category);
-    }
-    this._emitChanged();
-    return true;
-  }
 
   async pickFiles(parentWindow = null) {
-    if (!this.dialog) return [];
-    const res = await this.dialog.showOpenDialog(parentWindow || undefined, {
-      title: 'Add Files to Island Shelf',
-      properties: ['openFile', 'multiSelections'],
-    });
-    if (res.canceled || !Array.isArray(res.filePaths)) return [];
-    const added = [];
-    for (const fp of res.filePaths) {
-      const item = this.addFile(fp, 'picker');
-      if (item) added.push(item);
+      if (!this.dialog) return [];
+      const res = await this.dialog.showOpenDialog(parentWindow || undefined, {
+        title: 'Add Files to Island Shelf',
+        properties: ['openFile', 'multiSelections'],
+      });
+      if (res.canceled || !Array.isArray(res.filePaths)) return [];
+      const added = [];
+      for (const fp of res.filePaths) {
+        const item = this.addFile(fp, 'picker');
+        if (item) added.push(item);
+      }
+      return added;
     }
-    return added;
   }
-}
 
 module.exports = { ClipboardShelfService, classifyExtension, formatBytes };

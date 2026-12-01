@@ -195,6 +195,7 @@ contextBridge.exposeInMainWorld('island', {
     remove: (id) => ipcRenderer.invoke('shelf:remove', String(id)),
     clear: (category) => ipcRenderer.invoke('shelf:clear', category ? String(category) : 'all'),
     pickFiles: () => ipcRenderer.invoke('shelf:pick-files'),
+    pasteClipboard: () => ipcRenderer.invoke('shelf:paste'),
     readClipboardText: () => ipcRenderer.invoke('shelf:read-clipboard'),
     getFilePath: (file) => (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(file) : file?.path || ''),
   },
@@ -202,6 +203,7 @@ contextBridge.exposeInMainWorld('island', {
   converter: {
     inspect: (filePath) => ipcRenderer.invoke('convert:inspect', String(filePath)),
     run: (params) => ipcRenderer.invoke('convert:run', params),
+    revert: (filePath) => ipcRenderer.invoke('convert:revert', String(filePath)),
   },
 
   share: {

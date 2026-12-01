@@ -49,6 +49,7 @@ const { ClipboardShelfService } = require('./clipboard-shelf');
 const { getSupportedTargets, detectMediaType, convertFile } = require('./converter');
 const { LanShareServer } = require('./share-lan');
 const { VideoDownloaderService } = require('./downloader');
+const { OriginalsVault } = require('./originals');
 
 let geminiVoiceService = null;
 let kokoroLocalService = null;
@@ -58,6 +59,7 @@ let appVolumeController = null;
 let clipboardShelf = null;
 let lanShareServer = null;
 let videoDownloader = null;
+let originalsVault = null;
 const p2pRecvStreams = new Map();
 
 // Ensure Windows taskbar grouping, Alt+Tab, and notifications use Island application identity
@@ -126,7 +128,7 @@ function logWindowLifecycle(event, extra = {}) {
       ...extra,
     };
     fs.appendFileSync(logPath, JSON.stringify(record) + '\n', 'utf8');
-  } catch {}
+  } catch { }
 }
 
 function logCrashDiagnostic(type, details = {}) {
@@ -147,7 +149,7 @@ function logCrashDiagnostic(type, details = {}) {
       ...details,
     };
     fs.appendFileSync(logPath, JSON.stringify(record) + '\n', 'utf8');
-  } catch {}
+  } catch { }
 }
 
 process.on('uncaughtException', (err, origin) => {
@@ -491,7 +493,7 @@ function findMediaSource(sources) {
   const byBrowser = sources.find((s) => {
     const n = s.name.toLowerCase();
     return n.includes('youtube') || n.includes('netflix') || n.includes('chrome') ||
-           n.includes('edge') || n.includes('vlc') || n.includes('brave') || n.includes('firefox');
+      n.includes('edge') || n.includes('vlc') || n.includes('brave') || n.includes('firefox');
   });
   if (byBrowser) return byBrowser;
 
@@ -1350,538 +1352,549 @@ function wireIpc() {
   handle('shelf:remove', (id) => (clipboardShelf ? clipboardShelf.removeItem(id) : false));
   handle('shelf:clear', (category) => (clipboardShelf ? clipboardShelf.clear(category) : false));
   handle('shelf:pick-files', () => (clipboardShelf ? clipboardShelf.pickFiles(win) : []));
+  handle('shelf:paste', () => (clipboardShelf ? clipboardShelf.pasteFromClipboard() : null));
   handle('shelf:read-clipboard', () => (clipboard ? String(clipboard.readText() || '') : ''));
 
-  // Offline Image / Audio / Video Converter (Sharp + FFmpeg)
+  // Offline Image / Audio / Video Converter & Non-Destructive Originals Vault
   handle('convert:inspect', (filePath) => ({
     kind: detectMediaType(filePath),
     targets: getSupportedTargets(filePath),
+    hasRevert: originalsVault ? originalsVault.hasOriginal(filePath) : false,
   }));
-  handle('convert:run', async ({ inputPath, targetFormat, quality, maxWidth, rotateDeg, textOverlay }) => {
-    const res = await convertFile({
-      inputPath,
-      targetFormat,
-      quality,
-      maxWidth,
-      rotateDeg,
-      textOverlay,
-      onProgress: (progress) => send('convert:progress', { inputPath, progress }),
-    });
-    if (res?.ok && res.outputPath && clipboardShelf) {
-      clipboardShelf.addFile(res.outputPath, 'converted');
-    }
-    return res;
-  });
-
-  // Local Wi-Fi QR File Share
-  handle('share:lan-start', async (filePath) => (lanShareServer ? lanShareServer.startShare(filePath) : null));
-  handle('share:lan-stop', async () => (lanShareServer ? lanShareServer.stopShare() : true));
-  handle('share:lan-status', () => (lanShareServer ? lanShareServer.getStatus() : null));
-
-  // Universal Link Video & Audio Downloader (yt-dlp + bundled FFmpeg)
-  handle('download:status', () => (videoDownloader ? videoDownloader.getStatus() : { ready: false, busy: false }));
-  handle('download:inspect', async (url) => {
-    if (!videoDownloader) throw new Error('Downloader not ready');
-    return videoDownloader.inspect(url, (prog) => {
-      send('download:progress', prog);
-    });
-  });
-  handle('download:start', async (params) => {
-    if (!videoDownloader) throw new Error('Downloader not ready');
-    const res = await videoDownloader.startDownload(params, (prog) => {
-      send('download:progress', prog);
-    });
-    if (res?.ok && res.filePath && clipboardShelf) {
-      clipboardShelf.addFile(res.filePath, 'downloaded');
-    }
-    return res;
-  });
-  handle('download:cancel', () => (videoDownloader ? videoDownloader.cancel() : false));
-
-  // Chunked Local Disk I/O for WebRTC Across-the-Internet P2P File Share
-  handle('p2p:stat-file', async (filePath) => {
-    const resolved = path.resolve(String(filePath || ''));
-    if (!resolved || !fs.existsSync(resolved)) throw new Error('File not found');
-    const st = fs.statSync(resolved);
-    if (!st.isFile()) throw new Error('Not a file');
-    return { filePath: resolved, name: path.basename(resolved), size: st.size };
-  });
-
-  handle('p2p:read-chunk', async ({ filePath, offset, length }) => {
-    const fh = await fs.promises.open(path.resolve(String(filePath)), 'r');
-    try {
-      const len = Math.max(1, Math.min(2 * 1024 * 1024, Number(length) || 65536));
-      const buf = Buffer.allocUnsafe(len);
-      const { bytesRead } = await fh.read(buf, 0, len, Math.max(0, Number(offset) || 0));
-      return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
-    } finally {
-      await fh.close();
-    }
-  });
-
-  handle('p2p:recv-begin', async ({ transferId, fileName }) => {
-    const recvDir = path.join(app.getPath('downloads'), 'Island Received');
-    fs.mkdirSync(recvDir, { recursive: true });
-    const safeName = path.basename(String(fileName || `received_${Date.now()}`)).replace(/[<>:"/\\|?*]/g, '_');
-    const ext = path.extname(safeName);
-    const stem = path.basename(safeName, ext);
-    let outPath = path.join(recvDir, safeName);
-    let idx = 1;
-    while (fs.existsSync(outPath)) {
-      outPath = path.join(recvDir, `${stem}_${idx}${ext}`);
-      idx += 1;
-    }
-    const stream = fs.createWriteStream(outPath);
-    p2pRecvStreams.set(String(transferId), { stream, outPath });
-    return { outPath };
-  });
-
-  handle('p2p:recv-chunk', async ({ transferId, chunk }) => {
-    const entry = p2pRecvStreams.get(String(transferId));
-    if (!entry) throw new Error('Unknown P2P transfer');
-    const buf = Buffer.from(chunk);
-    if (!entry.stream.write(buf)) {
-      await new Promise((resolve) => entry.stream.once('drain', resolve));
-    }
-    return true;
-  });
-
-  handle('p2p:recv-finish', async ({ transferId, cancel = false }) => {
-    const id = String(transferId);
-    const entry = p2pRecvStreams.get(id);
-    if (!entry) return { ok: false };
-    p2pRecvStreams.delete(id);
-    await new Promise((resolve) => entry.stream.end(resolve));
-    if (cancel) {
-      try { fs.unlinkSync(entry.outPath); } catch {}
-      return { ok: false };
-    }
-    if (clipboardShelf) {
-      clipboardShelf.addFile(entry.outPath, 'received');
-    }
-    return { ok: true, outPath: entry.outPath };
-  });
-
-  // Dedicated Pet Window IPC
-  listen('pet:move-by', ({ dx, dy }) => {
-    if (!petWin || petWin.isDestroyed()) return;
-    const display = screen.getPrimaryDisplay();
-    const { x: dispX, y: dispY, width: dispW, height: dispH } = display ? display.workArea : { x: 0, y: 0, width: 1920, height: 1040 };
-    const [currX, currY] = petWin.getPosition();
-    const minX = dispX + 16;
-    const maxX = dispX + dispW - PET_WIN_W - 16;
-    const minY = dispY + 16;
-    const maxY = dispY + dispH - PET_WIN_H - 16;
-    const newX = Math.max(minX, Math.min(maxX, Math.round(currX + (Number(dx) || 0))));
-    const newY = Math.max(minY, Math.min(maxY, Math.round(currY + (Number(dy) || 0))));
-    petWin.setPosition(newX, newY);
-    if (store) store.set('pet_pos', { x: newX, y: newY });
-    send('pet:pos-changed', { x: newX, y: newY });
-  });
-
-  handle('video:get-source-id', async () => {
-    try {
-      const sources = await desktopCapturer.getSources({
-        types: ['window', 'screen'],
-        thumbnailSize: { width: 120, height: 120 },
+    handle('convert:run', async (params) => {
+      const res = await convertFile({
+        ...params,
+        modelCacheDir: path.join(app.getPath('userData'), 'models'),
+        originalsVault,
+        onProgress: (progress) => send('convert:progress', { inputPath: params?.inputPath, progress }),
       });
-      const matched = findMediaSource(sources);
-      return matched ? matched.id : (sources[0] ? sources[0].id : null);
-    } catch (err) {
-      console.warn('[video] error getting sources:', err.message);
-      return null;
-    }
-  });
-
-  handle('video:resolve-youtube-id', async (_event, query) => {
-    return resolveYouTubeId(query);
-  });
-
-  listen('pet:set-pos', ({ x, y }) => {
-    if (!petWin || petWin.isDestroyed()) return;
-    const nx = Math.round(Number(x) || 0);
-    const ny = Math.round(Number(y) || 0);
-    petWin.setPosition(nx, ny);
-    if (store) store.set('pet_pos', { x: nx, y: ny });
-    send('pet:pos-changed', { x: nx, y: ny });
-  });
-
-  listen('pet:reset-pos', () => {
-    placePetWindow();
-    if (petWin && !petWin.isDestroyed()) {
-      const [x, y] = petWin.getPosition();
-      if (store) store.set('pet_pos', { x, y });
-      send('pet:pos-changed', { x, y });
-    }
-  });
-
-  handle('pet:get-pos', () => {
-    if (!petWin || petWin.isDestroyed()) return { x: 0, y: 0 };
-    const [x, y] = petWin.getPosition();
-    return { x, y };
-  });
-
-  listen('pet:set-visible', (vis) => {
-    const isVis = Boolean(vis);
-    if (store) store.set('island_pet_visible', isVis);
-    if (windowManager) {
-      windowManager.setPetVisible(isVis, () => createPetWindow());
-    } else {
-      if (!petWin || petWin.isDestroyed()) {
-        if (isVis) {
-          createPetWindow();
-          if (visible) petWin.showInactive();
-        }
-        return;
+      if (res?.ok && res.outputPath && clipboardShelf) {
+        clipboardShelf.addFile(res.outputPath, res.overwritten ? 'edited' : 'converted');
       }
-      if (isVis && visible) petWin.showInactive();
-      else {
-        petWin.hide();
-        petWin.destroy();
-        petWin = null;
-      }
-    }
-  });
-
-  handle('pet:get-visible', () => {
-    return store ? store.get('island_pet_visible', false) : false;
-  });
-
-  // Multi-Window Management & Controls (Phase 1A)
-  listen('workspace:open', () => {
-    windowManager?.openWorkspace();
-  });
-
-  listen('settings:open', (payload) => {
-    windowManager?.openSettings(payload?.tab);
-  });
-
-  ipcMain.on('window:control', (event, payload) => {
-    windowManager?.handleWindowControl(event.sender, payload?.action);
-  });
-
-  handle('window:is-maximized', (event) => {
-    return windowManager ? windowManager.isWindowMaximized(event.sender) : false;
-  });
-
-  // Appearance Mode (Phase 1A.2)
-  handle('settings:get-appearance-mode', () => {
-    return store ? store.get('appearance_mode', 'dynamic_frosted') : 'dynamic_frosted';
-  });
-
-  listen('settings:set-appearance-mode', (mode) => {
-    const valid = mode === 'dark_frosted' ? 'dark_frosted' : 'dynamic_frosted';
-    if (store) store.set('appearance_mode', valid);
-    send('appearance:mode-changed', { mode: valid });
-  });
-
-  // Gemini Voice Service
-  handle('gemini:process-speech', (params) => {
-    if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
-    return geminiVoiceService.processSpeech(params);
-  });
-
-  handle('gemini:synthesize-speech', (params) => {
-    if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
-    return geminiVoiceService.synthesizeSpeech(params);
-  });
-
-  handle('gemini:get-status', () => {
-    if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
-    return { hasKey: geminiVoiceService.hasKey(), provider: 'gemini' };
-  });
-
-  // Kokoro Local TTS Service (Isolated prototype)
-  handle('kokoro:get-status', () => {
-    if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
-    return kokoroLocalService.getStatus();
-  });
-
-  handle('kokoro:load-model', () => {
-    if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
-    return kokoroLocalService.loadModel();
-  });
-
-  handle('kokoro:install-model', () => {
-    if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
-    return kokoroLocalService.installModel();
-  });
-
-  handle('kokoro:synthesize', (params) => {
-    if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
-    return kokoroLocalService.synthesize(params || {});
-  });
-
-  handle('kokoro:cancel', () => {
-    if (!kokoroLocalService) return { ok: true, cancelled: false };
-    return kokoroLocalService.cancel();
-  });
-
-  handle('kokoro:dispose', () => {
-    if (!kokoroLocalService) return { ok: true, disposed: false };
-    return kokoroLocalService.dispose();
-  });
-
-  // Native Windows SAPI Speech Synthesis Service
-  handle('windows-tts:get-voices', () => {
-    return windowsTtsService.getVoices();
-  });
-
-  handle('windows-tts:synthesize', (params) => {
-    return windowsTtsService.synthesizeSpeech(params || {});
-  });
-
-  handle('windows-tts:cancel', () => {
-    windowsTtsService.cancel();
-    return { ok: true };
-  });
-
-  // Groq Service (Conversational Llama & Whisper STT)
-  handle('groq:chat', (params) => {
-    if (!groqService) groqService = new GroqService({ store });
-    return groqService.chat(params || {});
-  });
-
-  handle('groq:chat-stream', (params) => {
-    if (!groqService) groqService = new GroqService({ store });
-    const streamId = params?.streamId || `stream_${Date.now()}`;
-    return groqService.chatStream({
-      ...params,
-      streamId,
-      onToken: (token, fullText) => {
-        send('groq:stream-token', { streamId, token, fullText });
-      },
-      onSentenceChunk: (chunk) => {
-        send('groq:stream-chunk', { streamId, ...chunk });
-      },
+      return {
+        ...res,
+        hasRevert: originalsVault ? originalsVault.hasOriginal(res.outputPath) : false,
+      };
     });
-  });
+    handle('convert:revert', (filePath) => {
+      if (!originalsVault) throw new Error('Revert unavailable');
+      const res = originalsVault.revert(filePath);
+      if (res?.ok && clipboardShelf) {
+        clipboardShelf.addFile(res.filePath, 'reverted');
+      }
+      return res;
+    });
 
-  handle('groq:abort-stream', (params) => {
-    if (!groqService) groqService = new GroqService({ store });
-    const streamId = typeof params === 'string' ? params : params?.streamId;
-    return { ok: groqService.abortStream(streamId) };
-  });
+    // Local Wi-Fi QR File Share
+    handle('share:lan-start', async (filePath) => (lanShareServer ? lanShareServer.startShare(filePath) : null));
+    handle('share:lan-stop', async () => (lanShareServer ? lanShareServer.stopShare() : true));
+    handle('share:lan-status', () => (lanShareServer ? lanShareServer.getStatus() : null));
 
-  handle('groq:transcribe', (params) => {
-    if (!groqService) groqService = new GroqService({ store });
-    return groqService.transcribe(params || {});
-  });
+    // Universal Link Video & Audio Downloader (yt-dlp + bundled FFmpeg)
+    handle('download:status', () => (videoDownloader ? videoDownloader.getStatus() : { ready: false, busy: false }));
+    handle('download:inspect', async (url) => {
+      if (!videoDownloader) throw new Error('Downloader not ready');
+      return videoDownloader.inspect(url, (prog) => {
+        send('download:progress', prog);
+      });
+    });
+    handle('download:start', async (params) => {
+      if (!videoDownloader) throw new Error('Downloader not ready');
+      const res = await videoDownloader.startDownload(params, (prog) => {
+        send('download:progress', prog);
+      });
+      if (res?.ok && res.filePath && clipboardShelf) {
+        clipboardShelf.addFile(res.filePath, 'downloaded');
+      }
+      return res;
+    });
+    handle('download:cancel', () => (videoDownloader ? videoDownloader.cancel() : false));
 
-  handle('groq:get-status', () => {
-    if (!groqService) groqService = new GroqService({ store });
-    return groqService.getStatus();
-  });
+    // Chunked Local Disk I/O for WebRTC Across-the-Internet P2P File Share
+    handle('p2p:stat-file', async (filePath) => {
+      const resolved = path.resolve(String(filePath || ''));
+      if (!resolved || !fs.existsSync(resolved)) throw new Error('File not found');
+      const st = fs.statSync(resolved);
+      if (!st.isFile()) throw new Error('Not a file');
+      return { filePath: resolved, name: path.basename(resolved), size: st.size };
+    });
 
-  handle('groq:set-key', (params) => {
-    if (!groqService) groqService = new GroqService({ store });
-    const key = typeof params === 'string' ? params : (params?.key || params?.apiKey);
-    return groqService.setKey(key, store);
-  });
+    handle('p2p:read-chunk', async ({ filePath, offset, length }) => {
+      const fh = await fs.promises.open(path.resolve(String(filePath)), 'r');
+      try {
+        const len = Math.max(1, Math.min(2 * 1024 * 1024, Number(length) || 65536));
+        const buf = Buffer.allocUnsafe(len);
+        const { bytesRead } = await fh.read(buf, 0, len, Math.max(0, Number(offset) || 0));
+        return new Uint8Array(buf.buffer, buf.byteOffset, bytesRead);
+      } finally {
+        await fh.close();
+      }
+    });
 
-  handle('groq:clear-key', () => {
-    if (!groqService) groqService = new GroqService({ store });
-    return groqService.clearKey(store);
-  });
+    handle('p2p:recv-begin', async ({ transferId, fileName }) => {
+      const recvDir = path.join(app.getPath('downloads'), 'Island Received');
+      fs.mkdirSync(recvDir, { recursive: true });
+      const safeName = path.basename(String(fileName || `received_${Date.now()}`)).replace(/[<>:"/\\|?*]/g, '_');
+      const ext = path.extname(safeName);
+      const stem = path.basename(safeName, ext);
+      let outPath = path.join(recvDir, safeName);
+      let idx = 1;
+      while (fs.existsSync(outPath)) {
+        outPath = path.join(recvDir, `${stem}_${idx}${ext}`);
+        idx += 1;
+      }
+      const stream = fs.createWriteStream(outPath);
+      p2pRecvStreams.set(String(transferId), { stream, outPath });
+      return { outPath };
+    });
 
-  handle('groq:list-models', (params) => {
-    if (!groqService) groqService = new GroqService({ store });
-    return groqService.listModels(params || {});
-  });
+    handle('p2p:recv-chunk', async ({ transferId, chunk }) => {
+      const entry = p2pRecvStreams.get(String(transferId));
+      if (!entry) throw new Error('Unknown P2P transfer');
+      const buf = Buffer.from(chunk);
+      if (!entry.stream.write(buf)) {
+        await new Promise((resolve) => entry.stream.once('drain', resolve));
+      }
+      return true;
+    });
 
-  // Unified Multi-Provider AI Status
-  handle('ai:get-status', () => {
-    if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
-    if (!groqService) groqService = new GroqService({ store });
-    if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
+    handle('p2p:recv-finish', async ({ transferId, cancel = false }) => {
+      const id = String(transferId);
+      const entry = p2pRecvStreams.get(id);
+      if (!entry) return { ok: false };
+      p2pRecvStreams.delete(id);
+      await new Promise((resolve) => entry.stream.end(resolve));
+      if (cancel) {
+        try { fs.unlinkSync(entry.outPath); } catch { }
+        return { ok: false };
+      }
+      if (clipboardShelf) {
+        clipboardShelf.addFile(entry.outPath, 'received');
+      }
+      return { ok: true, outPath: entry.outPath };
+    });
 
-    return {
-      gemini: {
-        hasKey: geminiVoiceService.hasKey(),
-        provider: 'gemini',
-      },
-      groq: groqService.getStatus(),
-      kokoro: kokoroLocalService.getStatus(),
-    };
-  });
+    // Dedicated Pet Window IPC
+    listen('pet:move-by', ({ dx, dy }) => {
+      if (!petWin || petWin.isDestroyed()) return;
+      const display = screen.getPrimaryDisplay();
+      const { x: dispX, y: dispY, width: dispW, height: dispH } = display ? display.workArea : { x: 0, y: 0, width: 1920, height: 1040 };
+      const [currX, currY] = petWin.getPosition();
+      const minX = dispX + 16;
+      const maxX = dispX + dispW - PET_WIN_W - 16;
+      const minY = dispY + 16;
+      const maxY = dispY + dispH - PET_WIN_H - 16;
+      const newX = Math.max(minX, Math.min(maxX, Math.round(currX + (Number(dx) || 0))));
+      const newY = Math.max(minY, Math.min(maxY, Math.round(currY + (Number(dy) || 0))));
+      petWin.setPosition(newX, newY);
+      if (store) store.set('pet_pos', { x: newX, y: newY });
+      send('pet:pos-changed', { x: newX, y: newY });
+    });
 
-  // OpenAI Realtime voice broker (development session creation)
-  handle('realtime:create-session', (options) => {
-    if (!realtimeBroker) realtimeBroker = new RealtimeSessionBroker();
-    return realtimeBroker.createSession(options);
-  });
+    handle('video:get-source-id', async () => {
+      try {
+        const sources = await desktopCapturer.getSources({
+          types: ['window', 'screen'],
+          thumbnailSize: { width: 120, height: 120 },
+        });
+        const matched = findMediaSource(sources);
+        return matched ? matched.id : (sources[0] ? sources[0].id : null);
+      } catch (err) {
+        console.warn('[video] error getting sources:', err.message);
+        return null;
+      }
+    });
 
-  // Pet voice reaction broadcast
-  listen('pet:set-voice-mood', (voiceState) => {
-    send('voice:state', voiceState);
-  });
+    handle('video:resolve-youtube-id', async (_event, query) => {
+      return resolveYouTubeId(query);
+    });
 
-  // Windows system accent color
-  handle('system:get-accent-color', () => getSystemAccentColor());
-}
+    listen('pet:set-pos', ({ x, y }) => {
+      if (!petWin || petWin.isDestroyed()) return;
+      const nx = Math.round(Number(x) || 0);
+      const ny = Math.round(Number(y) || 0);
+      petWin.setPosition(nx, ny);
+      if (store) store.set('pet_pos', { x: nx, y: ny });
+      send('pet:pos-changed', { x: nx, y: ny });
+    });
+
+    listen('pet:reset-pos', () => {
+      placePetWindow();
+      if (petWin && !petWin.isDestroyed()) {
+        const [x, y] = petWin.getPosition();
+        if (store) store.set('pet_pos', { x, y });
+        send('pet:pos-changed', { x, y });
+      }
+    });
+
+    handle('pet:get-pos', () => {
+      if (!petWin || petWin.isDestroyed()) return { x: 0, y: 0 };
+      const [x, y] = petWin.getPosition();
+      return { x, y };
+    });
+
+    listen('pet:set-visible', (vis) => {
+      const isVis = Boolean(vis);
+      if (store) store.set('island_pet_visible', isVis);
+      if (windowManager) {
+        windowManager.setPetVisible(isVis, () => createPetWindow());
+      } else {
+        if (!petWin || petWin.isDestroyed()) {
+          if (isVis) {
+            createPetWindow();
+            if (visible) petWin.showInactive();
+          }
+          return;
+        }
+        if (isVis && visible) petWin.showInactive();
+        else {
+          petWin.hide();
+          petWin.destroy();
+          petWin = null;
+        }
+      }
+    });
+
+    handle('pet:get-visible', () => {
+      return store ? store.get('island_pet_visible', false) : false;
+    });
+
+    // Multi-Window Management & Controls (Phase 1A)
+    listen('workspace:open', () => {
+      windowManager?.openWorkspace();
+    });
+
+    listen('settings:open', (payload) => {
+      windowManager?.openSettings(payload?.tab);
+    });
+
+    ipcMain.on('window:control', (event, payload) => {
+      windowManager?.handleWindowControl(event.sender, payload?.action);
+    });
+
+    handle('window:is-maximized', (event) => {
+      return windowManager ? windowManager.isWindowMaximized(event.sender) : false;
+    });
+
+    // Appearance Mode (Phase 1A.2)
+    handle('settings:get-appearance-mode', () => {
+      return store ? store.get('appearance_mode', 'dynamic_frosted') : 'dynamic_frosted';
+    });
+
+    listen('settings:set-appearance-mode', (mode) => {
+      const valid = mode === 'dark_frosted' ? 'dark_frosted' : 'dynamic_frosted';
+      if (store) store.set('appearance_mode', valid);
+      send('appearance:mode-changed', { mode: valid });
+    });
+
+    // Gemini Voice Service
+    handle('gemini:process-speech', (params) => {
+      if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
+      return geminiVoiceService.processSpeech(params);
+    });
+
+    handle('gemini:synthesize-speech', (params) => {
+      if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
+      return geminiVoiceService.synthesizeSpeech(params);
+    });
+
+    handle('gemini:get-status', () => {
+      if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
+      return { hasKey: geminiVoiceService.hasKey(), provider: 'gemini' };
+    });
+
+    // Kokoro Local TTS Service (Isolated prototype)
+    handle('kokoro:get-status', () => {
+      if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
+      return kokoroLocalService.getStatus();
+    });
+
+    handle('kokoro:load-model', () => {
+      if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
+      return kokoroLocalService.loadModel();
+    });
+
+    handle('kokoro:install-model', () => {
+      if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
+      return kokoroLocalService.installModel();
+    });
+
+    handle('kokoro:synthesize', (params) => {
+      if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
+      return kokoroLocalService.synthesize(params || {});
+    });
+
+    handle('kokoro:cancel', () => {
+      if (!kokoroLocalService) return { ok: true, cancelled: false };
+      return kokoroLocalService.cancel();
+    });
+
+    handle('kokoro:dispose', () => {
+      if (!kokoroLocalService) return { ok: true, disposed: false };
+      return kokoroLocalService.dispose();
+    });
+
+    // Native Windows SAPI Speech Synthesis Service
+    handle('windows-tts:get-voices', () => {
+      return windowsTtsService.getVoices();
+    });
+
+    handle('windows-tts:synthesize', (params) => {
+      return windowsTtsService.synthesizeSpeech(params || {});
+    });
+
+    handle('windows-tts:cancel', () => {
+      windowsTtsService.cancel();
+      return { ok: true };
+    });
+
+    // Groq Service (Conversational Llama & Whisper STT)
+    handle('groq:chat', (params) => {
+      if (!groqService) groqService = new GroqService({ store });
+      return groqService.chat(params || {});
+    });
+
+    handle('groq:chat-stream', (params) => {
+      if (!groqService) groqService = new GroqService({ store });
+      const streamId = params?.streamId || `stream_${Date.now()}`;
+      return groqService.chatStream({
+        ...params,
+        streamId,
+        onToken: (token, fullText) => {
+          send('groq:stream-token', { streamId, token, fullText });
+        },
+        onSentenceChunk: (chunk) => {
+          send('groq:stream-chunk', { streamId, ...chunk });
+        },
+      });
+    });
+
+    handle('groq:abort-stream', (params) => {
+      if (!groqService) groqService = new GroqService({ store });
+      const streamId = typeof params === 'string' ? params : params?.streamId;
+      return { ok: groqService.abortStream(streamId) };
+    });
+
+    handle('groq:transcribe', (params) => {
+      if (!groqService) groqService = new GroqService({ store });
+      return groqService.transcribe(params || {});
+    });
+
+    handle('groq:get-status', () => {
+      if (!groqService) groqService = new GroqService({ store });
+      return groqService.getStatus();
+    });
+
+    handle('groq:set-key', (params) => {
+      if (!groqService) groqService = new GroqService({ store });
+      const key = typeof params === 'string' ? params : (params?.key || params?.apiKey);
+      return groqService.setKey(key, store);
+    });
+
+    handle('groq:clear-key', () => {
+      if (!groqService) groqService = new GroqService({ store });
+      return groqService.clearKey(store);
+    });
+
+    handle('groq:list-models', (params) => {
+      if (!groqService) groqService = new GroqService({ store });
+      return groqService.listModels(params || {});
+    });
+
+    // Unified Multi-Provider AI Status
+    handle('ai:get-status', () => {
+      if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
+      if (!groqService) groqService = new GroqService({ store });
+      if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();
+
+      return {
+        gemini: {
+          hasKey: geminiVoiceService.hasKey(),
+          provider: 'gemini',
+        },
+        groq: groqService.getStatus(),
+        kokoro: kokoroLocalService.getStatus(),
+      };
+    });
+
+    // OpenAI Realtime voice broker (development session creation)
+    handle('realtime:create-session', (options) => {
+      if (!realtimeBroker) realtimeBroker = new RealtimeSessionBroker();
+      return realtimeBroker.createSession(options);
+    });
+
+    // Pet voice reaction broadcast
+    listen('pet:set-voice-mood', (voiceState) => {
+      send('voice:state', voiceState);
+    });
+
+    // Windows system accent color
+    handle('system:get-accent-color', () => getSystemAccentColor());
+  }
 
 function wireFullscreen() {
-  const scriptSource = fs.readFileSync(path.join(__dirname, 'ps', 'fullscreen.ps1'), 'utf8');
-  fullscreenWatcher = new FullscreenWatcher({ workDir: path.join(app.getPath('userData'), 'scripts'), scriptSource });
-  fullscreenWatcher.on('change', (isFullscreen) => {
-    const autoHide = store ? store.get('autohide_fullscreen') !== false : true;
-    const autoHidePet = store ? store.get('autohide_pet_fullscreen') !== false : true;
+      const scriptSource = fs.readFileSync(path.join(__dirname, 'ps', 'fullscreen.ps1'), 'utf8');
+      fullscreenWatcher = new FullscreenWatcher({ workDir: path.join(app.getPath('userData'), 'scripts'), scriptSource });
+      fullscreenWatcher.on('change', (isFullscreen) => {
+        const autoHide = store ? store.get('autohide_fullscreen') !== false : true;
+        const autoHidePet = store ? store.get('autohide_pet_fullscreen') !== false : true;
 
-    if (isFullscreen) {
-      if (autoHide && win && !win.isDestroyed()) {
-        win.hide();
-      }
-      if (autoHidePet && petWin && !petWin.isDestroyed()) {
-        petWin.hide();
-      }
-      send('fullscreen:change', true);
-    } else {
-      if (win && !win.isDestroyed() && visible) {
-        win.showInactive();
-      }
-      const petVisible = store ? store.get('island_pet_visible', false) : false;
-      if (petWin && !petWin.isDestroyed() && visible && petVisible) {
-        petWin.showInactive();
-      }
-      send('fullscreen:change', false);
+        if (isFullscreen) {
+          if (autoHide && win && !win.isDestroyed()) {
+            win.hide();
+          }
+          if (autoHidePet && petWin && !petWin.isDestroyed()) {
+            petWin.hide();
+          }
+          send('fullscreen:change', true);
+        } else {
+          if (win && !win.isDestroyed() && visible) {
+            win.showInactive();
+          }
+          const petVisible = store ? store.get('island_pet_visible', false) : false;
+          if (petWin && !petWin.isDestroyed() && visible && petVisible) {
+            petWin.showInactive();
+          }
+          send('fullscreen:change', false);
+        }
+      });
+      fullscreenWatcher.start();
     }
-  });
-  fullscreenWatcher.start();
-}
 
 // ---------------------------------------------------------------- lifecycle
 
 if (!app.requestSingleInstanceLock()) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    logWindowLifecycle('second-instance:invoked');
-    restoreAndShowWindow();
-    send('hub:open');
-  });
-
-  // Keep running in the tray even though the window can't be closed.
-  app.on('window-all-closed', () => {});
-
-  app.whenReady().then(() => {
-    Menu.setApplicationMenu(null);
-    session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-      if (permission === 'media' || permission === 'display-capture') return true;
-      return false;
+    app.quit();
+  } else {
+    app.on('second-instance', () => {
+      logWindowLifecycle('second-instance:invoked');
+      restoreAndShowWindow();
+      send('hub:open');
     });
 
-    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-      if (permission === 'media' || permission === 'display-capture') {
-        callback(true);
-        return;
-      }
-      callback(false);
-    });
+    // Keep running in the tray even though the window can't be closed.
+    app.on('window-all-closed', () => { });
 
-    if (session.defaultSession.setDisplayMediaRequestHandler) {
-      session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
-        try {
-          // Immediately fulfill with primary display and loopback audio.
-          // Bypassing desktopCapturer.getSources avoids WebRTC thread assignment locks on Windows.
-          callback({ video: { id: 'screen:0:0', name: 'Entire Screen' }, audio: 'loopback' });
-        } catch {
-          callback({ video: null, audio: null });
+    app.whenReady().then(() => {
+      Menu.setApplicationMenu(null);
+      session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+        if (permission === 'media' || permission === 'display-capture') return true;
+        return false;
+      });
+
+      session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+        if (permission === 'media' || permission === 'display-capture') {
+          callback(true);
+          return;
         }
+        callback(false);
       });
-    }
 
-    store = new Store(path.join(app.getPath('userData'), 'island-state.json'));
-    inbox = sanitizeInbox(store.get('inbox', []));
-
-    windowManager = new WindowManager({
-      store,
-      devUrl: DEV_URL,
-      preloadPath: path.join(__dirname, 'preload.js'),
-      distHtmlPath: path.join(__dirname, '..', 'dist', 'index.html'),
-      iconPath: APP_ICON_PATH,
-    });
-
-    wireScheduler();
-    wireIpc();
-    createWindow();
-
-    // Default pet visibility OFF for new installs; only instantiate petWin if explicitly enabled
-    const petVisible = store ? store.get('island_pet_visible', false) : false;
-    if (petVisible === true) {
-      createPetWindow();
-    }
-
-    createTray();
-    wireMedia();
-    appVolumeController = new AppVolumeController({
-      workDir: path.join(app.getPath('userData'), 'scripts'),
-      scriptSource: fs.readFileSync(path.join(__dirname, 'ps', 'app-volume.ps1'), 'utf8'),
-    });
-    wireNotifyServer();
-    wireFullscreen();
-
-    clipboardShelf = new ClipboardShelfService({
-      userDataDir: app.getPath('userData'),
-      clipboard,
-      nativeImage,
-      shell,
-      dialog,
-    });
-    clipboardShelf.on('changed', (items) => send('shelf:changed', items));
-    clipboardShelf.start();
-
-    lanShareServer = new LanShareServer();
-    lanShareServer.on('status', (status) => send('share:lan-status', status));
-
-    videoDownloader = new VideoDownloaderService({
-      userDataDir: app.getPath('userData'),
-      downloadsDir: app.getPath('downloads'),
-    });
-
-    realtimeBroker = new RealtimeSessionBroker();
-
-    globalShortcut.register(HUB_SHORTCUT, openHub);
-    globalShortcut.register(VOICE_SHORTCUT, toggleVoice);
-    globalShortcut.register(WORKSPACE_SHORTCUT, () => windowManager?.openWorkspace());
-    globalShortcut.register(SETTINGS_SHORTCUT, () => windowManager?.openSettings());
-
-    for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) {
-      screen.on(event, () => {
-        placeWindow();
-        placePetWindow();
-      });
-    }
-
-    if (process.platform === 'win32' && systemPreferences && systemPreferences.on) {
-      try {
-        systemPreferences.on('accent-color-changed', (_event, newColor) => {
-          const hex = (newColor && typeof newColor === 'string')
-            ? `#${newColor.slice(0, 6)}`
-            : getSystemAccentColor();
-          if (hex) {
-            send('system:accent-color', hex);
+      if (session.defaultSession.setDisplayMediaRequestHandler) {
+        session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+          try {
+            // Immediately fulfill with primary display and loopback audio.
+            // Bypassing desktopCapturer.getSources avoids WebRTC thread assignment locks on Windows.
+            callback({ video: { id: 'screen:0:0', name: 'Entire Screen' }, audio: 'loopback' });
+          } catch {
+            callback({ video: null, audio: null });
           }
         });
-      } catch (err) {
-        console.warn('[accent] listener error:', err.message);
       }
-    }
-  });
 
-  app.on('will-quit', () => {
-    globalShortcut.unregisterAll();
-    if (kokoroLocalService) {
-      try {
-        kokoroLocalService.dispose();
-      } catch {}
-    }
-    if (media) media.stop();
-    if (fullscreenWatcher) fullscreenWatcher.stop();
-    if (clipboardShelf) clipboardShelf.stop();
-    if (lanShareServer) lanShareServer.stopShare().catch(() => {});
-    if (videoDownloader) videoDownloader.cancel();
-    if (scheduler) scheduler.stop();
-    if (notifyServer) notifyServer.close();
-    if (store) store.flush();
-  });
-}
+      store = new Store(path.join(app.getPath('userData'), 'island-state.json'));
+      inbox = sanitizeInbox(store.get('inbox', []));
+
+      windowManager = new WindowManager({
+        store,
+        devUrl: DEV_URL,
+        preloadPath: path.join(__dirname, 'preload.js'),
+        distHtmlPath: path.join(__dirname, '..', 'dist', 'index.html'),
+        iconPath: APP_ICON_PATH,
+      });
+
+      wireScheduler();
+      wireIpc();
+      createWindow();
+
+      // Default pet visibility OFF for new installs; only instantiate petWin if explicitly enabled
+      const petVisible = store ? store.get('island_pet_visible', false) : false;
+      if (petVisible === true) {
+        createPetWindow();
+      }
+
+      createTray();
+      wireMedia();
+      appVolumeController = new AppVolumeController({
+        workDir: path.join(app.getPath('userData'), 'scripts'),
+        scriptSource: fs.readFileSync(path.join(__dirname, 'ps', 'app-volume.ps1'), 'utf8'),
+      });
+      wireNotifyServer();
+      wireFullscreen();
+
+      clipboardShelf = new ClipboardShelfService({
+        userDataDir: app.getPath('userData'),
+        clipboard,
+        nativeImage,
+        shell,
+        dialog,
+      });
+      clipboardShelf.on('changed', (items) => send('shelf:changed', items));
+      clipboardShelf.start();
+
+      lanShareServer = new LanShareServer();
+      lanShareServer.on('status', (status) => send('share:lan-status', status));
+
+      videoDownloader = new VideoDownloaderService({
+        userDataDir: app.getPath('userData'),
+        downloadsDir: app.getPath('downloads'),
+      });
+      originalsVault = new OriginalsVault(app.getPath('userData'));
+
+      realtimeBroker = new RealtimeSessionBroker();
+
+      globalShortcut.register(HUB_SHORTCUT, openHub);
+      globalShortcut.register(VOICE_SHORTCUT, toggleVoice);
+      globalShortcut.register(WORKSPACE_SHORTCUT, () => windowManager?.openWorkspace());
+      globalShortcut.register(SETTINGS_SHORTCUT, () => windowManager?.openSettings());
+
+      for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) {
+        screen.on(event, () => {
+          placeWindow();
+          placePetWindow();
+        });
+      }
+
+      if (process.platform === 'win32' && systemPreferences && systemPreferences.on) {
+        try {
+          systemPreferences.on('accent-color-changed', (_event, newColor) => {
+            const hex = (newColor && typeof newColor === 'string')
+              ? `#${newColor.slice(0, 6)}`
+              : getSystemAccentColor();
+            if (hex) {
+              send('system:accent-color', hex);
+            }
+          });
+        } catch (err) {
+          console.warn('[accent] listener error:', err.message);
+        }
+      }
+    });
+
+    app.on('will-quit', () => {
+      globalShortcut.unregisterAll();
+      if (kokoroLocalService) {
+        try {
+          kokoroLocalService.dispose();
+        } catch { }
+      }
+      if (media) media.stop();
+      if (fullscreenWatcher) fullscreenWatcher.stop();
+      if (clipboardShelf) clipboardShelf.stop();
+      if (lanShareServer) lanShareServer.stopShare().catch(() => { });
+      if (videoDownloader) videoDownloader.cancel();
+      if (scheduler) scheduler.stop();
+      if (notifyServer) notifyServer.close();
+      if (store) store.flush();
+    });
+  }
