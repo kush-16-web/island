@@ -127,8 +127,8 @@ export function computeClipboardHubHeight(clipboardMeta) {
 
   if (subTab === 'convert') {
     if (!hasConvFile) return 212;
-    if (convCropOpen) return 382;
-    if (isImageConv || isVideoConv) return 352;
+    if (convCropOpen) return 400;
+    if (isImageConv || isVideoConv) return 368;
     return 306;
   }
   if (subTab === 'share') {

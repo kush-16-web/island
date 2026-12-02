@@ -203,7 +203,9 @@ contextBridge.exposeInMainWorld('island', {
   converter: {
     inspect: (filePath) => ipcRenderer.invoke('convert:inspect', String(filePath)),
     run: (params) => ipcRenderer.invoke('convert:run', params),
+    bgPreview: (filePath) => ipcRenderer.invoke('convert:bg-preview', String(filePath)),
     revert: (filePath) => ipcRenderer.invoke('convert:revert', String(filePath)),
+    getMediaBaseUrl: () => ipcRenderer.invoke('media:get-base-url'),
   },
 
   share: {

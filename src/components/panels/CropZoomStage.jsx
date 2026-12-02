@@ -25,16 +25,36 @@ export default function CropZoomStage({
   onDone,
 }) {
   const stageRef = useRef(null);
+  const zoomTrackRef = useRef(null);
+  const gridTimerRef = useRef(null);
   const [aspectId, setAspectId] = useState('free');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [natSize, setNatSize] = useState({ width: 0, height: 0 });
   const [draggingHandle, setDraggingHandle] = useState(null);
+  const [draggingZoom, setDraggingZoom] = useState(false);
+  const [showGrid, setShowGrid] = useState(true);
   const dragCtxRef = useRef(null);
+
+  const bumpGrid = useCallback(() => {
+    setShowGrid(true);
+    if (gridTimerRef.current) clearTimeout(gridTimerRef.current);
+    gridTimerRef.current = setTimeout(() => {
+      setShowGrid(false);
+    }, 2000);
+  }, []);
+
+  useEffect(() => {
+    bumpGrid();
+    return () => {
+      if (gridTimerRef.current) clearTimeout(gridTimerRef.current);
+    };
+  }, [bumpGrid]);
 
   const box = crop || { x: 0, y: 0, w: 1, h: 1 };
 
   const applyAspect = (id, ratio) => {
+    bumpGrid();
     setAspectId(id);
     if (!ratio || !natSize.width || !natSize.height) return;
     const mediaAspect = natSize.width / natSize.height;
@@ -52,6 +72,7 @@ export default function CropZoomStage({
   const handlePointerDown = (e, mode) => {
     e.preventDefault();
     e.stopPropagation();
+    bumpGrid();
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
 
@@ -123,7 +144,29 @@ export default function CropZoomStage({
   const onPointerUp = useCallback(() => {
     dragCtxRef.current = null;
     setDraggingHandle(null);
+    bumpGrid();
+  }, [bumpGrid]);
+
+  const updateZoomFromClientX = useCallback((clientX) => {
+    const rect = zoomTrackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
+    const nextZ = Number((1 + ratio * 2.5).toFixed(2));
+    setZoom(nextZ);
+    if (nextZ <= 1.01) setPan({ x: 0, y: 0 });
   }, []);
+
+  useEffect(() => {
+    if (!draggingZoom) return undefined;
+    const onMove = (e) => updateZoomFromClientX(e.clientX);
+    const onUp = () => setDraggingZoom(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingZoom, updateZoomFromClientX]);
 
   useEffect(() => {
     if (!draggingHandle) return undefined;
@@ -176,12 +219,13 @@ export default function CropZoomStage({
         className="shelf-crop-viewport"
         onWheel={(e) => {
           e.preventDefault();
+          bumpGrid();
           setZoom((z) => clamp(Number((z + (e.deltaY < 0 ? 0.15 : -0.15)).toFixed(2)), 1, 3.5));
         }}
       >
         <div
           ref={stageRef}
-          className="shelf-crop-media-wrap"
+          className={`shelf-crop-media-wrap${!draggingHandle ? ' is-smooth-zoom' : ''}`}
           style={{
             transform: `translate(${pan.x * 100}%, ${pan.y * 100}%) scale(${zoom})`,
           }}
@@ -220,7 +264,7 @@ export default function CropZoomStage({
 
           {/* 8-Handle Crop Box */}
           <div
-            className={`shelf-crop-box${draggingHandle ? ' is-dragging' : ''}`}
+            className={`shelf-crop-box${draggingHandle ? ' is-dragging' : ''}${showGrid || draggingHandle ? ' is-grid-visible' : ''}`}
             style={{
               left: `${box.x * 100}%`,
               top: `${box.y * 100}%`,
@@ -250,20 +294,30 @@ export default function CropZoomStage({
         <span className="shelf-selected-row__sub">
           Zoom {zoom.toFixed(1)}×{pixelW > 0 ? ` · ${pixelW}×${pixelH}px` : ''}
         </span>
-        <input
-          type="range"
-          min={1}
-          max={3.5}
-          step={0.05}
-          value={zoom}
-          onChange={(e) => {
-            const nextZ = Number(e.target.value);
-            setZoom(nextZ);
-            if (nextZ <= 1.01) setPan({ x: 0, y: 0 });
-          }}
-          className="shelf-crop-zoom-slider"
+        <div
+          ref={zoomTrackRef}
+          className="shelf-zoom-track"
+          role="slider"
           aria-label="Zoom"
-        />
+          aria-valuemin={1}
+          aria-valuemax={3.5}
+          aria-valuenow={zoom}
+          tabIndex={0}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setDraggingZoom(true);
+            updateZoomFromClientX(e.clientX);
+          }}
+        >
+          <div
+            className="shelf-zoom-track__fill"
+            style={{ width: `${((zoom - 1) / 2.5) * 100}%` }}
+          />
+          <div
+            className="shelf-zoom-track__thumb"
+            style={{ left: `${((zoom - 1) / 2.5) * 100}%` }}
+          />
+        </div>
       </div>
     </div>
   );

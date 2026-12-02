@@ -47,13 +47,16 @@ let state = {
   convFile: null,
   convInfo: { kind: 'unsupported', targets: [] },
   targetFmt: '',
-  convQuality: 88,
+  convQuality: 92,
   convWidth: 0,
   convRotate: 0,
   convCrop: null,
   convCropOpen: false,
   convNaturalSize: { width: 0, height: 0 },
   convRemoveBg: false,
+  convBgPreviewUrl: null,
+  convBgBusy: false,
+  convBgCachePath: null,
   convHasRevert: false,
   convOverlayText: '',
   convOverlayX: 0.5,
@@ -189,6 +192,9 @@ export const shelfActions = {
         convCrop: null,
         convCropOpen: false,
         convRemoveBg: false,
+        convBgPreviewUrl: null,
+        convBgBusy: false,
+        convBgCachePath: null,
         convOverlayText: '',
         convOverlayX: 0.5,
         convOverlayY: 0.84,
@@ -204,6 +210,9 @@ export const shelfActions = {
       convCrop: null,
       convCropOpen: false,
       convRemoveBg: false,
+      convBgPreviewUrl: null,
+      convBgBusy: false,
+      convBgCachePath: null,
       convOverlayText: '',
       convOverlayX: 0.5,
       convOverlayY: 0.84,
@@ -243,12 +252,37 @@ export const shelfActions = {
     setState({ convNaturalSize });
   },
 
-  toggleConvRemoveBg() {
-    setState((prev) => {
-      const next = !prev.convRemoveBg;
-      const forcePng = next && prev.targetFmt === 'jpg' ? 'png' : prev.targetFmt;
-      return { convRemoveBg: next, targetFmt: forcePng, convResult: null };
-    });
+  async toggleConvRemoveBg() {
+    const cur = state;
+    const next = !cur.convRemoveBg;
+    const forcePng = next && cur.targetFmt === 'jpg' ? 'png' : cur.targetFmt;
+    setState({ convRemoveBg: next, targetFmt: forcePng, convResult: null, convError: '' });
+
+    const filePath = cur.convFile?.filePath;
+    if (!next || !filePath) return;
+    if (cur.convBgCachePath === filePath && cur.convBgPreviewUrl) return;
+    if (!window.island?.converter?.bgPreview) return;
+
+    setState({ convBgBusy: true });
+    try {
+      const res = await window.island.converter.bgPreview(filePath);
+      if (state.convFile?.filePath === filePath && res?.ok && res.previewUrl) {
+        setState({
+          convBgPreviewUrl: res.previewUrl,
+          convBgCachePath: filePath,
+          convBgBusy: false,
+        });
+      } else {
+        setState({ convBgBusy: false });
+      }
+    } catch (err) {
+      const cleanMsg = String(err?.message || 'Background removal failed')
+        .replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, '');
+      setState({
+        convBgBusy: false,
+        convError: cleanMsg,
+      });
+    }
   },
 
   setConvOverlayXY(x, y) {

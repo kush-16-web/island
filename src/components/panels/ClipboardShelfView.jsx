@@ -59,6 +59,42 @@ function extractFilePathsFromDrop(e) {
   return paths;
 }
 
+function toLocalMediaUrl(filePath, mediaBaseUrl) {
+  if (!filePath) return '';
+  if (mediaBaseUrl) {
+    return `${mediaBaseUrl}&path=${encodeURIComponent(String(filePath))}`;
+  }
+  return `island-media://local/?path=${encodeURIComponent(String(filePath))}`;
+}
+
+function drawAmbientVideoFrame(videoEl, canvasEl) {
+  if (!videoEl || !canvasEl || videoEl.readyState < 2 || !videoEl.videoWidth || !videoEl.videoHeight) return;
+  try {
+    const ctx = canvasEl.getContext('2d');
+    if (ctx) ctx.drawImage(videoEl, 0, 0, canvasEl.width, canvasEl.height);
+  } catch {
+    // ignore cross-origin or transient decode errors
+  }
+}
+
+function formatPlayerClock(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '00:00';
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatQualityHint(sizeBytes, qualityVal) {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    return qualityVal >= 90 ? 'Original' : qualityVal >= 75 ? 'Balanced' : 'Compact';
+  }
+  const factor = qualityVal >= 90 ? 1 : qualityVal >= 75 ? 0.62 : 0.34;
+  const est = Math.max(1024, Math.round(sizeBytes * factor));
+  if (est >= 1024 * 1024) return `~${(est / (1024 * 1024)).toFixed(1)} MB`;
+  return `~${Math.round(est / 1024)} KB`;
+}
+
 function getFormatLabel(item) {
   if (!item) return '';
   if (item.ext) return item.ext.replace('.', '').toUpperCase();
@@ -99,6 +135,7 @@ export default function ClipboardShelfView({
   onBack = null,
   companionMood = 'idle',
   companionAnimations = true,
+  isMusicPlaying = false,
 }) {
   const jobs = useShelfJobs();
   const {
@@ -113,7 +150,10 @@ export default function ClipboardShelfView({
     convRotate,
     convCrop,
     convCropOpen,
+    convNaturalSize,
     convRemoveBg,
+    convBgPreviewUrl,
+    convBgBusy,
     convHasRevert,
     convOverlayText,
     convOverlayX,
@@ -153,7 +193,99 @@ export default function ClipboardShelfView({
   const lastDragOverTsRef = useRef(0);
   const lastAppliedDropIdRef = useRef(null);
   const previewCanvasRef = useRef(null);
+  const videoRef = useRef(null);
+  const ambientCanvasRef = useRef(null);
+  const scrubTrackRef = useRef(null);
+  const videoHudTimerRef = useRef(null);
+  const savedVideoTimeRef = useRef(0);
   const [draggingText, setDraggingText] = useState(false);
+  const [draggingScrub, setDraggingScrub] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [showVideoHud, setShowVideoHud] = useState(true);
+  const [videoMuted, setVideoMuted] = useState(true);
+  const [videoTime, setVideoTime] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [mediaBaseUrl, setMediaBaseUrl] = useState('');
+
+  const bumpVideoHud = () => {
+    setShowVideoHud(true);
+    if (videoHudTimerRef.current) clearTimeout(videoHudTimerRef.current);
+    videoHudTimerRef.current = setTimeout(() => {
+      setShowVideoHud(false);
+    }, 2200);
+  };
+
+  useEffect(() => {
+    if (!videoPlaying || draggingScrub) {
+      setShowVideoHud(true);
+      if (videoHudTimerRef.current) clearTimeout(videoHudTimerRef.current);
+      return undefined;
+    }
+    bumpVideoHud();
+    return () => {
+      if (videoHudTimerRef.current) clearTimeout(videoHudTimerRef.current);
+    };
+  }, [videoPlaying, draggingScrub]);
+
+  useEffect(() => {
+    let alive = true;
+    window.island?.converter?.getMediaBaseUrl?.().then((u) => {
+      if (alive && u) setMediaBaseUrl(u);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    setVideoPlaying(false);
+    setVideoTime(0);
+    setVideoDuration(0);
+    savedVideoTimeRef.current = 0;
+  }, [convFile?.filePath]);
+
+  useEffect(() => {
+    if (subTab !== 'convert' || convCropOpen) {
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+      }
+      setVideoPlaying(false);
+    }
+  }, [subTab, convCropOpen]);
+
+  useEffect(() => {
+    if (!draggingScrub) return undefined;
+    const seekAt = (clientX) => {
+      const rect = scrubTrackRef.current?.getBoundingClientRect();
+      const v = videoRef.current;
+      if (!rect || rect.width <= 0 || !v || !videoDuration) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const nextTime = ratio * videoDuration;
+      v.currentTime = nextTime;
+      savedVideoTimeRef.current = nextTime;
+      setVideoTime(nextTime);
+    };
+    const onMove = (e) => seekAt(e.clientX);
+    const onUp = () => setDraggingScrub(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingScrub, videoDuration]);
+
+  // YouTube-style 64x36 ambient canvas loop ONLY when no music is playing
+  useEffect(() => {
+    if (isMusicPlaying || subTab !== 'convert' || convInfo?.kind !== 'video') return undefined;
+    drawAmbientVideoFrame(videoRef.current, ambientCanvasRef.current);
+    if (!videoPlaying) return undefined;
+    let rafId = 0;
+    const tick = () => {
+      drawAmbientVideoFrame(videoRef.current, ambientCanvasRef.current);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isMusicPlaying, subTab, convInfo?.kind, videoPlaying]);
 
   useEffect(() => {
     if (!draggingText) return undefined;
@@ -649,7 +781,7 @@ export default function ClipboardShelfView({
 
       {/* 2. 100% OFFLINE CONVERTER & 2-COLUMN IMAGE QUICK-EDIT STUDIO */}
       {subTab === 'convert' && (
-        <div className="shelf-scroll-body">
+        <div className={`shelf-scroll-body${convFile && (convInfo.kind === 'image' || convInfo.kind === 'video') ? ' shelf-scroll-body--locked' : ''}`}>
           {!convFile ? (
             <div className="shelf-drop-card shelf-drop-card--compact" onClick={() => shelfActions.pickFile()}>
               <Icon.Convert width={20} height={20} />
@@ -668,7 +800,7 @@ export default function ClipboardShelfView({
           ) : convCropOpen && (convInfo.kind === 'image' || convInfo.kind === 'video') ? (
             <CropZoomStage
               kind={convInfo.kind}
-              src={convFile.previewUrl || `file:///${String(convFile.filePath || '').replace(/\\/g, '/')}`}
+              src={convInfo.kind === 'video' ? toLocalMediaUrl(convFile.filePath, mediaBaseUrl) : (convFile.previewUrl || toLocalMediaUrl(convFile.filePath, mediaBaseUrl))}
               rotateDeg={convRotate}
               crop={convCrop}
               onCropChange={(c) => shelfActions.setConvCrop(c)}
@@ -676,37 +808,187 @@ export default function ClipboardShelfView({
               onDone={() => shelfActions.setConvCropOpen(false)}
             />
           ) : (convInfo.kind === 'image' || convInfo.kind === 'video') ? (
-            <div className="shelf-studio-split">
-              {/* Left Column: Live Image/Video Preview Canvas + Quick Edit Tools */}
-              <div className="shelf-studio-preview-col">
+            <div className="shelf-ql-stage">
+              {convInfo.kind === 'video' && !isMusicPlaying && (
+                <canvas
+                  ref={ambientCanvasRef}
+                  className="shelf-ql-ambient"
+                  width={64}
+                  height={36}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="shelf-ql-main">
+                {/* Left: Borderless Media Preview + Floating Glass Scrub Pill */}
                 <div
                   ref={previewCanvasRef}
-                  className={`shelf-studio-canvas${convRemoveBg ? ' is-checkerboard' : ''}`}
+                  className={`shelf-ql-media${convRemoveBg ? ' is-checkerboard' : ''}${convInfo.kind === 'video' ? ' is-video' : ''}`}
+                  onPointerMove={() => { if (convInfo.kind === 'video') bumpVideoHud(); }}
+                  onPointerEnter={() => { if (convInfo.kind === 'video') bumpVideoHud(); }}
                 >
-                  {convInfo.kind === 'video' ? (
-                    <video
-                      src={`file:///${String(convFile.filePath || '').replace(/\\/g, '/')}`}
-                      className="shelf-studio-img"
-                      muted
-                      loop
-                      controls
-                      playsInline
-                      onLoadedMetadata={(e) => {
-                        shelfActions.setConvNaturalSize({
-                          width: e.currentTarget.videoWidth || 0,
-                          height: e.currentTarget.videoHeight || 0,
-                        });
-                      }}
-                    />
-                  ) : convFile.previewUrl ? (
-                    <img
-                      src={convFile.previewUrl}
-                      alt=""
-                      className="shelf-studio-img"
-                      style={{ transform: `rotate(${convRotate}deg)` }}
-                    />
-                  ) : (
-                    <Icon.Folder width={24} height={24} />
+                  {(() => {
+                    const hasActiveCrop = Boolean(
+                      convCrop && (convCrop.x > 0.002 || convCrop.y > 0.002 || convCrop.w < 0.996 || convCrop.h < 0.996)
+                    );
+                    const cropAspect =
+                      hasActiveCrop && convNaturalSize?.width > 0 && convNaturalSize?.height > 0
+                        ? (convCrop.w * convNaturalSize.width) / (convCrop.h * convNaturalSize.height)
+                        : null;
+                    const cropFrameStyle = cropAspect
+                      ? {
+                          aspectRatio: String(cropAspect),
+                          width: cropAspect >= 1.25 ? '100%' : 'auto',
+                          height: cropAspect >= 1.25 ? 'auto' : '100%',
+                        }
+                      : undefined;
+                    const cropInnerStyle = cropAspect
+                      ? {
+                          position: 'absolute',
+                          left: `${-(convCrop.x / convCrop.w) * 100}%`,
+                          top: `${-(convCrop.y / convCrop.h) * 100}%`,
+                          width: `${(1 / convCrop.w) * 100}%`,
+                          height: `${(1 / convCrop.h) * 100}%`,
+                          maxWidth: 'none',
+                          maxHeight: 'none',
+                          objectFit: 'fill',
+                        }
+                      : undefined;
+
+                    if (convInfo.kind === 'video') {
+                      return (
+                        <>
+                          <div className={cropAspect ? 'shelf-ql-crop-frame' : 'shelf-ql-full-frame'} style={cropFrameStyle}>
+                            <video
+                              ref={videoRef}
+                              src={toLocalMediaUrl(convFile.filePath, mediaBaseUrl)}
+                              crossOrigin="anonymous"
+                              draggable={false}
+                              className="shelf-ql-video"
+                              style={cropInnerStyle}
+                              muted={videoMuted}
+                              loop
+                              playsInline
+                              preload="auto"
+                              onClick={() => {
+                                bumpVideoHud();
+                                const v = videoRef.current;
+                                if (!v) return;
+                                if (v.paused) { v.play().catch(() => {}); } else { v.pause(); }
+                              }}
+                              onPlay={() => setVideoPlaying(true)}
+                              onPause={() => setVideoPlaying(false)}
+                              onTimeUpdate={(e) => {
+                                const t = e.currentTarget.currentTime || 0;
+                                savedVideoTimeRef.current = t;
+                                setVideoTime(t);
+                              }}
+                              onLoadedData={(e) => {
+                                if (!isMusicPlaying) drawAmbientVideoFrame(e.currentTarget, ambientCanvasRef.current);
+                              }}
+                              onSeeked={(e) => {
+                                if (!isMusicPlaying) drawAmbientVideoFrame(e.currentTarget, ambientCanvasRef.current);
+                              }}
+                              onLoadedMetadata={(e) => {
+                                const dur = e.currentTarget.duration || 0;
+                                setVideoDuration(dur);
+                                if (savedVideoTimeRef.current > 0 && savedVideoTimeRef.current < dur) {
+                                  e.currentTarget.currentTime = savedVideoTimeRef.current;
+                                  setVideoTime(savedVideoTimeRef.current);
+                                }
+                                shelfActions.setConvNaturalSize({
+                                  width: e.currentTarget.videoWidth || 0,
+                                  height: e.currentTarget.videoHeight || 0,
+                                });
+                              }}
+                            />
+                          </div>
+                          <div className={`shelf-ql-pill${videoPlaying && !showVideoHud && !draggingScrub ? ' is-hidden' : ''}`}>
+                            <button
+                              type="button"
+                              className="shelf-ql-pill__btn"
+                              onClick={() => {
+                                const v = videoRef.current;
+                                if (!v) return;
+                                if (v.paused) { v.play().catch(() => {}); } else { v.pause(); }
+                              }}
+                              aria-label={videoPlaying ? 'Pause' : 'Play'}
+                            >
+                              {videoPlaying ? <Icon.Pause width={12} height={12} /> : <Icon.Play width={12} height={12} />}
+                            </button>
+                            <div
+                              ref={scrubTrackRef}
+                              className="shelf-ql-scrub-track"
+                              role="slider"
+                              aria-label="Seek video"
+                              aria-valuemin={0}
+                              aria-valuemax={videoDuration || 1}
+                              aria-valuenow={videoTime}
+                              onPointerDown={(e) => {
+                                e.preventDefault();
+                                const rect = scrubTrackRef.current?.getBoundingClientRect();
+                                const v = videoRef.current;
+                                if (rect && rect.width > 0 && v && videoDuration) {
+                                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                                  const nextTime = ratio * videoDuration;
+                                  v.currentTime = nextTime;
+                                  savedVideoTimeRef.current = nextTime;
+                                  setVideoTime(nextTime);
+                                }
+                                setDraggingScrub(true);
+                              }}
+                            >
+                              <div
+                                className="shelf-ql-scrub-track__fill"
+                                style={{ width: `${videoDuration > 0 ? Math.min(100, (videoTime / videoDuration) * 100) : 0}%` }}
+                              />
+                            </div>
+                            <span className="shelf-ql-pill__time">
+                              {formatPlayerClock(videoDuration || videoTime)}
+                            </span>
+                            <button
+                              type="button"
+                              className="shelf-ql-pill__btn"
+                              onClick={() => setVideoMuted((m) => !m)}
+                              title={videoMuted ? 'Unmute' : 'Mute'}
+                              aria-label={videoMuted ? 'Unmute' : 'Mute'}
+                            >
+                              {videoMuted ? <Icon.VolumeX width={12} height={12} /> : <Icon.Volume2 width={12} height={12} />}
+                            </button>
+                          </div>
+                        </>
+                      );
+                    }
+
+                    const activeImgSrc = convRemoveBg && convBgPreviewUrl ? convBgPreviewUrl : convFile.previewUrl;
+                    if (activeImgSrc) {
+                      return (
+                        <div className={cropAspect ? 'shelf-ql-crop-frame' : 'shelf-ql-full-frame'} style={cropFrameStyle}>
+                          <img
+                            src={activeImgSrc}
+                            alt=""
+                            draggable={false}
+                            className="shelf-ql-img"
+                            style={{
+                              ...(cropInnerStyle || {}),
+                              transform: cropAspect ? undefined : `rotate(${convRotate}deg)`,
+                            }}
+                            onLoad={(e) => {
+                              if (!convNaturalSize?.width && e.currentTarget.naturalWidth) {
+                                shelfActions.setConvNaturalSize({
+                                  width: e.currentTarget.naturalWidth,
+                                  height: e.currentTarget.naturalHeight,
+                                });
+                              }
+                            }}
+                          />
+                        </div>
+                      );
+                    }
+                    return <Icon.Folder width={24} height={24} />;
+                  })()}
+
+                  {convInfo.kind === 'image' && convBgBusy && (
+                    <div className="shelf-ql-ai-sweep" aria-busy="true" aria-label="Removing background" />
                   )}
 
                   {convInfo.kind === 'image' && convOverlayText.trim() && (
@@ -728,118 +1010,23 @@ export default function ClipboardShelfView({
                   )}
                 </div>
 
-                <div className="shelf-studio-tools">
-                  <button
-                    type="button"
-                    className={`shelf-mini-btn${convCrop ? ' is-active-tool' : ''}`}
-                    onClick={() => shelfActions.setConvCropOpen(true)}
-                    title="8-Handle Crop & Zoom"
-                  >
-                    Crop
-                  </button>
-                  {convInfo.kind === 'image' && (
-                    <>
-                      <button
-                        type="button"
-                        className="shelf-mini-btn"
-                        onClick={() => shelfActions.rotateConvImage()}
-                        title="Rotate 90° clockwise"
-                      >
-                        ↻ {convRotate}°
-                      </button>
-                      <button
-                        type="button"
-                        className={`shelf-mini-btn${convRemoveBg ? ' is-active-tool' : ''}`}
-                        onClick={() => shelfActions.toggleConvRemoveBg()}
-                        title="Offline AI Background Removal"
-                      >
-                        BG Off
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* Right Column: Options + Save / Save Copy / Revert */}
-              <div className="shelf-studio-controls-col">
-                <div className="shelf-selected-row">
-                  <div className="shelf-selected-row__info">
-                    <span className="shelf-selected-row__name">{convFile.title}</span>
-                    <span className="shelf-selected-row__sub">
-                      {getFormatLabel(convFile)} · {convFile.sizeLabel || ''}
-                    </span>
+                {/* Right: Unboxed Clean Controls Separated by Hairlines */}
+                <div className="shelf-ql-controls">
+                  <div className="shelf-ql-group">
+                    <span className="shelf-ql-label">Format</span>
+                    <FormatTargetPills
+                      targets={convInfo.kind === 'video' ? videoTargets : convInfo.targets}
+                      activeTarget={targetFmt}
+                      layoutKey="shelf-fmt-glide"
+                      onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
+                    />
                   </div>
-                  <div className="shelf-toolbar__actions">
-                    {convHasRevert && (
-                      <button
-                        type="button"
-                        className="shelf-action-chip"
-                        onClick={() => shelfActions.revertConvFile()}
-                        title="Restore untouched original file"
-                      >
-                        Revert
-                      </button>
-                    )}
-                    <button type="button" className="shelf-action-chip" onClick={() => shelfActions.pickFile()}>
-                      Change
-                    </button>
-                  </div>
-                </div>
 
-                {convInfo.kind === 'image' ? (
-                  <>
-                    <div className="shelf-capsule-bar shelf-capsule-bar--sm">
-                      <input
-                        type="text"
-                        className="shelf-capsule-input"
-                        placeholder="Add text & drag on preview…"
-                        value={convOverlayText}
-                        onChange={(e) => shelfActions.setConvOverlayText(e.target.value)}
-                      />
-                      {convOverlayText.trim() && (
-                        <button
-                          type="button"
-                          className="shelf-mini-btn"
-                          onClick={() => shelfActions.setConvOverlayStyle(convOverlayStyle === 'pill' ? 'clean' : 'pill')}
-                        >
-                          {convOverlayStyle === 'pill' ? 'Pill' : 'Text'}
-                        </button>
-                      )}
-                      {convOverlayText && (
-                        <button
-                          type="button"
-                          className="shelf-mini-del"
-                          onClick={() => shelfActions.setConvOverlayText('')}
-                          title="Clear text"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
+                  <div className="shelf-ql-divider" />
 
-                    <div className="shelf-field">
-                      <span className="shelf-field__label">Format</span>
-                      <FormatTargetPills
-                        targets={convInfo.targets}
-                        activeTarget={targetFmt}
-                        layoutKey="shelf-fmt-glide"
-                        onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="shelf-field">
-                      <span className="shelf-field__label">Video</span>
-                      <FormatTargetPills
-                        targets={videoTargets}
-                        activeTarget={targetFmt}
-                        layoutKey="shelf-fmt-glide"
-                        onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
-                      />
-                    </div>
-                    <div className="shelf-field">
-                      <span className="shelf-field__label">Extract Audio</span>
+                  {convInfo.kind === 'video' ? (
+                    <div className="shelf-ql-group">
+                      <span className="shelf-ql-label">Audio</span>
                       <FormatTargetPills
                         targets={audioExtractTargets}
                         activeTarget={targetFmt}
@@ -847,17 +1034,49 @@ export default function ClipboardShelfView({
                         onSelect={(fmt) => shelfActions.setTargetFmt(fmt)}
                       />
                     </div>
-                  </>
-                )}
+                  ) : (
+                    <div className="shelf-ql-group">
+                      <span className="shelf-ql-label">Text</span>
+                      <div className="shelf-ql-textbar">
+                        <input
+                          type="text"
+                          className="shelf-capsule-input"
+                          placeholder="Add text & drag…"
+                          value={convOverlayText}
+                          onChange={(e) => shelfActions.setConvOverlayText(e.target.value)}
+                        />
+                        {convOverlayText.trim() && (
+                          <button
+                            type="button"
+                            className="shelf-mini-btn"
+                            onClick={() => shelfActions.setConvOverlayStyle(convOverlayStyle === 'pill' ? 'clean' : 'pill')}
+                          >
+                            {convOverlayStyle === 'pill' ? 'Pill' : 'Text'}
+                          </button>
+                        )}
+                        {convOverlayText && (
+                          <button
+                            type="button"
+                            className="shelf-mini-del"
+                            onClick={() => shelfActions.setConvOverlayText('')}
+                            title="Clear text"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
-                <div className="shelf-studio-row-2">
-                  <div className="shelf-field">
-                    <span className="shelf-field__label">Quality</span>
-                    <div className="shelf-pills">
+                  <div className="shelf-ql-divider" />
+
+                  <div className="shelf-ql-group">
+                    <span className="shelf-ql-label">Quality</span>
+                    <div className="shelf-pills shelf-pills--segmented">
                       {[
-                        { label: 'Hi', val: 92 },
-                        { label: 'Mid', val: 80 },
                         { label: 'Low', val: 60 },
+                        { label: 'Med', val: 80 },
+                        { label: 'High', val: 92 },
                       ].map((q) => (
                         <button
                           key={q.val}
@@ -874,71 +1093,126 @@ export default function ClipboardShelfView({
                     </div>
                   </div>
                 </div>
+              </div>
 
-                {convRunning && (
-                  <div className="shelf-progress-bar">
-                    <div className="shelf-progress-bar__fill" style={{ width: `${convProgress}%` }} />
-                  </div>
-                )}
-
-                {convError && (
-                  <div className="shelf-quiet-note">
-                    <span>{convError}</span>
-                  </div>
-                )}
-
-                {convResult?.ok ? (
-                  <div className="shelf-done-row">
-                    <span className="shelf-done-row__badge">✓</span>
-                    <span className="shelf-done-row__text">Saved (.{convResult.targetFormat})</span>
-                    <button
-                      type="button"
-                      className="shelf-action-chip"
-                      onClick={() => window.island?.shelf?.open?.(items[0]?.id)}
-                    >
-                      Open
-                    </button>
-                    <button
-                      type="button"
-                      className="shelf-action-chip"
-                      onClick={() => {
-                        shelfActions.selectShareFile({
-                          filePath: convResult.outputPath,
-                          title: convResult.outputPath.split(/[\\/]/).pop(),
-                        });
-                        shelfActions.setSubTab('share');
-                      }}
-                    >
-                      Share
-                    </button>
-                  </div>
-                ) : (
-                  <div className="shelf-save-row">
-                    {convFile.ext?.replace('.', '').toLowerCase() === targetFmt && (
+              {/* Bottom Bar: Crop/Change on Left, Save/Save Copy (or Status) on Right */}
+              <div className="shelf-ql-footer">
+                <div className="shelf-ql-footer__left">
+                  <button
+                    type="button"
+                    className={`shelf-ql-ghost-btn${convCrop ? ' is-active' : ''}`}
+                    onClick={() => shelfActions.setConvCropOpen(true)}
+                    title="8-Handle Crop & Zoom"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+                      <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+                    </svg>
+                    <span>Crop</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="shelf-ql-ghost-btn"
+                    onClick={() => shelfActions.pickFile()}
+                    title="Choose another file"
+                  >
+                    <Icon.Folder width={13} height={13} />
+                    <span>Change</span>
+                  </button>
+                  {convInfo.kind === 'image' && (
+                    <>
                       <button
                         type="button"
-                        className="shelf-secondary-btn"
-                        disabled={convRunning || !targetFmt}
-                        onClick={() => shelfActions.runConvert('overwrite')}
-                        title="Update file in place (backed up for Revert)"
+                        className="shelf-ql-ghost-btn"
+                        onClick={() => shelfActions.rotateConvImage()}
+                        title="Rotate 90° clockwise"
                       >
-                        Save
+                        <span>↻ {convRotate}°</span>
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="shelf-primary-btn"
-                      disabled={convRunning || !targetFmt}
-                      onClick={() => shelfActions.runConvert('copy')}
-                    >
-                      {convRunning
-                        ? `Saving ${convProgress}%…`
-                        : convInfo.kind === 'video' && !VIDEO_ONLY_TARGETS.has(targetFmt)
+                      <button
+                        type="button"
+                        className={`shelf-ql-ghost-btn${convRemoveBg ? ' is-active' : ''}`}
+                        disabled={convBgBusy}
+                        onClick={() => shelfActions.toggleConvRemoveBg()}
+                        title="Offline AI Background Removal"
+                      >
+                        <span>BG Off</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="shelf-ql-footer__right">
+                  {convRunning ? (
+                    <div className="shelf-ql-prog">
+                      <div className="shelf-progress-bar">
+                        <div className="shelf-progress-bar__fill" style={{ width: `${convProgress}%` }} />
+                      </div>
+                      <span>{convProgress}%</span>
+                    </div>
+                  ) : convError ? (
+                    <span className="shelf-studio-footer__err">{convError}</span>
+                  ) : convResult?.ok ? (
+                    <div className="shelf-done-row shelf-done-row--inline">
+                      <span className="shelf-done-row__badge">✓</span>
+                      <span className="shelf-done-row__text">Saved</span>
+                      <button
+                        type="button"
+                        className="shelf-action-chip"
+                        onClick={() => window.island?.shelf?.open?.(items[0]?.id)}
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        className="shelf-action-chip"
+                        onClick={() => {
+                          shelfActions.selectShareFile({
+                            filePath: convResult.outputPath,
+                            title: convResult.outputPath.split(/[\\/]/).pop(),
+                          });
+                          shelfActions.setSubTab('share');
+                        }}
+                      >
+                        Share
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {convHasRevert && (
+                        <button
+                          type="button"
+                          className="shelf-ql-sec-btn"
+                          onClick={() => shelfActions.revertConvFile()}
+                          title="Restore untouched original file"
+                        >
+                          Revert
+                        </button>
+                      )}
+                      {convFile.ext?.replace('.', '').toLowerCase() === targetFmt && (
+                        <button
+                          type="button"
+                          className="shelf-ql-sec-btn"
+                          disabled={convRunning || !targetFmt}
+                          onClick={() => shelfActions.runConvert('overwrite')}
+                          title="Update file in place (backed up for Revert)"
+                        >
+                          Save
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="shelf-ql-pri-btn"
+                        disabled={convRunning || !targetFmt}
+                        onClick={() => shelfActions.runConvert('copy')}
+                      >
+                        {convInfo.kind === 'video' && !VIDEO_ONLY_TARGETS.has(targetFmt)
                           ? `Extract .${targetFmt.toUpperCase()}`
-                          : `Save Copy (.${targetFmt.toUpperCase()})`}
-                    </button>
-                  </div>
-                )}
+                          : 'Save Copy'}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           ) : (

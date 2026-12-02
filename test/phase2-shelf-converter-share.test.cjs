@@ -36,9 +36,9 @@ test('Adaptive clipboard hub height and Live Activity dimensions compute cleanly
   const { computeClipboardHubHeight, computeNotchDimensions, NOTCH_STATES } = await import('../src/lib/notch-state.js');
   assert.equal(computeClipboardHubHeight({ subTab: 'notes' }), 304);
   assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: false }), 212);
-  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, isImageConv: true }), 352);
-  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, isVideoConv: true }), 352);
-  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, convCropOpen: true }), 382);
+  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, isImageConv: true }), 368);
+  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, isVideoConv: true }), 368);
+  assert.equal(computeClipboardHubHeight({ subTab: 'convert', hasConvFile: true, convCropOpen: true }), 400);
   assert.equal(computeClipboardHubHeight({ subTab: 'share', shareMode: 'lan', hasShareFile: false }), 234);
   assert.equal(computeClipboardHubHeight({ subTab: 'download', dlHasMeta: false, dlHasError: false }), 178);
   assert.equal(computeClipboardHubHeight({ subTab: 'download', dlHasMeta: false, dlHasError: true }), 216);

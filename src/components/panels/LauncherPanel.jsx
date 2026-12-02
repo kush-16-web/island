@@ -663,6 +663,7 @@ export default function LauncherPanel({
                       onBack={() => selectUtility(null)}
                       companionMood={companionMood}
                       companionAnimations={companionAnimations}
+                      isMusicPlaying={Boolean(s?.playing || s?.isPlaying || String(s?.status || '').toLowerCase() === 'playing')}
                     />
                   )}
 

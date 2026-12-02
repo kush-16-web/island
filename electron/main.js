@@ -2,9 +2,24 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const http = require('http');
 const https = require('https');
 const path = require('path');
-const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell, systemPreferences } = require('electron');
+const { Readable } = require('stream');
+const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, protocol, screen, session, shell, systemPreferences } = require('electron');
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'island-media',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      bypassCSP: true,
+    },
+  },
+]);
 
 function getSystemAccentColor() {
   if (process.platform !== 'win32' || !systemPreferences || !systemPreferences.getAccentColor) return null;
@@ -46,7 +61,7 @@ const { windowsTtsService } = require('./windows-tts');
 const { GroqService } = require('./groq');
 const weatherService = require('./weather-service');
 const { ClipboardShelfService } = require('./clipboard-shelf');
-const { getSupportedTargets, detectMediaType, convertFile } = require('./converter');
+const { getSupportedTargets, detectMediaType, convertFile, removeBackgroundPreview } = require('./converter');
 const { LanShareServer } = require('./share-lan');
 const { VideoDownloaderService } = require('./downloader');
 const { OriginalsVault } = require('./originals');
@@ -1376,6 +1391,10 @@ function wireIpc() {
         hasRevert: originalsVault ? originalsVault.hasOriginal(res.outputPath) : false,
       };
     });
+    handle('convert:bg-preview', (filePath) => removeBackgroundPreview(
+      filePath,
+      path.join(app.getPath('userData'), 'models')
+    ));
     handle('convert:revert', (filePath) => {
       if (!originalsVault) throw new Error('Revert unavailable');
       const res = originalsVault.revert(filePath);
@@ -1384,6 +1403,95 @@ function wireIpc() {
       }
       return res;
     });
+
+    // Local 127.0.0.1 Range HTTP media stream server (reliable <video> playback & canvas sampling)
+    let localMediaServer = null;
+    let localMediaBaseUrl = null;
+    const localMediaToken = crypto.randomBytes(16).toString('hex');
+    const LOCAL_MEDIA_MIMES = {
+      '.mp4': 'video/mp4',
+      '.m4v': 'video/mp4',
+      '.webm': 'video/webm',
+      '.mov': 'video/quicktime',
+      '.mkv': 'video/x-matroska',
+      '.avi': 'video/x-msvideo',
+      '.mp3': 'audio/mpeg',
+      '.wav': 'audio/wav',
+      '.m4a': 'audio/mp4',
+      '.flac': 'audio/flac',
+      '.ogg': 'audio/ogg',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
+      '.avif': 'image/avif',
+    };
+    const ensureLocalMediaServer = () => {
+      if (localMediaBaseUrl) return Promise.resolve(localMediaBaseUrl);
+      return new Promise((resolve) => {
+        localMediaServer = http.createServer((req, res) => {
+          try {
+            const urlObj = new URL(req.url, 'http://127.0.0.1');
+            if (urlObj.pathname !== '/media' || urlObj.searchParams.get('token') !== localMediaToken) {
+              res.writeHead(403);
+              res.end('Forbidden');
+              return;
+            }
+            const filePath = urlObj.searchParams.get('path');
+            if (!filePath || !fs.existsSync(filePath)) {
+              res.writeHead(404);
+              res.end('Not found');
+              return;
+            }
+            const stat = fs.statSync(filePath);
+            if (!stat.isFile()) {
+              res.writeHead(403);
+              res.end('Forbidden');
+              return;
+            }
+            const ext = path.extname(filePath).toLowerCase();
+            const mime = LOCAL_MEDIA_MIMES[ext] || 'application/octet-stream';
+            const total = stat.size;
+            const commonHeaders = {
+              'Content-Type': mime,
+              'Accept-Ranges': 'bytes',
+              'Access-Control-Allow-Origin': '*',
+              'Cache-Control': 'no-store',
+            };
+            const rangeHeader = req.headers.range;
+            if (rangeHeader) {
+              const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
+              const start = match && match[1] ? Number(match[1]) : 0;
+              const end = match && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+              if (start >= total || start > end) {
+                res.writeHead(416, { ...commonHeaders, 'Content-Range': `bytes */${total}` });
+                res.end();
+                return;
+              }
+              res.writeHead(206, {
+                ...commonHeaders,
+                'Content-Range': `bytes ${start}-${end}/${total}`,
+                'Content-Length': String(end - start + 1),
+              });
+              fs.createReadStream(filePath, { start, end }).pipe(res);
+              return;
+            }
+            res.writeHead(200, { ...commonHeaders, 'Content-Length': String(total) });
+            fs.createReadStream(filePath).pipe(res);
+          } catch {
+            res.writeHead(400);
+            res.end('Bad request');
+          }
+        });
+        localMediaServer.listen(0, '127.0.0.1', () => {
+          const addr = localMediaServer.address();
+          localMediaBaseUrl = `http://127.0.0.1:${addr.port}/media?token=${localMediaToken}`;
+          resolve(localMediaBaseUrl);
+        });
+      });
+    };
+    handle('media:get-base-url', () => ensureLocalMediaServer());
 
     // Local Wi-Fi QR File Share
     handle('share:lan-start', async (filePath) => (lanShareServer ? lanShareServer.startShare(filePath) : null));
@@ -1777,6 +1885,77 @@ if (!app.requestSingleInstanceLock()) {
 
     app.whenReady().then(() => {
       Menu.setApplicationMenu(null);
+
+      // Local media streaming protocol for <video> and <img> previews in dev & production
+      const MEDIA_MIMES = {
+        '.mp4': 'video/mp4',
+        '.m4v': 'video/mp4',
+        '.webm': 'video/webm',
+        '.mov': 'video/quicktime',
+        '.mkv': 'video/x-matroska',
+        '.avi': 'video/x-msvideo',
+        '.mp3': 'audio/mpeg',
+        '.wav': 'audio/wav',
+        '.m4a': 'audio/mp4',
+        '.flac': 'audio/flac',
+        '.ogg': 'audio/ogg',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.gif': 'image/gif',
+        '.avif': 'image/avif',
+      };
+      protocol.handle('island-media', (request) => {
+        try {
+          const parsed = new URL(request.url);
+          const filePath = parsed.searchParams.get('path');
+          if (!filePath || !fs.existsSync(filePath)) {
+            return new Response('Not found', { status: 404 });
+          }
+          const stat = fs.statSync(filePath);
+          if (!stat.isFile()) {
+            return new Response('Forbidden', { status: 403 });
+          }
+          const ext = path.extname(filePath).toLowerCase();
+          const mime = MEDIA_MIMES[ext] || 'application/octet-stream';
+          const total = stat.size;
+          const rangeHeader = request.headers.get('range');
+          if (rangeHeader) {
+            const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
+            const start = match && match[1] ? Number(match[1]) : 0;
+            const end = match && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+            if (start >= total || start > end) {
+              return new Response('', {
+                status: 416,
+                headers: { 'Content-Range': `bytes */${total}` },
+              });
+            }
+            const chunkSize = end - start + 1;
+            const stream = Readable.toWeb(fs.createReadStream(filePath, { start, end }));
+            return new Response(stream, {
+              status: 206,
+              headers: {
+                'Content-Type': mime,
+                'Content-Range': `bytes ${start}-${end}/${total}`,
+                'Accept-Ranges': 'bytes',
+                'Content-Length': String(chunkSize),
+              },
+            });
+          }
+          const stream = Readable.toWeb(fs.createReadStream(filePath));
+          return new Response(stream, {
+            status: 200,
+            headers: {
+              'Content-Type': mime,
+              'Accept-Ranges': 'bytes',
+              'Content-Length': String(total),
+            },
+          });
+        } catch {
+          return new Response('Bad request', { status: 400 });
+        }
+      });
       session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
         if (permission === 'media' || permission === 'display-capture') return true;
         return false;
