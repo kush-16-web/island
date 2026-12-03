@@ -180,7 +180,7 @@ class GeminiVoiceService {
     }
   }
 
-  _postJson(endpoint, payload, { model = 'gemini', callType = 'request' } = {}) {
+  _postJson(endpoint, payload, { model = 'gemini', callType = 'request', timeoutMs = 18000 } = {}) {
     return new Promise((resolve) => {
       if (!this.apiKey) {
         const errorDetails = {
@@ -216,11 +216,12 @@ class GeminiVoiceService {
         hostname: 'generativelanguage.googleapis.com',
         path: `${endpoint}?key=${this.apiKey}`,
         method: 'POST',
+        family: 4,
         headers: {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(postData),
         },
-        timeout: 18000,
+        timeout: timeoutMs,
       }, (res) => {
         let body = '';
         res.setEncoding('utf8');
@@ -385,8 +386,8 @@ class GeminiVoiceService {
       const langInstruction = preferredLang === 'en'
         ? `Default to English for all responses. You naturally understand Hindi, Hinglish, and other languages, but only switch languages when the user clearly and intentionally speaks in that language or asks you to speak in it. Never switch languages due to a single foreign word, proper noun, song title (e.g. Pashmina), or noisy transcription.`
         : preferredLang === 'hi'
-        ? `Respond naturally in Hindi or Hinglish. If the user addresses you in English, respond in English.`
-        : `Default to English, but naturally accommodate the language intentionally used by the user. Do not switch languages on isolated proper nouns or song titles.`;
+          ? `Respond naturally in Hindi or Hinglish. If the user addresses you in English, respond in English.`
+          : `Default to English, but naturally accommodate the language intentionally used by the user. Do not switch languages on isolated proper nouns or song titles.`;
 
       const systemPrompt = `You are "${resolvedName}", an intelligent, witty, warm and concise desktop companion living inside Island for your human friend "${userName}".
 Keep your answers very concise (1 to 2 sentences maximum, never lengthy paragraphs or lists) so it sounds like real spoken dialogue.
@@ -684,7 +685,7 @@ For normal conversation, NEVER include an [[ACTION:...]] tag.`;
       numbered.join('\n'),
     ].join('\n');
 
-    const payload = {
+    const basePayload = {
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
       generationConfig: {
@@ -693,47 +694,48 @@ For normal conversation, NEVER include an [[ACTION:...]] tag.`;
       },
     };
 
-    const models = ['gemini-2.5-flash', 'gemini-3.5-flash'];
+    const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
     let lastErr = null;
-    for (const model of models) {
-      const res = await this._postJson(
-        `/v1beta/models/${model}:generateContent`,
-        payload,
-        { model, callType: 'lyrics-translate' }
-      );
-      if (res.ok) {
-        const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-        const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-        try {
-          const parsed = JSON.parse(cleaned);
-          const translatedLines = lines.map((l) => ({
-            timeMs: l.timeMs,
-            text: l.text,
-          }));
-          for (const item of indexMap) {
-            const tr = parsed && typeof parsed[item.key] === 'string' ? parsed[item.key].trim() : '';
-            if (tr) {
-              translatedLines[item.origIdx].text = tr;
+      for (const model of models) {
+        const payload = basePayload;
+        const res = await this._postJson(
+          `/v1beta/models/${model}:generateContent`,
+          payload,
+          { model, callType: 'lyrics-translate', timeoutMs: 30000 }
+        );
+        if (res.ok) {
+          const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+          try {
+            const parsed = JSON.parse(cleaned);
+            const translatedLines = lines.map((l) => ({
+              timeMs: l.timeMs,
+              text: l.text,
+            }));
+            for (const item of indexMap) {
+              const tr = parsed && typeof parsed[item.key] === 'string' ? parsed[item.key].trim() : '';
+              if (tr) {
+                translatedLines[item.origIdx].text = tr;
+              }
             }
+            return {
+              ok: true,
+              lines: translatedLines,
+              model,
+              usage: res.usage || null,
+            };
+          } catch (parseErr) {
+            lastErr = `Invalid translation JSON: ${parseErr.message}`;
           }
-          return {
-            ok: true,
-            lines: translatedLines,
-            model,
-            usage: res.usage || null,
-          };
-        } catch (parseErr) {
-          lastErr = `Invalid translation JSON: ${parseErr.message}`;
+        } else {
+          lastErr = res.error || `HTTP ${res.code}`;
+          // Don't retry another model on quota/auth errors
+          if (res.code === 401 || res.code === 403 || res.code === 429) break;
         }
-      } else {
-        lastErr = res.error || `HTTP ${res.code}`;
-        // Don't retry another model on quota/auth errors
-        if (res.code === 401 || res.code === 403 || res.code === 429) break;
       }
+
+      return { ok: false, error: lastErr || 'Translation failed.' };
     }
-
-    return { ok: false, error: lastErr || 'Translation failed.' };
   }
-}
 
-module.exports = { GeminiVoiceService };
+    module.exports = { GeminiVoiceService };
