@@ -114,6 +114,7 @@ export function useIsland() {
       clearInbox: () => island.inbox.clear(),
       removeNote: (id) => island.inbox.remove(id),
       mediaControl: (action) => island.media.control(action),
+      mediaSeek: (posSec) => island.media.seek(posSec),
     }),
     [],
   );

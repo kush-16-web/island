@@ -261,8 +261,8 @@ export function computeNotchDimensions({
   // Hover Preview state: restrained contextual card
   if (notchState === NOTCH_STATES.HOVER_PREVIEW) {
     if (mode === 'media' || mode === 'both') {
-      // Approved Hover Music Layout (Gate A: 488x96, expanded for longer lyrics)
-      return { width: 488, height: 96, bottomRadius: 22 };
+      // Compact iOS Dynamic Island Music Hover Card
+      return { width: 344, height: 138, bottomRadius: 34 };
     }
     if (mode === 'voice') {
       return { width: 312, height: 84, bottomRadius: 22 };

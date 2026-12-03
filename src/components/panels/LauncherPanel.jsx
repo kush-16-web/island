@@ -531,7 +531,7 @@ export default function LauncherPanel({
                         </div>
                       </button>
                       <div className="ios-music-card__eq" onClick={() => setTab?.('playing')}>
-                        <Equalizer color="rgba(255, 255, 255, 0.55)" playing={isPlaying} />
+                        <Equalizer color={accentColor || 'rgba(255, 255, 255, 0.65)'} playing={isPlaying} />
                       </div>
                     </div>
 
@@ -562,44 +562,61 @@ export default function LauncherPanel({
                     )}
 
                     <div className="ios-music-ca__controls">
-                      <button
-                        type="button"
-                        className="ios-music-ca__btn"
-                        onClick={() => sendMediaControl('previous')}
-                        title="Previous Track"
-                        aria-label="Previous Track"
-                      >
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                          <path d="M11.5 12l8.5 5.5v-11L11.5 12zm-9 0l8.5 5.5v-11L2.5 12z" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        className="ios-music-ca__btn ios-music-ca__btn--main"
-                        onClick={() => sendMediaControl('playpause')}
-                        title={isPlaying ? 'Pause' : 'Play'}
-                        aria-label={isPlaying ? 'Pause' : 'Play'}
-                      >
-                        {isPlaying ? (
+                      <span className="ios-music-ca__spacer" aria-hidden="true" />
+                      <div className="ios-music-ca__transport">
+                        <button
+                          type="button"
+                          className="ios-music-ca__btn"
+                          onClick={() => sendMediaControl('previous')}
+                          title="Previous Track"
+                          aria-label="Previous Track"
+                        >
                           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <rect x="6" y="4" width="4.5" height="16" rx="1.5" />
-                            <rect x="13.5" y="4" width="4.5" height="16" rx="1.5" />
+                            <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
                           </svg>
-                        ) : (
+                        </button>
+                        <button
+                          type="button"
+                          className="ios-music-ca__btn ios-music-ca__btn--main"
+                          onClick={() => sendMediaControl('playpause')}
+                          title={isPlaying ? 'Pause' : 'Play'}
+                          aria-label={isPlaying ? 'Pause' : 'Play'}
+                        >
+                          {isPlaying ? (
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
+                              <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
+                            </svg>
+                          ) : (
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                            </svg>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="ios-music-ca__btn"
+                          onClick={() => sendMediaControl('next')}
+                          title="Next Track"
+                          aria-label="Next Track"
+                        >
                           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M7 4.8v14.4c0 .9 1 1.4 1.8.9l10.8-7.2c.7-.4.7-1.4 0-1.8L8.8 3.9C8 3.4 7 3.9 7 4.8z" />
+                            <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
                           </svg>
-                        )}
-                      </button>
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        className="ios-music-ca__btn"
-                        onClick={() => sendMediaControl('next')}
-                        title="Next Track"
-                        aria-label="Next Track"
+                        className="ios-music-ca__output"
+                        onClick={() => setTab?.('playing')}
+                        title="Open Lyrics & Player"
+                        aria-label="Open expanded lyrics"
                       >
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                          <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M6.34 15.66a8 8 0 1 1 11.32 0" />
+                          <path d="M9.17 12.83a4 4 0 1 1 5.66 0" />
+                          <circle cx="12" cy="10" r="1.1" fill="currentColor" stroke="none" />
+                          <path d="M12 14.5l4.2 5.5H7.8L12 14.5z" fill="currentColor" stroke="none" />
                         </svg>
                       </button>
                     </div>

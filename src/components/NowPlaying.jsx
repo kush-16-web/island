@@ -599,19 +599,26 @@ export default function NowPlaying({
 
             <div className="np__controls np__controls--hud">
               <button type="button" className="icon-btn icon-btn--hud" aria-label="Previous track" onClick={() => onControl('previous')} title="Previous">
-                <Icon.Prev width={18} height={18} />
-              </button>
-              <button type="button" className="icon-btn icon-btn--hud icon-btn--skip" aria-label="Rewind 5 seconds" onClick={() => handleSkip(-5)} title="Rewind 5s">
-                <Icon.Replay5 width={20} height={20} />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+                </svg>
               </button>
               <button type="button" className="play-btn play-btn--hud" aria-label={playing ? 'Pause' : 'Play'} onClick={() => onControl('playpause')}>
-                {playing ? <Icon.Pause width={22} height={22} /> : <Icon.Play width={22} height={22} />}
-              </button>
-              <button type="button" className="icon-btn icon-btn--hud icon-btn--skip" aria-label="Forward 5 seconds" onClick={() => handleSkip(5)} title="Forward 5s">
-                <Icon.Forward5 width={20} height={20} />
+                {playing ? (
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
+                    <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
+                  </svg>
+                ) : (
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                  </svg>
+                )}
               </button>
               <button type="button" className="icon-btn icon-btn--hud" aria-label="Next track" onClick={() => onControl('next')} title="Next">
-                <Icon.Next width={18} height={18} />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                </svg>
               </button>
             </div>
           </div>
@@ -800,7 +807,85 @@ export default function NowPlaying({
                       <div className="np__controls-row np__controls-row--centered">
                         {/* UNIFIED CENTERED CLUSTER: Volume glider + Playback controls + Settings gear */}
                         <div className="np__controls-cluster">
-                          {/* Volume icon docked directly to the left of Prev; glides left on hover */}
+                          <div className="np__left-actions">
+                            {/* Fullscreen Cinema View Button */}
+                            <button
+                              type="button"
+                              className="np__tab-pill np__tab-pill--cinema"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (window.island?.openCinema) {
+                                  window.island.openCinema();
+                                }
+                              }}
+                              title="Fullscreen Cinema View (F11)"
+                              aria-label="Fullscreen Cinema View"
+                            >
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                              </svg>
+                            </button>
+
+                            {/* Player Settings Button */}
+                            <div className="np__lyrics-popover-anchor" ref={popoverRef}>
+                              <button
+                                type="button"
+                                className={`np__tab-pill np__tab-pill--gear${showLyricsStylePopover ? ' is-active is-expanded' : ''}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setShowLyricsStylePopover((prev) => !prev);
+                                }}
+                                title="Player Settings"
+                                aria-label="Player settings"
+                              >
+                                <Icon.Sliders width={12} height={12} />
+                              </button>
+                              <AnimatePresence>
+                                {showLyricsStylePopover && (
+                                  <LyricsSettingsPopover
+                                    anchorRef={popoverRef}
+                                    isOpen={showLyricsStylePopover}
+                                    onClose={() => setShowLyricsStylePopover(false)}
+                                    layout={lyricsLayout}
+                                    onLayoutChange={handleSelectLyricsLayout}
+                                    style={lyricsStyle}
+                                    onStyleChange={handleSelectLyricsStyle}
+                                    metaballsMode={metaballsMode}
+                                    onMetaballsModeChange={handleSelectMetaballsMode}
+                                    accentColor={accentColor}
+                                    preferredPlacement="top"
+                                  />
+                                )}
+                              </AnimatePresence>
+                            </div>
+                          </div>
+
+                          <div className="np__controls np__controls--left-aligned">
+                            <button type="button" className="icon-btn" aria-label="Previous track" onClick={() => onControl('previous')} title="Previous">
+                              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+                              </svg>
+                            </button>
+                            <button type="button" className="play-btn play-btn--compact" aria-label={playing ? 'Pause' : 'Play'} onClick={() => onControl('playpause')}>
+                              {playing ? (
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
+                                  <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
+                                </svg>
+                              ) : (
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                                </svg>
+                              )}
+                            </button>
+                            <button type="button" className="icon-btn" aria-label="Next track" onClick={() => onControl('next')} title="Next">
+                              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                              </svg>
+                            </button>
+                          </div>
+
+                          {/* Volume icon on right side; expands rightward into open space under end timestamp */}
                           <div className="np__volume-inline-wrap">
                             <MusicVolumeControl
                               compact
@@ -813,79 +898,6 @@ export default function NowPlaying({
                               className="np__volume-inline mvc--expand-on-hover"
                             />
                           </div>
-
-                          <div className="np__controls np__controls--left-aligned">
-                            <button type="button" className="icon-btn" aria-label="Previous track" onClick={() => onControl('previous')} title="Previous">
-                              <Icon.Prev width={16} height={16} />
-                            </button>
-                            {hasDuration && media.canSeek !== false && (
-                              <button type="button" className="icon-btn icon-btn--skip" aria-label="Back 5 seconds" onClick={() => handleSkip(-5)} title="Back 5s">
-                                <Icon.Replay5 width={16} height={16} />
-                              </button>
-                            )}
-                            <button type="button" className="play-btn play-btn--compact" aria-label={playing ? 'Pause' : 'Play'} onClick={() => onControl('playpause')}>
-                              {playing ? <Icon.Pause width={16} height={16} /> : <Icon.Play width={16} height={16} />}
-                            </button>
-                            {hasDuration && media.canSeek !== false && (
-                              <button type="button" className="icon-btn icon-btn--skip" aria-label="Forward 5 seconds" onClick={() => handleSkip(5)} title="Forward 5s">
-                                <Icon.Forward5 width={16} height={16} />
-                              </button>
-                            )}
-                            <button type="button" className="icon-btn" aria-label="Next track" onClick={() => onControl('next')} title="Next">
-                              <Icon.Next width={16} height={16} />
-                            </button>
-                          </div>
-
-                          {/* Player Settings Button (Anchored immediately next to Next track) */}
-                          <div className="np__lyrics-popover-anchor" ref={popoverRef}>
-                            <button
-                              type="button"
-                              className={`np__tab-pill np__tab-pill--gear${showLyricsStylePopover ? ' is-active is-expanded' : ''}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setShowLyricsStylePopover((prev) => !prev);
-                              }}
-                              title="Player Settings"
-                              aria-label="Player settings"
-                            >
-                              <Icon.Sliders width={12} height={12} />
-                            </button>
-                            <AnimatePresence>
-                              {showLyricsStylePopover && (
-                                <LyricsSettingsPopover
-                                  anchorRef={popoverRef}
-                                  isOpen={showLyricsStylePopover}
-                                  onClose={() => setShowLyricsStylePopover(false)}
-                                  layout={lyricsLayout}
-                                  onLayoutChange={handleSelectLyricsLayout}
-                                  style={lyricsStyle}
-                                  onStyleChange={handleSelectLyricsStyle}
-                                  metaballsMode={metaballsMode}
-                                  onMetaballsModeChange={handleSelectMetaballsMode}
-                                  accentColor={accentColor}
-                                  preferredPlacement="top"
-                                />
-                              )}
-                            </AnimatePresence>
-                          </div>
-
-                          {/* Fullscreen Cinema View Button */}
-                          <button
-                            type="button"
-                            className="np__tab-pill np__tab-pill--cinema"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (window.island?.openCinema) {
-                                window.island.openCinema();
-                              }
-                            }}
-                            title="Fullscreen Cinema View (F11)"
-                            aria-label="Fullscreen Cinema View"
-                          >
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-                            </svg>
-                          </button>
                         </div>
                       </div>
                     </div>

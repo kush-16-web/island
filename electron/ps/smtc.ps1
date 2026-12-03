@@ -122,6 +122,9 @@ $lastError = ''
 $lastEmit = [DateTime]::MinValue
 $artByKey = @{}
 $artTriesByKey = @{}
+$lastArtByApp = @{}
+$lastKeyByApp = @{}
+$artConfirmedByKey = @{}
 
 while ($true) {
     try {
@@ -146,13 +149,27 @@ while ($true) {
                     $key = $appId + '|' + $title + '|' + $artist
                     $activeKeys[$key] = $true
 
-                    if (-not $artByKey.ContainsKey($key)) {
+                    if (-not $artConfirmedByKey.ContainsKey($key)) {
                         $tries = if ($artTriesByKey.ContainsKey($key)) { [int]$artTriesByKey[$key] } else { 0 }
                         if ($tries -lt 8 -and ($status -eq 'Playing' -or $status -eq 'Paused')) {
                             $artTriesByKey[$key] = $tries + 1
                             $art = Get-Art $props
                             if ($art) {
-                                $artByKey[$key] = $art
+                                $prevAppArt = if ($lastArtByApp.ContainsKey($appId)) { $lastArtByApp[$appId] } else { $null }
+                                $prevAppKey = if ($lastKeyByApp.ContainsKey($appId)) { $lastKeyByApp[$appId] } else { $null }
+                                $isStaleFromPrevTrack = ($prevAppKey -and $prevAppKey -ne $key -and $prevAppArt -and $art -eq $prevAppArt)
+
+                                if (-not $isStaleFromPrevTrack) {
+                                    $artByKey[$key] = $art
+                                    $artConfirmedByKey[$key] = $true
+                                    $lastArtByApp[$appId] = $art
+                                    $lastKeyByApp[$appId] = $key
+                                } elseif ($tries -ge 4) {
+                                    # Same cover across consecutive tracks (e.g. same album)
+                                    $artByKey[$key] = $art
+                                    $artConfirmedByKey[$key] = $true
+                                    $lastKeyByApp[$appId] = $key
+                                }
                             }
                         }
                     }
@@ -204,6 +221,7 @@ while ($true) {
         foreach ($k in $staleKeys) {
             $artByKey.Remove($k)
             $artTriesByKey.Remove($k)
+            $artConfirmedByKey.Remove($k)
         }
 
         if ($sessionPayloads.Count -eq 0) {

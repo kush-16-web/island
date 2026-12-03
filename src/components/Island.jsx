@@ -230,6 +230,7 @@ function HoverPreviewView({
   onOpenHub,
   width,
   height,
+  hoverPosMs = 0,
   activeLine,
   nextLine,
   volume,
@@ -240,64 +241,119 @@ function HoverPreviewView({
   onToggleMute,
   reducedMotion,
 }) {
+  const seekTrackRef = useRef(null);
+  const [draggingSeek, setDraggingSeek] = useState(false);
+  const [optimisticSeekMs, setOptimisticSeekMs] = useState(null);
+  const seekClearTimerRef = useRef(null);
+  const lastSeekSentAtRef = useRef(0);
+
+  const commitSeek = useCallback((clientX, force = false) => {
+    const rect = seekTrackRef.current?.getBoundingClientRect();
+    const dur = media?.durationMs || 0;
+    if (!rect || rect.width <= 0 || dur <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const nextMs = Math.round(ratio * dur);
+    setOptimisticSeekMs(nextMs);
+    if (seekClearTimerRef.current) clearTimeout(seekClearTimerRef.current);
+    seekClearTimerRef.current = setTimeout(() => setOptimisticSeekMs(null), 1100);
+    const ts = Date.now();
+    if (force || ts - lastSeekSentAtRef.current >= 90) {
+      lastSeekSentAtRef.current = ts;
+      if (actions.mediaSeek) {
+        actions.mediaSeek(nextMs / 1000);
+      } else {
+        window.island?.media?.seek?.(nextMs / 1000);
+      }
+    }
+  }, [media?.durationMs, actions]);
+
+  useEffect(() => {
+    if (!draggingSeek) return undefined;
+    const onMove = (e) => commitSeek(e.clientX, false);
+    const onUp = (e) => {
+      commitSeek(e.clientX, true);
+      setDraggingSeek(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [draggingSeek, commitSeek]);
+
+  useEffect(() => () => {
+    if (seekClearTimerRef.current) clearTimeout(seekClearTimerRef.current);
+  }, []);
+
   if (mode === 'media' || mode === 'both') {
-    const lyricKey = activeLine ? `${activeLine.timeMs ?? activeLine.text}` : 'none';
-    const lyricText = activeLine?.text || '';
-    const slotBudgetPx = 196;
-    const measuredWidth = lyricText ? measureTextWidth(lyricText, '500 11.5px Geist, -apple-system, sans-serif') : 0;
-    const lineDurationMs = activeLine && nextLine && Number.isFinite(nextLine.timeMs) && Number.isFinite(activeLine.timeMs)
-      ? Math.max(0, nextLine.timeMs - activeLine.timeMs)
-      : 3200;
-    const shouldWrap = measuredWidth > slotBudgetPx && lineDurationMs >= 1400;
+    const durationMs = Math.max(0, media?.durationMs || 0);
+    const effectivePosMs = optimisticSeekMs !== null
+      ? optimisticSeekMs
+      : Math.min(durationMs || hoverPosMs, Math.max(0, hoverPosMs));
+    const progressPct = durationMs > 0 ? Math.min(100, (effectivePosMs / durationMs) * 100) : 0;
+
     return (
-      <View w={width} h={height} className="hover-preview hover-preview--media">
-        <div className="hover-preview__media-grid">
-          {/* LEFT: Small Artwork + Song Title + Artist */}
+      <View w={width} h={height} className="hover-preview hover-preview--media hover-preview-ios">
+        {/* ROW 1: Album Art + Title/Artist + Equalizer */}
+        <div className="hover-preview-ios__top">
           <button
             type="button"
-            className="hover-preview__media-info"
+            className="hover-preview-ios__meta-btn"
             onClick={(e) => {
               e.stopPropagation();
               onOpenHub('launcher');
             }}
-            title="Open Utilities"
+            title="Open Island Hub"
           >
-            <Art src={media.art} seed={`${media.title}${media.artist}`} size={38} radius={9} />
-            <div className="hover-preview__meta">
-              <div className="hover-preview__title">{media.title || 'Now Playing'}</div>
-              <div className="hover-preview__sub">{media.artist || 'Unknown artist'}</div>
+            <Art src={media.art} seed={`${media.title}${media.artist}`} size={48} radius={12} />
+            <div className="hover-preview-ios__meta">
+              <div className="hover-preview-ios__title">{media.title || 'Now Playing'}</div>
+              <div className="hover-preview-ios__artist">{media.artist || 'Unknown artist'}</div>
             </div>
           </button>
-
-          {/* CENTER: ONE Synchronized Whole-Line White Lyric (no word-by-word animation in Hover) */}
-          <div className="hover-preview__lyric-slot" aria-live="off">
-            <AnimatePresence initial={false}>
-              <motion.div
-                key={lyricKey}
-                className="hover-preview__lyric-line"
-                initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                transition={getMotionTransition(MOTION.lyric, reducedMotion)}
-              >
-                {activeLine ? (
-                  <span className={`hover-preview__lyric-text${shouldWrap ? ' is-wrapped' : ''}`}>
-                    {lyricText}
-                  </span>
-                ) : (
-                  <span className="hover-preview__lyric-text hover-preview__lyric-text--muted">
-                    {playing ? 'Playing' : 'Paused'}
-                  </span>
-                )}
-              </motion.div>
-            </AnimatePresence>
+          <div className="hover-preview-ios__eq" aria-hidden="true">
+            <Equalizer color={musicColor || 'rgba(255, 255, 255, 0.58)'} playing={playing} />
           </div>
+        </div>
 
-          {/* RIGHT: Monochrome Playback Controls */}
-          <div className="hover-preview__controls">
+        {/* ROW 2: Elapsed + Thick Capsule Seek Bar + Remaining */}
+        <div className="hover-preview-ios__progress">
+          <span className="hover-preview-ios__time">{formatRemaining(effectivePosMs)}</span>
+          <div
+            ref={seekTrackRef}
+            className={`hover-preview-ios__track${draggingSeek ? ' is-dragging' : ''}`}
+            role="slider"
+            aria-label="Seek track"
+            aria-valuemin={0}
+            aria-valuemax={durationMs}
+            aria-valuenow={effectivePosMs}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              commitSeek(e.clientX, true);
+              setDraggingSeek(true);
+            }}
+          >
+            <div
+            className="hover-preview-ios__fill"
+            style={{ width: `${progressPct}%` }}
+          />
+          </div>
+          <span className="hover-preview-ios__time hover-preview-ios__time--rem">
+            {durationMs > 0 ? `-${formatRemaining(Math.max(0, durationMs - effectivePosMs))}` : '-0:00'}
+          </span>
+        </div>
+
+        {/* ROW 3: Centered Rewind / Play-Pause / Forward + Right Output Icon */}
+        <div className="hover-preview-ios__controls">
+          <span className="hover-preview-ios__spacer" aria-hidden="true" />
+          <div className="hover-preview-ios__transport">
             <button
               type="button"
-              className="hover-preview__ctrl-btn"
+              className="hover-preview-ios__btn"
               onClick={(e) => {
                 e.stopPropagation();
                 actions.mediaControl('previous');
@@ -305,11 +361,13 @@ function HoverPreviewView({
               aria-label="Previous track"
               title="Previous"
             >
-              <Icon.Prev width={13} height={13} />
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+              </svg>
             </button>
             <button
               type="button"
-              className="hover-preview__ctrl-btn hover-preview__ctrl-btn--primary"
+              className="hover-preview-ios__btn hover-preview-ios__btn--play"
               onClick={(e) => {
                 e.stopPropagation();
                 actions.mediaControl('playPause');
@@ -317,11 +375,20 @@ function HoverPreviewView({
               aria-label={playing ? 'Pause' : 'Play'}
               title={playing ? 'Pause' : 'Play'}
             >
-              {playing ? <Icon.Pause width={13} height={13} /> : <Icon.Play width={13} height={13} />}
+              {playing ? (
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
+                  <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
+                </svg>
+              ) : (
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                </svg>
+              )}
             </button>
             <button
               type="button"
-              className="hover-preview__ctrl-btn"
+              className="hover-preview-ios__btn"
               onClick={(e) => {
                 e.stopPropagation();
                 actions.mediaControl('next');
@@ -329,21 +396,29 @@ function HoverPreviewView({
               aria-label="Next track"
               title="Next"
             >
-              <Icon.Next width={13} height={13} />
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+              </svg>
             </button>
           </div>
+          <button
+            type="button"
+            className="hover-preview-ios__output"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenHub('playing');
+            }}
+            aria-label="Open expanded lyrics"
+            title="Open Lyrics & Player"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6.34 15.66a8 8 0 1 1 11.32 0" />
+              <path d="M9.17 12.83a4 4 0 1 1 5.66 0" />
+              <circle cx="12" cy="10" r="1.1" fill="currentColor" stroke="none" />
+              <path d="M12 14.5l4.2 5.5H7.8L12 14.5z" fill="currentColor" stroke="none" />
+            </svg>
+          </button>
         </div>
-
-        {/* BOTTOM: Shared Pill Music Volume Control */}
-        <MusicVolumeControl
-          compact
-          volume={volume}
-          muted={muted}
-          supported={volumeSupported}
-          unavailableReason={volumeUnavailableReason}
-          onVolumeChange={onVolumeChange}
-          onToggleMute={onToggleMute}
-        />
       </View>
     );
   }
@@ -1351,6 +1426,7 @@ export default function Island() {
         onOpenHub={openHub}
         width={width}
         height={height}
+        hoverPosMs={hoverPosMs}
         activeLine={activeHoverLine}
         nextLine={nextHoverLine}
         volume={volume}
