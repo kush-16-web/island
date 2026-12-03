@@ -1735,7 +1735,20 @@ function wireIpc() {
       }
 
       if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
-      const result = await geminiVoiceService.translateLyrics({ title, artist, lines, targetLang });
+      let result = geminiVoiceService.hasKey()
+        ? await geminiVoiceService.translateLyrics({ title, artist, lines, targetLang })
+        : { ok: false, error: 'GEMINI_API_KEY not configured.' };
+
+      // Automatic fallback to Groq Llama 3.3 70B when Gemini hits 503/429/timeout or key missing
+      if (!result?.ok) {
+        if (!groqService) groqService = new GroqService({ store });
+        if (groqService.hasKey()) {
+          const groqRes = await groqService.translateLyrics({ title, artist, lines, targetLang });
+          if (groqRes?.ok) {
+            result = groqRes;
+          }
+        }
+      }
 
       if (result?.ok && Array.isArray(result.lines) && store) {
         const cache = store.get('lyrics_translations_v1', {});

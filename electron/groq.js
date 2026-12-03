@@ -1531,6 +1531,120 @@ Never execute music or scheduler tools for conversational questions, philosophic
       req.end();
     });
   }
+
+  /**
+   * Whole-song context-aware lyrics translation via Llama 3.3 70B Versatile (fallback for Gemini 503/429).
+   */
+  async translateLyrics({ title = '', artist = '', lines = [], targetLang = 'English' }) {
+    if (!this.hasKey()) {
+      return { ok: false, error: 'GROQ_API_KEY is not configured.' };
+    }
+    if (!Array.isArray(lines) || lines.length === 0) {
+      return { ok: false, error: 'No lyric lines to translate.' };
+    }
+
+    const numbered = [];
+    const indexMap = [];
+    lines.forEach((line, idx) => {
+      const txt = String(line?.text || '').trim();
+      if (txt) {
+        const key = String(indexMap.length + 1);
+        indexMap.push({ origIdx: idx, key, txt });
+        numbered.push(`${key}: ${txt}`);
+      }
+    });
+
+    if (numbered.length === 0) {
+      return { ok: false, error: 'No non-empty lyric lines to translate.' };
+    }
+
+    const systemPrompt = [
+      `You are an expert song-lyric translator.`,
+      `Translate the song lyrics into natural, accurate ${targetLang} using the FULL song context so idioms, slang, and metaphors keep their true original meaning.`,
+      `Rules:`,
+      `1. Return ONLY a JSON object mapping each string line number ("1", "2", ...) to its translated line.`,
+      `2. Keep exact 1:1 line alignment — NEVER merge, split, skip, or add lines.`,
+      `3. If a line is already in ${targetLang}, a proper noun, or a vocal ad-lib (like "ooh", "yeah", "la la"), keep it natural/unchanged.`,
+      `4. Do not add notes, romanization, or explanations.`,
+    ].join('\n');
+
+    const userPrompt = [
+      `Song: ${title || 'Unknown'}`,
+      `Artist: ${artist || 'Unknown'}`,
+      ``,
+      `Lyrics:`,
+      numbered.join('\n'),
+    ].join('\n');
+
+    const postData = JSON.stringify({
+      model: 'llama-3.3-70b-versatile',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.2,
+      max_tokens: 4096,
+      response_format: { type: 'json_object' },
+    });
+
+    return new Promise((resolve) => {
+      const req = https.request({
+        hostname: 'api.groq.com',
+        path: '/openai/v1/chat/completions',
+        method: 'POST',
+        family: 4,
+        headers: {
+          'Authorization': `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(postData),
+        },
+        timeout: 25000,
+      }, (res) => {
+        let body = '';
+        if (typeof res.setEncoding === 'function') res.setEncoding('utf8');
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              const data = JSON.parse(body);
+              const rawText = data?.choices?.[0]?.message?.content || '';
+              const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+              const parsed = JSON.parse(cleaned);
+              const translatedLines = lines.map((l) => ({
+                timeMs: l.timeMs,
+                text: l.text,
+              }));
+              for (const item of indexMap) {
+                const tr = parsed && typeof parsed[item.key] === 'string' ? parsed[item.key].trim() : '';
+                if (tr) translatedLines[item.origIdx].text = tr;
+              }
+              resolve({
+                ok: true,
+                lines: translatedLines,
+                provider: 'groq',
+                model: 'llama-3.3-70b-versatile',
+              });
+            } catch (err) {
+              resolve({ ok: false, error: `Invalid Groq translation JSON: ${err.message}` });
+            }
+          } else {
+            const errDetails = this._extractError ? this._extractError(body, res) : null;
+            resolve({ ok: false, error: errDetails?.message || `Groq HTTP ${res.statusCode}` });
+          }
+        });
+      });
+
+      req.on('timeout', () => {
+        req.destroy();
+        resolve({ ok: false, error: 'Connection to Groq API timed out' });
+      });
+      req.on('error', (err) => {
+        resolve({ ok: false, error: err.message || 'Network error reaching Groq' });
+      });
+      req.write(postData);
+      req.end();
+    });
+  }
 }
 
 module.exports = {
