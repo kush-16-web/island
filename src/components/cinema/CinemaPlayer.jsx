@@ -709,16 +709,9 @@ export default function CinemaPlayer() {
                 onClick={() => handleControl('previous')}
                 title="Previous track"
               >
-                <Icon.Prev width={20} height={20} />
-              </button>
-
-              <button
-                type="button"
-                className="cinema-btn"
-                onClick={() => handleSkip(-5)}
-                title="Rewind 5 seconds"
-              >
-                <Icon.Replay5 width={20} height={20} />
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+                </svg>
               </button>
 
               <button
@@ -727,16 +720,16 @@ export default function CinemaPlayer() {
                 onClick={() => handleControl('playpause')}
                 title={isPlaying ? 'Pause' : 'Play'}
               >
-                {isPlaying ? <Icon.Pause width={24} height={24} /> : <Icon.Play width={24} height={24} />}
-              </button>
-
-              <button
-                type="button"
-                className="cinema-btn"
-                onClick={() => handleSkip(5)}
-                title="Forward 5 seconds"
-              >
-                <Icon.Forward5 width={20} height={20} />
+                {isPlaying ? (
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
+                    <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
+                  </svg>
+                ) : (
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                  </svg>
+                )}
               </button>
 
               <button
@@ -745,7 +738,9 @@ export default function CinemaPlayer() {
                 onClick={() => handleControl('next')}
                 title="Next track"
               >
-                <Icon.Next width={20} height={20} />
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                </svg>
               </button>
             </div>
 

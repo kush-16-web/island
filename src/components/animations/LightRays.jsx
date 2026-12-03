@@ -133,20 +133,20 @@ void main() {
 
   float sumW = max(wSub + wLowMid + wVocals + wHighs, 1e-4);
 
-  // Composite audio energy for cohesive ambient stage breathing:
-  float compositeAudio = (uBands.x * 0.30 + uBands.y * 0.25 + uBands.z * 0.30 + uBands.w * 0.15);
-  float sharedTone = mix(0.40, 1.15, compositeAudio);
+  // Composite audio energy balanced across rhythm + melody + highs:
+  float compositeAudio = (uBands.x * 0.26 + uBands.y * 0.24 + uBands.z * 0.32 + uBands.w * 0.18);
+  float sharedTone = mix(0.42, 1.16, compositeAudio);
 
   // Per-instrument tone modulations:
   float tSub = mix(0.35, 1.30, uBands.x);
   float tLowMid = mix(0.38, 1.22, uBands.y);
   float tVocals = mix(0.42, 1.34, uBands.z);
-  float tHighs = mix(0.32, 1.20, uBands.w);
+  float tHighs = mix(0.34, 1.24, uBands.w);
 
   float distinctTone = (wSub * tSub + wLowMid * tLowMid + wVocals * tVocals + wHighs * tHighs) / sumW;
 
-  // 65% distinct per-ray instrument articulation + 35% cohesive ambient stage wash:
-  float finalTone = mix(sharedTone, distinctTone, 0.65);
+  // 72% distinct per-ray instrument articulation + 28% cohesive ambient stage wash:
+  float finalTone = mix(sharedTone, distinctTone, 0.72);
 
   rayLight *= finalTone;
 
@@ -454,7 +454,7 @@ const CoreLightRays = ({
       const targetBands = s.bands || [0.25, 0.25, 0.28, 0.1];
       for (let i = 0; i < 4; i++) {
         const target = targetBands[i] ?? 0.25;
-        const decayTau = i === 0 ? 0.085 : i === 1 ? 0.11 : i === 2 ? 0.16 : 0.09;
+        const decayTau = i === 0 ? 0.085 : i === 1 ? 0.10 : i === 2 ? 0.115 : 0.085;
         const rate = target > smoothBands[i] ? (1 - Math.exp(-dt / 0.035)) : (1 - Math.exp(-dt / decayTau));
         smoothBands[i] += (target - smoothBands[i]) * rate;
       }
@@ -695,13 +695,13 @@ export default function LightRays({
   const base = { ...LOOK, ...pConfig };
 
   const effectiveColor = ensureLuminousColor(color || base.raysColor || '#ffffff');
-  // Dynamic concert music reactivity:
-  // 1. Intensity swells with live music pulse and heavy drops
-  const effectiveIntensity = (base.intensity ?? 1.35) * (1.0 + (beatPulse || 0) * 0.35 + (bloomPulse || 0) * 0.20);
-  // 2. Beams stretch deeper down the screen on musical peaks
-  const effectiveLength = (base.rayLength ?? 3.5) * (1.0 + (beatPulse || 0) * 0.20);
+  // Dynamic concert music reactivity (drums/bass + melodic/piano phrases):
+  // 1. Intensity swells with live music pulse, drops, and melodic phrasing
+  const effectiveIntensity = (base.intensity ?? 1.35) * (1.0 + (beatPulse || 0) * 0.30 + (bloomPulse || 0) * 0.18 + (melodyPulse || 0) * 0.24);
+  // 2. Beams stretch deeper down the screen on musical peaks & chord swells
+  const effectiveLength = (base.rayLength ?? 3.5) * (1.0 + (beatPulse || 0) * 0.18 + (melodyPulse || 0) * 0.14);
   // 3. Glow breathes naturally with musical presence
-  const effectiveGlow = (base.glow ?? 0.60) * (1.0 + (beatPulse || 0) * 0.25);
+  const effectiveGlow = (base.glow ?? 0.60) * (1.0 + (beatPulse || 0) * 0.22 + (melodyPulse || 0) * 0.18);
   // 4. Ray speed flows steadily without transient speed spikes
   const effectiveSpeed = paused ? 0 : (base.raysSpeed ?? 0.85) * (speed || 1);
   // 5. Preset tilt remains anchored, motorized gimbal handles the continuous smooth sweep

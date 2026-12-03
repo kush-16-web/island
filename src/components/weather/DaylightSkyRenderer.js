@@ -71,14 +71,14 @@ const FRAGMENT_SHADER = /* glsl */ `
     } else if (elev > 2.0) {
       // Golden hour deep indigo-violet
       float t = (elev - 2.0) / 13.0;
-      return mix(vec3(0.22, 0.20, 0.52), vec3(0.14, 0.45, 0.84), t);
+      return mix(vec3(0.19, 0.21, 0.50), vec3(0.14, 0.45, 0.84), t);
     } else if (elev > -6.0) {
-      // Sunset / Civil Twilight deep cobalt-purple
+      // Sunset / Civil Twilight deep cobalt-indigo
       float t = (elev + 6.0) / 8.0;
-      return mix(vec3(0.08, 0.10, 0.28), vec3(0.22, 0.20, 0.52), t);
+      return mix(vec3(0.045, 0.068, 0.19), vec3(0.19, 0.21, 0.50), t);
     } else {
       // Nautical twilight / night
-      return vec3(0.04, 0.06, 0.16);
+      return vec3(0.025, 0.040, 0.115);
     }
   }
 
@@ -90,13 +90,13 @@ const FRAGMENT_SHADER = /* glsl */ `
     } else if (elev > 2.0) {
       // Golden hour rose-amber midtones
       float t = (elev - 2.0) / 13.0;
-      return mix(vec3(0.85, 0.38, 0.42), vec3(0.36, 0.66, 0.95), t);
+      return mix(vec3(0.78, 0.36, 0.44), vec3(0.36, 0.66, 0.95), t);
     } else if (elev > -6.0) {
-      // Sunset violet-crimson
+      // Sunset / Civil Twilight violet-plum
       float t = (elev + 6.0) / 8.0;
-      return mix(vec3(0.35, 0.15, 0.42), vec3(0.85, 0.38, 0.42), t);
+      return mix(vec3(0.18, 0.13, 0.34), vec3(0.78, 0.36, 0.44), t);
     } else {
-      return vec3(0.06, 0.09, 0.22);
+      return vec3(0.045, 0.072, 0.165);
     }
   }
 
@@ -107,38 +107,52 @@ const FRAGMENT_SHADER = /* glsl */ `
     } else if (elev > 15.0) {
       return vec3(0.75, 0.88, 0.99);
     } else if (elev > 2.0) {
-      // Golden hour intense incandescent gold
+      // Golden hour warm amber-gold
       float t = (elev - 2.0) / 13.0;
-      return mix(vec3(0.98, 0.64, 0.16), vec3(0.75, 0.88, 0.99), t);
+      return mix(vec3(0.98, 0.62, 0.20), vec3(0.75, 0.88, 0.99), t);
     } else if (elev > -6.0) {
-      // Sunset radiant vermilion-coral horizon glow
+      // Sunset / Civil Twilight coral-amber horizon glow
       float t = (elev + 6.0) / 8.0;
-      return mix(vec3(0.88, 0.22, 0.28), vec3(0.98, 0.64, 0.16), t);
+      return mix(vec3(0.46, 0.19, 0.30), vec3(0.98, 0.62, 0.20), t);
     } else {
-      return vec3(0.12, 0.15, 0.32);
+      return vec3(0.09, 0.13, 0.25);
     }
   }
 
-  // 2. Night Sky Gradient
+  // 2. Night Sky Gradient (Deep Midnight-Sapphire with subtle horizon depth)
   vec3 getNightSky(float h) {
-    vec3 zenithNight = vec3(0.025, 0.038, 0.085);
-    vec3 midNight = vec3(0.045, 0.065, 0.140);
-    vec3 horizonNight = vec3(0.075, 0.105, 0.210);
+    vec3 zenithNight = vec3(0.018, 0.030, 0.072);
+    vec3 midNight = vec3(0.042, 0.068, 0.148);
+    vec3 horizonNight = vec3(0.088, 0.128, 0.245);
     return mix(mix(horizonNight, midNight, smoothstep(0.0, 0.45, h)), zenithNight, smoothstep(0.40, 1.0, h));
   }
 
-  // 3. Stable Procedural Starfield
+  // 3. Layered Multi-Scale Procedural Starfield
   float getStars(vec2 uv, float aspect) {
-    vec2 p = uv * vec2(aspect * 95.0, 95.0);
-    vec2 ip = floor(p);
-    vec2 fp = fract(p) - 0.5;
-    float h = hash21(ip);
-    if (h > 0.89) {
-      float twinkle = sin(uTime * 0.0016 * (h * 4.0 + 1.0) + h * 6.28) * 0.25 + 0.75;
-      float starRadius = mix(0.04, 0.09, fract(h * 17.3));
-      return smoothstep(starRadius, 0.0, length(fp)) * twinkle;
+    float stars = 0.0;
+
+    // Primary crisp stars
+    vec2 p1 = uv * vec2(aspect * 88.0, 88.0);
+    vec2 ip1 = floor(p1);
+    vec2 fp1 = fract(p1) - 0.5;
+    float h1 = hash21(ip1);
+    if (h1 > 0.915) {
+      float twinkle = sin(uTime * 0.0018 * (h1 * 4.0 + 1.0) + h1 * 6.28) * 0.22 + 0.78;
+      float r1 = mix(0.045, 0.095, fract(h1 * 17.3));
+      stars += smoothstep(r1, 0.0, length(fp1)) * twinkle;
     }
-    return 0.0;
+
+    // Secondary subtle background star dust
+    vec2 p2 = uv * vec2(aspect * 165.0, 165.0) + 19.7;
+    vec2 ip2 = floor(p2);
+    vec2 fp2 = fract(p2) - 0.5;
+    float h2 = hash21(ip2);
+    if (h2 > 0.935) {
+      float twinkle2 = sin(uTime * 0.0012 * (h2 * 3.0 + 1.0) + h2 * 6.28) * 0.18 + 0.82;
+      stars += smoothstep(0.055, 0.0, length(fp2)) * twinkle2 * 0.42;
+    }
+
+    return clamp(stars, 0.0, 1.15);
   }
 
   // 4. Directional Rain Streaks
@@ -210,34 +224,43 @@ const FRAGMENT_SHADER = /* glsl */ `
     float aspect = uResolution.x / max(1.0, uResolution.y);
     float h = uv.y;
 
-    // 1. Base Sky Gradient (Day vs Night interpolated)
+    // 1. Base Sky Gradient (Daylight untouched; smooth Twilight bridge across -9°..+2°)
+    float elevSkyMix = smoothstep(-9.0, 2.0, uSolarElevation);
+    float effectiveDaySky = max(uIsDay, elevSkyMix);
+
     vec3 dayZenith = getZenithColor(uSolarElevation);
     vec3 dayMid = getMidSkyColor(uSolarElevation);
     vec3 dayHorizon = getHorizonColor(uSolarElevation);
     vec3 clearDaySky = mix(mix(dayHorizon, dayMid, smoothstep(0.0, 0.45, h)), dayZenith, smoothstep(0.40, 1.0, h));
 
     vec3 clearNightSky = getNightSky(h);
-    vec3 clearSky = mix(clearNightSky, clearDaySky, uIsDay);
+    vec3 clearSky = mix(clearNightSky, clearDaySky, effectiveDaySky);
+
+    // Subtle lingering warm horizon band during golden hour & civil twilight
+    float twilightBand = (1.0 - smoothstep(2.0, 12.0, uSolarElevation)) * smoothstep(-8.5, -1.0, uSolarElevation);
+    float horizonGlowMask = exp(-h * 4.2) * twilightBand * (1.0 - smoothstep(0.5, 0.95, uCloudCover));
+    clearSky += vec3(0.32, 0.14, 0.16) * horizonGlowMask;
 
     // Overcast desaturation (only active under dense cloud cover)
     vec3 overcastDay = vec3(0.55, 0.60, 0.66) * (0.65 + 0.35 * h);
     vec3 overcastNight = vec3(0.045, 0.052, 0.070) * (0.70 + 0.30 * h);
-    vec3 overcastSky = mix(overcastNight, overcastDay, uIsDay);
+    vec3 overcastSky = mix(overcastNight, overcastDay, effectiveDaySky);
 
     // Darken storm atmosphere for thunderstorms
     if (uRainIntensity > 0.6 || uLightning > 0.05) {
       vec3 stormDay = vec3(0.18, 0.20, 0.24) * (0.60 + 0.40 * h);
       vec3 stormNight = vec3(0.030, 0.035, 0.045);
-      overcastSky = mix(overcastSky, mix(stormNight, stormDay, uIsDay), 0.75);
+      overcastSky = mix(overcastSky, mix(stormNight, stormDay, effectiveDaySky), 0.75);
     }
 
     float overcastMix = smoothstep(0.45, 0.85, uCloudCover);
     vec3 skyColor = mix(clearSky, overcastSky, overcastMix * 0.82);
 
-    // 2. Stars at Night (obscured naturally by clouds & daylight)
+    // 2. Stars at Night & Deep Twilight (obscured naturally by clouds & daylight)
     float starDensity = getStars(uv, aspect);
-    float starMask = (1.0 - uIsDay) * (1.0 - smoothstep(0.12, 0.65, uCloudCover)) * smoothstep(0.15, 0.75, h);
-    skyColor += vec3(0.85, 0.90, 1.0) * starDensity * starMask;
+    float nightStarFactor = 1.0 - smoothstep(-7.0, 1.0, uSolarElevation);
+    float starMask = nightStarFactor * (1.0 - smoothstep(0.12, 0.65, uCloudCover)) * smoothstep(0.12, 0.72, h);
+    skyColor += vec3(0.86, 0.91, 1.0) * starDensity * starMask;
 
     // 3. Approved Phase B.2 Luminous Solar Core & Natural Atmospheric Mie Corona
     float mieCorona = 0.0;
@@ -313,7 +336,7 @@ const FRAGMENT_SHADER = /* glsl */ `
               : ((xCoord <= -terminator && xCoord <= 0.0) ? 1.0 : 0.0);
           }
 
-          float phaseAlpha = smoothstep(-0.06, 0.06, lit - 0.5);
+          float phaseAlpha = smoothstep(-0.10, 0.10, lit - 0.5);
 
           // Earthshine (unlit moon disc dimly visible against dark sky)
           vec3 earthshine = vec3(0.06, 0.08, 0.12) * (1.0 - phaseAlpha);
@@ -328,10 +351,10 @@ const FRAGMENT_SHADER = /* glsl */ `
           skyColor = mix(skyColor, moonPixel, edgeAa * moonCloudOcclusion * uMoonVisible * (1.0 - uIsDay));
         }
 
-        // Restrained lunar glow / halo
-        float lunarHalo = exp(-distToMoon * 9.0) * 0.22 * uMoonPhase * uMoonVisible * (1.0 - uIsDay);
-        float lunarOuter = exp(-distToMoon * 3.5) * 0.08 * uMoonPhase * uMoonVisible * (1.0 - uIsDay);
-        skyColor += vec3(0.55, 0.65, 0.85) * (lunarHalo + lunarOuter) * (1.0 - smoothstep(0.35, 0.85, uCloudCover));
+        // Restrained luminous lunar halo
+        float lunarHalo = exp(-distToMoon * 8.5) * 0.30 * uMoonPhase * uMoonVisible * (1.0 - uIsDay);
+        float lunarOuter = exp(-distToMoon * 3.2) * 0.11 * uMoonPhase * uMoonVisible * (1.0 - uIsDay);
+        skyColor += vec3(0.58, 0.68, 0.88) * (lunarHalo + lunarOuter) * (1.0 - smoothstep(0.35, 0.85, uCloudCover));
       }
     }
 
@@ -363,7 +386,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     float sunRim = clamp(dot(toSun, vec2(0.6, 0.8)), 0.0, 1.0) * mieCorona * 1.4 * uIsDay;
 
     vec2 toMoon = normalize(uMoonPos - uv + vec2(0.001));
-    float moonRim = clamp(dot(toMoon, vec2(0.5, 0.7)), 0.0, 1.0) * exp(-length((uv - uMoonPos) * vec2(aspect, 1.0)) * 6.0) * 0.45 * (1.0 - uIsDay) * uMoonVisible;
+    float moonRim = clamp(dot(toMoon, vec2(0.5, 0.7)), 0.0, 1.0) * exp(-length((uv - uMoonPos) * vec2(aspect, 1.0)) * 5.2) * 0.65 * (1.0 - uIsDay) * uMoonVisible;
 
     float verticalShading = mix(0.72, 1.05, smoothstep(0.1, 0.9, uv.y));
     vec3 cloudDayBase = mix(vec3(0.78, 0.82, 0.88), vec3(0.98, 0.99, 1.0), verticalShading);
@@ -444,6 +467,7 @@ export class DaylightSkyRenderer {
     this.lastTimestamp = performance.now();
 
     // Smoothed interpolation states
+    this._hasInitialTelemetry = false;
     this.currentElevation = 25.0;
     this.targetElevation = 25.0;
     this.currentIsDay = 1.0;
@@ -689,6 +713,23 @@ export class DaylightSkyRenderer {
     // Temperature (for subtle color grading)
     if (typeof temperature === 'number' && !Number.isNaN(temperature)) {
       this.targetTemperature = temperature;
+    }
+
+    // Snap immediately on first telemetry so opening Weather never flashes Sun -> Moon
+    if (!this._hasInitialTelemetry) {
+      this._hasInitialTelemetry = true;
+      this.currentElevation = this.targetElevation;
+      this.currentIsDay = this.targetIsDay;
+      this.currentCoverage = this.targetCoverage;
+      this.currentWindSpeed = this.targetWindSpeed;
+      this.currentWindDir = [...this.targetWindDir];
+      this.currentMoonPhase = this.targetMoonPhase;
+      this.currentMoonWaxing = this.targetMoonWaxing;
+      this.currentMoonVisible = this.targetMoonVisible;
+      this.currentRainIntensity = this.targetRainIntensity;
+      this.currentSnowIntensity = this.targetSnowIntensity;
+      this.currentFog = this.targetFog;
+      this.currentTemperature = this.targetTemperature;
     }
 
     // Condition-gated Optical Ice Halo (22° parhelic halo)

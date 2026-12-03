@@ -1695,7 +1695,8 @@ function wireIpc() {
       windowManager?.handleWindowControl(event.sender, payload?.action);
     });
 
-    handle('window:is-maximized', (event) => {
+    ipcMain.handle('window:is-maximized', (event) => {
+      if (!trusted(event)) throw new Error('Untrusted sender');
       return windowManager ? windowManager.isWindowMaximized(event.sender) : false;
     });
 

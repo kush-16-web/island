@@ -231,12 +231,26 @@ export default function AmbientLiquidMetaballs({
           highBaseline = currentHigh;
         }
 
-        // Adaptive Energy Moving Average (EMA) baselines:
-        // Slow adapt rate allows sudden onset peaks to punch clearly above sustained volume
+        // Adaptive Energy Moving Average (EMA) baselines + slow Peak AGC for quiet melodic intros:
         subBassBaseline += (currentSubBass - subBassBaseline) * 0.045;
         bassBaseline += (currentBass - bassBaseline) * 0.045;
         midBaseline += (currentMid - midBaseline) * 0.06;
         highBaseline += (currentHigh - highBaseline) * 0.06;
+
+        // Per-song dynamic peak envelope (fast attack, ~4s release) so solo piano/acoustic intros
+        // scale expressively into the full dynamic range without flattening loud drops
+        const subPeak = (tick._subPeak = Math.max(0.08, currentSubBass > (tick._subPeak || 0.08)
+          ? (tick._subPeak || 0.08) + (currentSubBass - (tick._subPeak || 0.08)) * 0.25
+          : (tick._subPeak || 0.08) * 0.996));
+        const bassPeak = (tick._bassPeak = Math.max(0.08, currentBass > (tick._bassPeak || 0.08)
+          ? (tick._bassPeak || 0.08) + (currentBass - (tick._bassPeak || 0.08)) * 0.25
+          : (tick._bassPeak || 0.08) * 0.996));
+        const midPeak = (tick._midPeak = Math.max(0.06, currentMid > (tick._midPeak || 0.06)
+          ? (tick._midPeak || 0.06) + (currentMid - (tick._midPeak || 0.06)) * 0.25
+          : (tick._midPeak || 0.06) * 0.996));
+        const highPeak = (tick._highPeak = Math.max(0.05, currentHigh > (tick._highPeak || 0.05)
+          ? (tick._highPeak || 0.05) + (currentHigh - (tick._highPeak || 0.05)) * 0.25
+          : (tick._highPeak || 0.05) * 0.996));
 
         // Onset transients measured relative to dynamic audio floor
         const subOnset = Math.max(0, currentSubBass - subBassBaseline);
@@ -244,13 +258,12 @@ export default function AmbientLiquidMetaballs({
         const midOnset = Math.max(0, currentMid - midBaseline);
         const highOnset = Math.max(0, currentHigh - highBaseline);
 
-        // Weighted composite transient:
-        // Floor toms, sub kicks, and 808s receive prime transient weighting
+        // Weighted composite transient across drums, bass, piano/vocals, and highs:
         const transient = Math.max(
           subOnset * 3.4,
           bassOnset * 2.6,
-          midOnset * 2.0,
-          highOnset * 1.4
+          midOnset * 3.0,
+          highOnset * 2.3
         );
 
         if (transient > 0.04) {
@@ -282,23 +295,26 @@ export default function AmbientLiquidMetaballs({
           bloomDecay = Math.max(0, bloomDecay * 0.78 - 0.02);
         }
 
-        // Ambient groove presence from overall music energy
-        const presence = (currentSubBass * 0.40 + currentBass * 0.30 + currentMid * 0.20 + currentHigh * 0.10) * 0.28;
+        // Adaptive normalized bands for balanced multi-instrument reactivity
+        const normSub = Math.min(1.0, (currentSubBass / subPeak) * 0.65 + currentSubBass * 0.55);
+        const normBass = Math.min(1.0, (currentBass / bassPeak) * 0.65 + currentBass * 0.55);
+        const normMid = Math.min(1.0, (currentMid / midPeak) * 0.72 + currentMid * 0.50);
+        const normHigh = Math.min(1.0, (currentHigh / highPeak) * 0.70 + currentHigh * 0.50);
+
+        // Ambient groove presence balanced across rhythm & melody
+        const presence = (normSub * 0.28 + normBass * 0.24 + normMid * 0.32 + normHigh * 0.16) * 0.32;
         const totalPulse = Math.min(1.0, decay + presence);
 
         // Instrumental / Melodic nuance:
-        // Smoothly envelope mid-range instruments (piano chords, jazz horns, vocals)
-        // to guide concert light tilt, ray rotation, and water flow
-        const instrumentalEnergy = currentMid * 1.6 + currentHigh * 0.9;
-        melodyEnvelope += (instrumentalEnergy - melodyEnvelope) * 0.10;
+        // Smoothly envelope mid/high instruments (piano chords, guitars, horns, vocals)
+        const instrumentalEnergy = normMid * 0.85 + normHigh * 0.45 + midOnset * 1.8;
+        melodyEnvelope += (instrumentalEnergy - melodyEnvelope) * 0.14;
 
-        // Universal Acoustic Multi-Tone Frequency Bands (Logarithmic / Perceptual Response):
-        // Power curve naturally compresses quiet background instruments (arpeggios, fingerpicking)
-        // so they glow gently (35-45%) without jittery jumping, while full vocal belts and solos reach 90-100%.
-        const bSub = Math.min(1.0, Math.pow(currentSubBass, 1.25) * 1.35 + subOnset * 1.1);
-        const bBass = Math.min(1.0, Math.pow(currentBass, 1.25) * 1.25 + bassOnset * 0.9);
-        const bVocals = Math.min(1.0, Math.pow(currentMid, 1.3) * 1.35 + midOnset * 0.85);
-        const bHighs = Math.min(1.0, Math.pow(currentHigh, 1.3) * 1.4 + highOnset * 0.7);
+        // Universal Acoustic Multi-Tone Frequency Bands (Perceptual < 1.0 compression + AGC):
+        const bSub = Math.min(1.0, Math.pow(normSub, 0.82) * 0.90 + subOnset * 1.25);
+        const bBass = Math.min(1.0, Math.pow(normBass, 0.82) * 0.88 + bassOnset * 1.1);
+        const bVocals = Math.min(1.0, Math.pow(normMid, 0.78) * 0.92 + midOnset * 1.25);
+        const bHighs = Math.min(1.0, Math.pow(normHigh, 0.78) * 0.88 + highOnset * 1.1);
 
         // If audio stream is silent/idle, smoothly blend with organic ambient wave
         if (currentSubBass === 0 && currentBass === 0 && currentMid === 0 && currentHigh === 0) {

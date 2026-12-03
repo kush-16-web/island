@@ -70,28 +70,36 @@ export default function WeatherAtmosphere({
       forceHalo,
     });
 
+    let lastW = 0;
+    let lastH = 0;
     const syncDimensions = (wOverride, hOverride) => {
       if (!renderer || !canvas) return;
       const targetHost = container || canvas.parentElement || canvas;
       const hostRect = targetHost.getBoundingClientRect();
-      const w = Math.round(wOverride || hostRect.width || canvas.clientWidth || targetHost.clientWidth || 576);
-      const h = Math.round(hOverride || hostRect.height || canvas.clientHeight || targetHost.clientHeight || 340);
-      if (w > 0 && h > 0) {
+      // During the initial 40x40 -> 520x352 Framer Motion morph, avoid reallocating the
+      // WebGL backbuffer at tiny intermediate sizes (causes flicker & rectangular seam).
+      const rawW = Math.round(wOverride || hostRect.width || canvas.clientWidth || targetHost.clientWidth || 520);
+      const rawH = Math.round(hOverride || hostRect.height || canvas.clientHeight || targetHost.clientHeight || 352);
+      const w = rawW < 240 ? 520 : rawW;
+      const h = rawH < 180 ? 352 : rawH;
+      if (w > 0 && h > 0 && (Math.abs(w - lastW) >= 4 || Math.abs(h - lastH) >= 4)) {
+        lastW = w;
+        lastH = h;
         renderer.resize(w, h);
       }
     };
 
-    // Perform immediate synchronization
-    syncDimensions();
+    // Perform immediate synchronization & render first frame before starting loop
+    syncDimensions(520, 352);
     renderer.start();
 
-    // ResizeObserver tracks internal Island drawer / notch layout expansion & tab switches
+    // ResizeObserver tracks settled size changes without per-frame WebGL buffer thrashing
     let resizeObserver = null;
     if (typeof ResizeObserver !== 'undefined' && container) {
       resizeObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
           const { width, height } = entry.contentRect || {};
-          if (width > 0 && height > 0) {
+          if (width >= 240 && height >= 180) {
             syncDimensions(width, height);
           }
         }
@@ -99,16 +107,8 @@ export default function WeatherAtmosphere({
       resizeObserver.observe(container);
     }
 
-    // Continuous RAF synchronization during initial Framer Motion morphing transition (420ms)
-    let morphRafId = null;
-    const morphStartTime = performance.now();
-    const tickMorph = (now) => {
-      syncDimensions();
-      if (now - morphStartTime < 420) {
-        morphRafId = requestAnimationFrame(tickMorph);
-      }
-    };
-    morphRafId = requestAnimationFrame(tickMorph);
+    // One-shot post-morph sync after Framer Motion settles (~340ms)
+    const settleTimer = setTimeout(() => syncDimensions(), 340);
 
     const handleWindowResize = () => syncDimensions();
     window.addEventListener('resize', handleWindowResize);
@@ -122,7 +122,7 @@ export default function WeatherAtmosphere({
 
     return () => {
       if (resizeObserver) resizeObserver.disconnect();
-      if (morphRafId) cancelAnimationFrame(morphRafId);
+      clearTimeout(settleTimer);
       window.removeEventListener('resize', handleWindowResize);
       document.removeEventListener('visibilitychange', handleVisibility);
       if (renderer) {
