@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { getAssistantName } from '../../lib/assistant';
 import { formatRemaining } from '../../lib/format';
@@ -121,6 +121,111 @@ export default function LauncherPanel({
   };
   const [draftPrompt, setDraftPrompt] = useState('');
   const [tasks, setTasksState] = useState(getTasks);
+  const [sysStatus, setSysStatus] = useState({
+    wifiSupported: true,
+    wifiOn: true,
+    wifiSsid: '',
+    btSupported: true,
+    btOn: false,
+    brightnessSupported: true,
+    brightness: 85,
+    volumeSupported: true,
+    volume: 75,
+    muted: false,
+  });
+  const [sysToggleBusy, setSysToggleBusy] = useState(null);
+  const briTimerRef = useRef(null);
+  const volTimerRef = useRef(null);
+  const briDragRef = useRef(null);
+  const volDragRef = useRef(null);
+  const musicSeekRef = useRef(null);
+  const seekThrottleRef = useRef(0);
+  const seekClearTimerRef = useRef(null);
+  const [draggingBar, setDraggingBar] = useState(null); // 'bri' | 'vol' | 'seek' | null
+  const [optimisticSeekMs, setOptimisticSeekMs] = useState(null);
+
+  const refreshSystemControls = useCallback(() => {
+    window.island?.systemControls?.getStatus?.().then((res) => {
+      if (res?.ok && !draggingBar) {
+        setSysStatus((prev) => ({ ...prev, ...res }));
+      }
+    }).catch(() => {});
+  }, [draggingBar]);
+
+  useEffect(() => {
+    if (activeUtility) return undefined;
+    refreshSystemControls();
+    const id = setInterval(refreshSystemControls, 2200);
+    const onFocus = () => refreshSystemControls();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [activeUtility, refreshSystemControls]);
+
+  const commitBrightness = useCallback((pct) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    setSysStatus((prev) => ({ ...prev, brightness: clamped }));
+    if (briTimerRef.current) clearTimeout(briTimerRef.current);
+    briTimerRef.current = setTimeout(() => {
+      window.island?.systemControls?.setBrightness?.(clamped).catch(() => {});
+    }, 65);
+  }, []);
+
+  const commitVolume = useCallback((pct) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    setSysStatus((prev) => ({ ...prev, volume: clamped, muted: clamped === 0 ? prev.muted : false }));
+    if (volTimerRef.current) clearTimeout(volTimerRef.current);
+    volTimerRef.current = setTimeout(() => {
+      window.island?.systemControls?.setVolume?.(clamped).catch(() => {});
+    }, 65);
+  }, []);
+
+  const handleToggleWifi = async () => {
+    if (sysToggleBusy) return;
+    setSysToggleBusy('wifi');
+    setSysStatus((prev) => ({ ...prev, wifiOn: !prev.wifiOn }));
+    try {
+      const res = await window.island?.systemControls?.toggleWifi?.();
+      if (res?.ok) {
+        setSysStatus((prev) => ({ ...prev, wifiOn: res.wifiOn, wifiSsid: res.wifiSsid || '' }));
+      } else {
+        refreshSystemControls();
+      }
+    } catch {
+      refreshSystemControls();
+    } finally {
+      setSysToggleBusy(null);
+    }
+  };
+
+  const handleToggleBluetooth = async () => {
+    if (sysToggleBusy) return;
+    setSysToggleBusy('bt');
+    setSysStatus((prev) => ({ ...prev, btOn: !prev.btOn }));
+    try {
+      const res = await window.island?.systemControls?.toggleBluetooth?.();
+      if (res?.ok) {
+        setSysStatus((prev) => ({ ...prev, btOn: res.btOn }));
+      } else {
+        refreshSystemControls();
+      }
+    } catch {
+      refreshSystemControls();
+    } finally {
+      setSysToggleBusy(null);
+    }
+  };
+
+  const handleToggleMute = async (e) => {
+    e.stopPropagation();
+    setSysStatus((prev) => ({ ...prev, muted: !prev.muted }));
+    try {
+      const res = await window.island?.systemControls?.toggleMute?.();
+      if (res?.ok) setSysStatus((prev) => ({ ...prev, muted: res.muted }));
+    } catch {}
+  };
 
   useEffect(() => {
     const onTasksChanged = () => setTasksState(getTasks());
@@ -160,6 +265,80 @@ export default function LauncherPanel({
         (window.__islandCompanionState?.playbackState === 'PLAYING' ||
          window.__islandCompanionState?.status === 'playing')))
   );
+  const effectivePosMs = optimisticSeekMs !== null ? optimisticSeekMs : (media.positionMs || 0);
+
+  // Release optimisticSeekMs only once SMTC catches up (or 2.4s max), so progress bar never snaps back
+  useEffect(() => {
+    if (optimisticSeekMs === null || draggingBar === 'seek') return;
+    if (Math.abs((media.positionMs || 0) - optimisticSeekMs) < 1800) {
+      setOptimisticSeekMs(null);
+      if (seekClearTimerRef.current) clearTimeout(seekClearTimerRef.current);
+    }
+  }, [media.positionMs, optimisticSeekMs, draggingBar]);
+
+  const sendMediaControl = useCallback((action) => {
+    if (window.island?.media?.control) {
+      window.island.media.control(action);
+    } else {
+      actions?.mediaControl?.(action);
+    }
+  }, [actions]);
+
+  const commitMusicSeek = useCallback((clientX, force = false) => {
+    const rect = musicSeekRef.current?.getBoundingClientRect();
+    const dur = media.durationMs || 0;
+    if (!rect || rect.width <= 0 || dur <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const nextMs = Math.round(ratio * dur);
+    setOptimisticSeekMs(nextMs);
+    if (seekClearTimerRef.current) clearTimeout(seekClearTimerRef.current);
+    seekClearTimerRef.current = setTimeout(() => {
+      setOptimisticSeekMs(null);
+    }, 2400);
+    const nowTs = Date.now();
+    if (force || nowTs - seekThrottleRef.current >= 140) {
+      seekThrottleRef.current = nowTs;
+      if (window.island?.media?.seek) {
+        window.island.media.seek(nextMs / 1000);
+      } else {
+        actions?.seek?.(nextMs / 1000);
+      }
+    }
+  }, [actions, media.durationMs]);
+
+  useEffect(() => {
+    if (!draggingBar) return undefined;
+    const updateFromPointer = (clientX, clientY, isFinal = false) => {
+      if (draggingBar === 'seek') {
+        commitMusicSeek(clientX, isFinal);
+        return;
+      }
+      if (draggingBar === 'bri') {
+        const rect = briDragRef.current?.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        commitBrightness(Math.round(ratio * 100));
+      } else {
+        const rect = volDragRef.current?.getBoundingClientRect();
+        if (!rect || rect.height <= 0) return;
+        const ratio = Math.max(0, Math.min(1, (rect.bottom - clientY) / rect.height));
+        commitVolume(Math.round(ratio * 100));
+      }
+    };
+    const onMove = (e) => updateFromPointer(e.clientX, e.clientY, false);
+    const onUp = (e) => {
+      if (draggingBar === 'seek') {
+        updateFromPointer(e.clientX, e.clientY, true);
+      }
+      setDraggingBar(null);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingBar, commitBrightness, commitVolume, commitMusicSeek]);
 
   useEffect(() => {
     if (media?.active && !media?.status && typeof window !== 'undefined' && window.island?.getState) {
@@ -326,120 +505,230 @@ export default function LauncherPanel({
               </div>
             </div>
 
-            {/* Middle Section: Full-Width Now Playing Capsule (3-Column Architecture matching Hover Preview) */}
-            {media.active ? (
-              <div className="utilities-now-playing ios-glass-card is-active">
-                {/* LEFT: Fixed-width metadata block (art + title + artist) */}
-                <button
-                  type="button"
-                  className="utilities-np__media-info"
-                  onClick={() => setTab?.('playing')}
-                  title="Open Expanded Player"
-                  aria-label="Open Expanded Player"
-                >
-                  <div className="utilities-np__art-btn">
-                    {media.art ? (
-                      <img src={media.art} alt="" className="utilities-np__art" />
-                    ) : (
-                      <div className="utilities-np__art-fallback">
-                        <Icon.Music width={14} height={14} />
+            {/* Middle Section: Image 2 Music Card (Left) + Image 1 Bento Controls (Right) */}
+            <div className={`ios-hub-split ios-hub-split--cc${!media.active ? ' is-idle' : ''}`}>
+              <div className={`utilities-now-playing ios-music-card ios-music-card--ca ios-music-card--neutral ios-glass-card${media.active ? ' has-media' : ''}`}>
+                {media.active ? (
+                  <>
+                    <div className="ios-music-ca__header">
+                      <button
+                        type="button"
+                        className="ios-music-ca__top"
+                        onClick={() => setTab?.('playing')}
+                        title="Open Expanded Player"
+                        aria-label="Open Expanded Player"
+                      >
+                        <div className="ios-music-ca__art">
+                          {media.art ? (
+                            <img src={media.art} alt="" />
+                          ) : (
+                            <Icon.Music width={15} height={15} />
+                          )}
+                        </div>
+                        <div className="ios-music-ca__meta">
+                          <span className="ios-music-ca__title">{media.title || 'Unknown Track'}</span>
+                          <span className="ios-music-ca__artist">{media.artist || 'Unknown Artist'}</span>
+                        </div>
+                      </button>
+                      <div className="ios-music-card__eq" onClick={() => setTab?.('playing')}>
+                        <Equalizer color="rgba(255, 255, 255, 0.55)" playing={isPlaying} />
+                      </div>
+                    </div>
+
+                    {media.durationMs > 0 && (
+                      <div className="ios-music-ca__inline-prog">
+                        <span>{formatRemaining(effectivePosMs)}</span>
+                        <div
+                          ref={musicSeekRef}
+                          className={`ios-music-ca__track${draggingBar === 'seek' ? ' is-dragging' : ''}`}
+                          role="slider"
+                          aria-label="Seek track"
+                          aria-valuemin={0}
+                          aria-valuemax={media.durationMs}
+                          aria-valuenow={effectivePosMs}
+                          onPointerDown={(e) => {
+                            e.preventDefault();
+                            commitMusicSeek(e.clientX, true);
+                            setDraggingBar('seek');
+                          }}
+                        >
+                          <div
+                            className="ios-music-ca__fill"
+                            style={{ width: `${Math.min(100, (effectivePosMs / media.durationMs) * 100)}%` }}
+                          />
+                        </div>
+                        <span>-{formatRemaining(Math.max(0, media.durationMs - effectivePosMs))}</span>
                       </div>
                     )}
-                  </div>
-                  <div className="utilities-np__meta">
-                    <span className="utilities-np__title">{media.title || 'Unknown Track'}</span>
-                    <span className="utilities-np__artist">{media.artist || 'Unknown Artist'}</span>
-                  </div>
-                </button>
 
-                {/* CENTER: Fixed centered slot for Lyrics / Visualizer / Spacer */}
-                <div className="utilities-np__center-slot">
-                  {musicCenterMode === 'lyrics' ? (
-                    <div
-                      className="utilities-np__lyric-slot"
-                      onClick={() => setTab?.('playing')}
-                      role="button"
-                      tabIndex={0}
-                      title="Live Lyric (Click to open Expanded Player)"
-                    >
-                      <AnimatePresence initial={false}>
-                        <motion.div
-                          key={activeLine ? `${activeLine.timeMs ?? activeLine.text}` : 'none'}
-                          className="utilities-np__lyric-line"
-                          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                          transition={getMotionTransition(MOTION.lyric, prefersReducedMotion)}
-                        >
-                          {activeLine?.text ? (
-                            <span className="utilities-np__lyric-text">
-                              {activeLine.text}
-                            </span>
-                          ) : (
-                            <span className="utilities-np__lyric-text utilities-np__lyric-text--muted">
-                              {isPlaying ? 'Playing' : 'Paused'}
-                            </span>
-                          )}
-                        </motion.div>
-                      </AnimatePresence>
+                    <div className="ios-music-ca__controls">
+                      <button
+                        type="button"
+                        className="ios-music-ca__btn"
+                        onClick={() => sendMediaControl('previous')}
+                        title="Previous Track"
+                        aria-label="Previous Track"
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M11.5 12l8.5 5.5v-11L11.5 12zm-9 0l8.5 5.5v-11L2.5 12z" />
+                        </svg>
+                      </button>
+                      <button
+                        type="button"
+                        className="ios-music-ca__btn ios-music-ca__btn--main"
+                        onClick={() => sendMediaControl('playpause')}
+                        title={isPlaying ? 'Pause' : 'Play'}
+                        aria-label={isPlaying ? 'Pause' : 'Play'}
+                      >
+                        {isPlaying ? (
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <rect x="6" y="4" width="4.5" height="16" rx="1.5" />
+                            <rect x="13.5" y="4" width="4.5" height="16" rx="1.5" />
+                          </svg>
+                        ) : (
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M7 4.8v14.4c0 .9 1 1.4 1.8.9l10.8-7.2c.7-.4.7-1.4 0-1.8L8.8 3.9C8 3.4 7 3.9 7 4.8z" />
+                          </svg>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="ios-music-ca__btn"
+                        onClick={() => sendMediaControl('next')}
+                        title="Next Track"
+                        aria-label="Next Track"
+                      >
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                        </svg>
+                      </button>
                     </div>
-                  ) : musicCenterMode === 'waves' ? (
-                    <div
-                      className="utilities-np__eq-slot"
-                      onClick={() => setTab?.('playing')}
-                      role="button"
-                      tabIndex={0}
-                      title="Audio Visualizer (Click to open Expanded Player)"
-                    >
-                      <Equalizer color="var(--music-accent, var(--accent, #ffffff))" playing={isPlaying} />
+                  </>
+                ) : (
+                  <div className="ios-music-card__idle">
+                    <div className="utilities-np__art-btn is-idle">
+                      <Icon.Music width={14} height={14} />
                     </div>
-                  ) : (
-                    <div className="utilities-np__spacer" />
-                  )}
+                    <div className="utilities-np__info is-idle">
+                      <span className="utilities-np__title">No Music Playing</span>
+                      <span className="utilities-np__artist">Play songs to control audio</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="ios-cc-bento ios-glass-card">
+                <div className="ios-cc-bento__left">
+                  <div className="ios-cc-bento__circles">
+                    <button
+                      type="button"
+                      className={`ios-cc-circle${sysStatus.wifiOn ? ' is-active' : ''}`}
+                      disabled={sysToggleBusy === 'wifi' || !sysStatus.wifiSupported}
+                      onClick={handleToggleWifi}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        window.island?.systemControls?.openWindowsSettings?.('network-wifi');
+                      }}
+                      title={sysStatus.wifiOn ? `Wi-Fi: ${sysStatus.wifiSsid || 'On'} (Right-click for settings)` : 'Wi-Fi: Off (Right-click for settings)'}
+                      aria-label="Toggle Wi-Fi"
+                    >
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+                        <path d="M1.42 9a16 16 0 0 1 21.16 0" />
+                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+                        <line x1="12" y1="20" x2="12.01" y2="20" />
+                        {!sysStatus.wifiOn && <line x1="3" y1="3" x2="21" y2="21" strokeWidth="2.4" />}
+                      </svg>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`ios-cc-circle${sysStatus.btOn ? ' is-active' : ''}`}
+                      disabled={sysToggleBusy === 'bt' || !sysStatus.btSupported}
+                      onClick={handleToggleBluetooth}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        window.island?.systemControls?.openWindowsSettings?.('bluetooth');
+                      }}
+                      title={sysStatus.btOn ? 'Bluetooth: On (Right-click for settings)' : 'Bluetooth: Off (Right-click for settings)'}
+                      aria-label="Toggle Bluetooth"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5" />
+                        {!sysStatus.btOn && <line x1="3" y1="3" x2="21" y2="21" strokeWidth="2.4" />}
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div
+                    ref={briDragRef}
+                    className={`ios-cc-h-pill${!sysStatus.brightnessSupported ? ' is-disabled' : ''}`}
+                    role="slider"
+                    aria-label="Display Brightness"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={sysStatus.brightness}
+                    title={sysStatus.brightnessSupported ? `Brightness ${sysStatus.brightness}%` : 'External display brightness unavailable'}
+                    onPointerDown={(e) => {
+                      if (!sysStatus.brightnessSupported) return;
+                      e.preventDefault();
+                      const rect = briDragRef.current?.getBoundingClientRect();
+                      if (rect && rect.width > 0) {
+                        commitBrightness(((e.clientX - rect.left) / rect.width) * 100);
+                      }
+                      setDraggingBar('bri');
+                    }}
+                  >
+                    <div className="ios-cc-h-pill__fill" style={{ width: `${sysStatus.brightness}%` }} />
+                    <span className="ios-cc-h-pill__icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                        <circle cx="12" cy="12" r="4.2" />
+                        <path d="M12 2v2.4M12 19.6V22M4.93 4.93l1.7 1.7M17.37 17.37l1.7 1.7M2 12h2.4M19.6 12H22M4.93 19.07l1.7-1.7M17.37 6.63l1.7-1.7" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" fill="none" />
+                      </svg>
+                    </span>
+                  </div>
                 </div>
 
-                {/* RIGHT: Controls */}
-                <div className="utilities-np__controls">
+                <div
+                  ref={volDragRef}
+                  className="ios-cc-v-pillar"
+                  role="slider"
+                  aria-label="Master Volume"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={sysStatus.muted ? 0 : sysStatus.volume}
+                  title={sysStatus.muted ? 'Muted (Click icon to unmute)' : `Volume ${sysStatus.volume}%`}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    const rect = volDragRef.current?.getBoundingClientRect();
+                    if (rect && rect.height > 0) {
+                      commitVolume(((rect.bottom - e.clientY) / rect.height) * 100);
+                    }
+                    setDraggingBar('vol');
+                  }}
+                >
+                  <div className="ios-cc-v-pillar__fill" style={{ height: `${sysStatus.muted ? 0 : sysStatus.volume}%` }} />
                   <button
                     type="button"
-                    className="utilities-np__ctrl-btn"
-                    onClick={() => actions?.mediaControl?.('previous')}
-                    title="Previous Track"
-                    aria-label="Previous Track"
+                    className="ios-cc-v-pillar__icon-btn"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={handleToggleMute}
+                    title={sysStatus.muted ? 'Unmute' : 'Mute'}
+                    aria-label={sysStatus.muted ? 'Unmute' : 'Mute'}
                   >
-                    <Icon.Prev width={12} height={12} />
-                  </button>
-                  <button
-                    type="button"
-                    className="utilities-np__ctrl-btn utilities-np__ctrl-btn--play"
-                    onClick={() => actions?.mediaControl?.('playpause')}
-                    title={isPlaying ? 'Pause' : 'Play'}
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                  >
-                    {isPlaying ? <Icon.Pause width={12} height={12} /> : <Icon.Play width={12} height={12} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="utilities-np__ctrl-btn"
-                    onClick={() => actions?.mediaControl?.('next')}
-                    title="Next Track"
-                    aria-label="Next Track"
-                  >
-                    <Icon.Next width={12} height={12} />
+                    {sysStatus.muted || sysStatus.volume === 0 ? (
+                      <Icon.VolumeX width={16} height={16} />
+                    ) : (
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                        <path d="M18.36 5.64a9 9 0 0 1 0 12.73" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+                      </svg>
+                    )}
                   </button>
                 </div>
               </div>
-            ) : (
-              <div className="utilities-now-playing ios-glass-card is-idle">
-                <div className="utilities-np__art-btn is-idle">
-                  <Icon.Music width={14} height={14} />
-                </div>
-                <div className="utilities-np__info is-idle">
-                  <span className="utilities-np__title">No Music Playing</span>
-                  <span className="utilities-np__artist">Play songs to control audio</span>
-                </div>
-              </div>
-            )}
+            </div>
 
             {/* Bottom Section: 4 Action Squircles with tight, precise hitboxes */}
             <div className="ios-launcher-squircles">

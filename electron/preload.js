@@ -208,6 +208,16 @@ contextBridge.exposeInMainWorld('island', {
     getMediaBaseUrl: () => ipcRenderer.invoke('media:get-base-url'),
   },
 
+  systemControls: {
+    getStatus: () => ipcRenderer.invoke('sys:get-status'),
+    setBrightness: (val) => ipcRenderer.invoke('sys:set-brightness', Number(val)),
+    setVolume: (val) => ipcRenderer.invoke('sys:set-volume', Number(val)),
+    toggleMute: () => ipcRenderer.invoke('sys:toggle-mute'),
+    toggleWifi: () => ipcRenderer.invoke('sys:toggle-wifi'),
+    toggleBluetooth: () => ipcRenderer.invoke('sys:toggle-bluetooth'),
+    openWindowsSettings: (page) => ipcRenderer.invoke('sys:open-settings', String(page || 'network-wifi')),
+  },
+
   share: {
     startLan: (filePath) => ipcRenderer.invoke('share:lan-start', String(filePath)),
     stopLan: () => ipcRenderer.invoke('share:lan-stop'),

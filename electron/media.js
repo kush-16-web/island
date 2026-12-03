@@ -74,6 +74,7 @@ class MediaWatcher extends EventEmitter {
       return false;
     }
     this._spawn();
+    this._ensureControlDaemon();
     return true;
   }
 
@@ -244,15 +245,45 @@ class MediaWatcher extends EventEmitter {
     });
   }
 
+  _ensureControlDaemon() {
+    if (this.stopped || process.platform !== 'win32' || !this.scriptFile) return null;
+    if (this.controlChild && !this.controlChild.killed && this.controlChild.stdin?.writable) {
+      return this.controlChild;
+    }
+    const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptFile, '-Mode', 'daemon'];
+    const child = spawn('powershell.exe', args, { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    child.on('error', () => {
+      if (this.controlChild === child) this.controlChild = null;
+    });
+    child.on('exit', () => {
+      if (this.controlChild === child) this.controlChild = null;
+    });
+    this.controlChild = child;
+    return child;
+  }
+
+  _sendDaemonCommand(payload) {
+    const daemon = this._ensureControlDaemon();
+    if (daemon && daemon.stdin?.writable) {
+      try {
+        daemon.stdin.write(`${JSON.stringify(payload)}\n`);
+        return true;
+      } catch {
+        // fallback below
+      }
+    }
+    return false;
+  }
+
   control(action) {
     let act = String(action || '').toLowerCase().trim();
     if (act === 'prev') act = 'previous';
     if (act === 'play-pause' || act === 'play_pause' || act === 'playpause') act = 'playpause';
     if (process.platform !== 'win32' || !ACTIONS.has(act) || !this.scriptFile) return;
+    const targetApp = this.lastRaw?.app ? String(this.lastRaw.app) : '';
+    if (this._sendDaemonCommand({ action: act, targetApp, position: 0 })) return;
     const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptFile, '-Mode', 'control', '-Action', act];
-    if (this.lastRaw && this.lastRaw.app) {
-      args.push('-TargetApp', String(this.lastRaw.app));
-    }
+    if (targetApp) args.push('-TargetApp', targetApp);
     const child = spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
@@ -261,10 +292,10 @@ class MediaWatcher extends EventEmitter {
   seek(positionSec) {
     if (process.platform !== 'win32' || !this.scriptFile) return;
     const sec = Math.max(0, Number(positionSec) || 0);
+    const targetApp = this.lastRaw?.app ? String(this.lastRaw.app) : '';
+    if (this._sendDaemonCommand({ action: 'seek', targetApp, position: sec })) return;
     const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.scriptFile, '-Mode', 'control', '-Action', 'seek', '-Position', String(sec)];
-    if (this.lastRaw && this.lastRaw.app) {
-      args.push('-TargetApp', String(this.lastRaw.app));
-    }
+    if (targetApp) args.push('-TargetApp', targetApp);
     const child = spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
@@ -275,6 +306,8 @@ class MediaWatcher extends EventEmitter {
     clearTimeout(this.restartTimer);
     if (this.child) this.child.kill();
     this.child = null;
+    if (this.controlChild) this.controlChild.kill();
+    this.controlChild = null;
   }
 }
 

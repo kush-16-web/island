@@ -39,13 +39,13 @@ function Emit($payload) {
     [Console]::Out.Flush()
 }
 
-if ($Mode -eq 'control') {
+function Invoke-SmtcCommand($act, $targetApp, $pos) {
     $session = $null
-    if ($TargetApp) {
+    if ($targetApp) {
         try {
             $all = $manager.GetSessions()
             foreach ($s in $all) {
-                if (('' + $s.SourceAppUserModelId) -eq $TargetApp) {
+                if (('' + $s.SourceAppUserModelId) -eq $targetApp) {
                     $session = $s
                     break
                 }
@@ -56,17 +56,32 @@ if ($Mode -eq 'control') {
         $session = $manager.GetCurrentSession()
     }
     if ($session) {
-        switch ($Action) {
+        switch ($act) {
             'playpause' { [void](Await ($session.TryTogglePlayPauseAsync()) ([bool])) }
             'play'      { [void](Await ($session.TryPlayAsync()) ([bool])) }
             'pause'     { [void](Await ($session.TryPauseAsync()) ([bool])) }
             'next'      { [void](Await ($session.TrySkipNextAsync()) ([bool])) }
             'previous'  { [void](Await ($session.TrySkipPreviousAsync()) ([bool])) }
             'seek'      {
-                $ticks = [Int64]([double]$Position * 10000000.0)
+                $ticks = [Int64]([double]$pos * 10000000.0)
                 [void](Await ($session.TryChangePlaybackPositionAsync($ticks)) ([bool]))
             }
         }
+    }
+}
+
+if ($Mode -eq 'control') {
+    Invoke-SmtcCommand $Action $TargetApp $Position
+    exit 0
+}
+
+if ($Mode -eq 'daemon') {
+    while ($null -ne ($line = [Console]::In.ReadLine())) {
+        if (-not $line) { continue }
+        try {
+            $cmd = $line | ConvertFrom-Json
+            Invoke-SmtcCommand ('' + $cmd.action) ('' + $cmd.targetApp) ($cmd.position)
+        } catch {}
     }
     exit 0
 }

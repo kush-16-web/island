@@ -63,6 +63,7 @@ const weatherService = require('./weather-service');
 const { ClipboardShelfService } = require('./clipboard-shelf');
 const { getSupportedTargets, detectMediaType, convertFile, removeBackgroundPreview } = require('./converter');
 const { LanShareServer } = require('./share-lan');
+const { SystemControlsService } = require('./system-controls');
 const { VideoDownloaderService } = require('./downloader');
 const { OriginalsVault } = require('./originals');
 
@@ -1492,6 +1493,20 @@ function wireIpc() {
       });
     };
     handle('media:get-base-url', () => ensureLocalMediaServer());
+
+    // Real Windows System Controls (Wi-Fi, Bluetooth, Brightness, Master Volume)
+    const systemControls = new SystemControlsService();
+    handle('sys:get-status', () => systemControls.getStatus());
+    handle('sys:set-brightness', (val) => systemControls.setBrightness(val));
+    handle('sys:set-volume', (val) => systemControls.setVolume(val));
+    handle('sys:toggle-mute', () => systemControls.toggleMute());
+    handle('sys:toggle-wifi', () => systemControls.toggleWifi());
+    handle('sys:toggle-bluetooth', () => systemControls.toggleBluetooth());
+    handle('sys:open-settings', (page) => {
+      const ALLOWED = new Set(['network-wifi', 'bluetooth', 'sound', 'display']);
+      const target = ALLOWED.has(String(page)) ? String(page) : 'network-wifi';
+      return shell.openExternal(`ms-settings:${target}`);
+    });
 
     // Local Wi-Fi QR File Share
     handle('share:lan-start', async (filePath) => (lanShareServer ? lanShareServer.startShare(filePath) : null));
