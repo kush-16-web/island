@@ -104,6 +104,7 @@ contextBridge.exposeInMainWorld('island', {
     processSpeech: (params) => ipcRenderer.invoke('gemini:process-speech', params),
     synthesizeSpeech: (params) => ipcRenderer.invoke('gemini:synthesize-speech', params),
     getStatus: () => ipcRenderer.invoke('gemini:get-status'),
+    translateLyrics: (params) => ipcRenderer.invoke('lyrics:translate', params),
   },
 
   // Groq Service (Conversational Llama & Whisper STT)

@@ -6,6 +6,7 @@ import MusicVolumeControl from '../MusicVolumeControl';
 import CompanionEyes from '../CompanionEyes';
 import { useHighResArt } from '../../hooks/useHighResArt';
 import { useLyrics } from '../../hooks/useLyrics';
+import { useLyricsTranslation } from '../../hooks/useLyricsTranslation';
 import { extractCoverColor } from '../../lib/colorExtract';
 import { Icon } from '../icons';
 import './cinema-player.css';
@@ -221,6 +222,16 @@ export default function CinemaPlayer() {
     ? realLyricsData
     : (injectedLyrics || (realLyricsData?.notFound ? null : lastLyricsDataRef.current) || realLyricsData);
 
+  const {
+    displayLyricsData: translatedCinemaLyrics,
+    isTranslated,
+    isTranslating,
+    translateError,
+    canTranslate,
+    toggleTranslate,
+  } = useLyricsTranslation(media, effectiveLyrics);
+  const shownLyrics = (isTranslated && translatedCinemaLyrics) ? translatedCinemaLyrics : effectiveLyrics;
+
   const activeLineIndex = useMemo(() => {
     if (realActiveLineIndex >= 0 && (!injectedLyrics || (realLyricsData && realLyricsData.found))) {
       return realActiveLineIndex;
@@ -421,10 +432,10 @@ export default function CinemaPlayer() {
     } catch {}
   };
 
-  const lines = effectiveLyrics?.lines || [];
+  const lines = shownLyrics?.lines || [];
   const hasLyrics = lines.length > 0;
-  const isSynced = Boolean(effectiveLyrics?.isSynced ?? (lines.some((l) => l.timeMs != null || l.startTimeMs != null)));
-  const hasWordSync = Boolean(effectiveLyrics?.hasWordSync ?? (lines.some((l) => (l.syncType === 'word' || (!l.syncType && l.words)) && l.words && l.words.length > 0)));
+  const isSynced = Boolean(shownLyrics?.isSynced ?? (lines.some((l) => l.timeMs != null || l.startTimeMs != null)));
+  const hasWordSync = Boolean(shownLyrics?.hasWordSync ?? (lines.some((l) => (l.syncType === 'word' || (!l.syncType && l.words)) && l.words && l.words.length > 0)));
 
   const containerRef = useRef(null);
   const activeLineRef = useRef(null);
@@ -560,14 +571,43 @@ export default function CinemaPlayer() {
           <span className="cinema-brand__title">Cinema Mode</span>
         </div>
 
-        <button
-          type="button"
-          className="cinema-exit-btn"
-          onClick={() => window.island?.closeCinema?.()}
-          title="Exit Fullscreen (Esc)"
-        >
-          <span className="cinema-exit-kbd">Esc</span>
-        </button>
+        <div className="cinema-header__right">
+          {canTranslate && (
+            <button
+              type="button"
+              className={`cinema-translate-btn${isTranslated ? ' is-active' : ''}${isTranslating ? ' is-loading' : ''}`}
+              onClick={toggleTranslate}
+              disabled={isTranslating}
+              title={
+                translateError
+                  ? `Translate error: ${translateError}`
+                  : isTranslating
+                    ? 'Translating lyrics…'
+                    : isTranslated
+                      ? 'Show Original Lyrics'
+                      : 'Translate Lyrics to English'
+              }
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="m5 8 6 6" />
+                <path d="m4 14 6-6 2-3" />
+                <path d="M2 5h12" />
+                <path d="M7 2h1" />
+                <path d="m22 22-5-10-5 10" />
+                <path d="M14 18h6" />
+              </svg>
+              <span>{isTranslating ? 'Translating…' : isTranslated ? 'Original' : 'English'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="cinema-exit-btn"
+            onClick={() => window.island?.closeCinema?.()}
+            title="Exit Fullscreen (Esc)"
+          >
+            <span className="cinema-exit-kbd">Esc</span>
+          </button>
+        </div>
       </header>
 
       {/* 3. Main Split Stage */}

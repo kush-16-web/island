@@ -1722,6 +1722,33 @@ function wireIpc() {
       return geminiVoiceService.synthesizeSpeech(params);
     });
 
+    handle('lyrics:translate', async (params = {}) => {
+      const { title = '', artist = '', lines = [], targetLang = 'English' } = params || {};
+      const sample = (Array.isArray(lines) ? lines : []).slice(0, 6).map((l) => l?.text || '').join('|');
+      const cacheKey = `${String(title).trim().toLowerCase()}|${String(artist).trim().toLowerCase()}|${targetLang}|${lines.length}|${sample}`;
+
+      if (store) {
+        const cache = store.get('lyrics_translations_v1', {});
+        if (cache[cacheKey] && Array.isArray(cache[cacheKey].lines)) {
+          return { ok: true, lines: cache[cacheKey].lines, cached: true };
+        }
+      }
+
+      if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
+      const result = await geminiVoiceService.translateLyrics({ title, artist, lines, targetLang });
+
+      if (result?.ok && Array.isArray(result.lines) && store) {
+        const cache = store.get('lyrics_translations_v1', {});
+        const keys = Object.keys(cache);
+        if (keys.length >= 200) {
+          delete cache[keys[0]];
+        }
+        cache[cacheKey] = { lines: result.lines, cachedAt: Date.now() };
+        store.set('lyrics_translations_v1', cache);
+      }
+      return result;
+    });
+
     handle('gemini:get-status', () => {
       if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
       return { hasKey: geminiVoiceService.hasKey(), provider: 'gemini' };

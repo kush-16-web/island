@@ -99,16 +99,16 @@ void main() {
   float phaseB = -angle * 21.11349 * uDensity + uTime * 1.5;
   float phaseC = angle * 22.3991 * uDensity + uTime * 1.1;
   float phaseD = -angle * 18.0234 * uDensity + uTime * 1.1;
-  float strengthA = clamp(0.75 + 0.15 * sin(phaseA) + 0.2 * cos(phaseB), 0.0, 1.0);
-  float strengthB = clamp(0.75 + 0.15 * sin(phaseC) + 0.2 * cos(phaseD), 0.0, 1.0);
-  float widthA = abs(0.15 * 36.2214 * cos(phaseA) + 0.2 * 21.11349 * sin(phaseB)) * uDensity * slope;
-  float widthB = abs(0.15 * 22.3991 * cos(phaseC) + 0.2 * 18.0234 * sin(phaseD)) * uDensity * slope;
+  float strengthA = clamp(0.52 + 0.24 * sin(phaseA) + 0.24 * cos(phaseB), 0.0, 1.0);
+  float strengthB = clamp(0.52 + 0.24 * sin(phaseC) + 0.24 * cos(phaseD), 0.0, 1.0);
+  float widthA = abs(0.24 * 36.2214 * cos(phaseA) + 0.24 * 21.11349 * sin(phaseB)) * uDensity * slope;
+  float widthB = abs(0.24 * 22.3991 * cos(phaseC) + 0.24 * 18.0234 * sin(phaseD)) * uDensity * slope;
   float pulseA = uPulsating > 0.5 ? 0.8 + 0.2 * sin(uTime * 4.5) : 1.0;
   float pulseB = uPulsating > 0.5 ? 0.8 + 0.2 * sin(uTime * 3.3) : 1.0;
 
   // Luminous beam shafts floating atop a delicate atmospheric mist:
-  float beamShafts = envelope * (0.48 * shape(strengthA, widthA) * pulseA + 0.40 * shape(strengthB, widthB) * pulseB);
-  float ambientWash = envelope * 0.07; // Subtle mist only, keeping rays crisp and center clean
+  float beamShafts = envelope * (0.50 * shape(strengthA, widthA) * pulseA + 0.42 * shape(strengthB, widthB) * pulseB);
+  float ambientWash = envelope * 0.025; // Crisp dark gaps between rays, zero center fog
   float rayLight = ambientWash + beamShafts;
 
   // Concert Multi-Tone Beam Rig (Universal Continuous Per-Ray Frequency Split):
@@ -124,11 +124,9 @@ void main() {
   // uBands.w: High cymbals, acoustic transients, sparkle
   float rayCoord = (around / spreadNorm) * (uDensity * 5.5);
 
-  float wSub = 0.45 * (1.0 + sin(rayCoord * 1.0 + 0.0)) * smoothstep(0.12, 0.70, normAngle)
-             + 0.35 * exp(-pow(normAngle * 2.8, 2.0));
+  float wSub = 0.50 * (1.0 + sin(rayCoord * 1.0 + 0.0)) * smoothstep(0.08, 0.68, normAngle);
   float wLowMid = 0.50 * (1.0 + sin(rayCoord * 2.0 + 1.57));
-  float wVocals = exp(-pow(normAngle * 1.5, 2.0)) * 0.70 
-                + 0.30 * (0.5 + 0.5 * cos(rayCoord * 3.0));
+  float wVocals = 0.50 * (1.0 + cos(rayCoord * 3.0)) * (0.45 + 0.55 * exp(-pow(normAngle * 1.35, 2.0)));
   float wHighs = 0.45 * (1.0 + cos(rayCoord * 4.0 + 3.14159)) * (0.6 + 0.4 * sin(phaseC));
 
   float sumW = max(wSub + wLowMid + wVocals + wHighs, 1e-4);

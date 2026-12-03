@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, LayoutGroup } from 'framer-motion';
 import { formatTrackTime } from '../lib/format';
 import { useLyrics } from '../hooks/useLyrics';
+import { useLyricsTranslation } from '../hooks/useLyricsTranslation';
 import { useHighResArt } from '../hooks/useHighResArt';
 import { Art, Empty } from './bits';
 import { Icon } from './icons';
@@ -155,7 +156,15 @@ export default function NowPlaying({
 
   // Fetch and synchronize lyrics using current playback position
   const { lyricsData, loading, activeLineIndex, syncType, offsetMs } = useLyrics(media, displayPosition);
-  const activeLine = lyricsData?.lines && activeLineIndex >= 0 ? lyricsData.lines[activeLineIndex] : null;
+  const {
+    displayLyricsData,
+    isTranslated,
+    isTranslating,
+    translateError,
+    canTranslate,
+    toggleTranslate,
+  } = useLyricsTranslation(media, lyricsData);
+  const activeLine = displayLyricsData?.lines && activeLineIndex >= 0 ? displayLyricsData.lines[activeLineIndex] : null;
   const activeWordIndex = activeLine?.words && activeLine.words.length > 0
     ? activeLine.words.findIndex((w) => displayPosition >= w.startMs && displayPosition < w.endMs)
     : -1;
@@ -648,7 +657,7 @@ export default function NowPlaying({
               <FullLyrics
                 media={media}
                 displayArt={displayArt}
-                lyricsData={lyricsData}
+                lyricsData={displayLyricsData}
                 loading={loading}
                 activeLineIndex={activeLineIndex}
                 currentPositionMs={displayPosition}
@@ -771,7 +780,7 @@ export default function NowPlaying({
                     </div>
 
                     <MiniLyrics
-                      lyricsData={lyricsData}
+                      lyricsData={displayLyricsData}
                       loading={loading}
                       activeLineIndex={activeLineIndex}
                       currentPositionMs={displayPosition}
@@ -825,6 +834,39 @@ export default function NowPlaying({
                                 <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
                               </svg>
                             </button>
+
+                            {/* On-Demand Lyrics Translate Toggle */}
+                            {canTranslate && (
+                              <button
+                                type="button"
+                                className={`np__tab-pill np__tab-pill--translate${isTranslated ? ' is-active' : ''}${isTranslating ? ' is-loading' : ''}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleTranslate();
+                                }}
+                                disabled={isTranslating}
+                                title={
+                                  translateError
+                                    ? `Translate error: ${translateError}`
+                                    : isTranslating
+                                      ? 'Translating lyrics…'
+                                      : isTranslated
+                                        ? 'Show Original Lyrics'
+                                        : 'Translate Lyrics to English'
+                                }
+                                aria-label="Translate lyrics to English"
+                                aria-pressed={isTranslated}
+                              >
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d="m5 8 6 6" />
+                                  <path d="m4 14 6-6 2-3" />
+                                  <path d="M2 5h12" />
+                                  <path d="M7 2h1" />
+                                  <path d="m22 22-5-10-5 10" />
+                                  <path d="M14 18h6" />
+                                </svg>
+                              </button>
+                            )}
 
                             {/* Player Settings Button */}
                             <div className="np__lyrics-popover-anchor" ref={popoverRef}>

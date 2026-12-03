@@ -638,6 +638,102 @@ For normal conversation, NEVER include an [[ACTION:...]] tag.`;
       retryDelaySeconds: ttsRes.errorDetails?.retryDelaySeconds || (ttsRes.code === 429 ? 40 : null),
     };
   }
+
+  /**
+   * Translate full song lyrics into English (or targetLang) using whole-song context
+   * while preserving exact 1:1 line indices for time-synced playback.
+   */
+  async translateLyrics({ title = '', artist = '', lines = [], targetLang = 'English' }) {
+    if (!this.hasKey()) {
+      return { ok: false, error: 'GEMINI_API_KEY is not configured in .env.' };
+    }
+    if (!Array.isArray(lines) || lines.length === 0) {
+      return { ok: false, error: 'No lyric lines to translate.' };
+    }
+
+    const numbered = [];
+    const indexMap = [];
+    lines.forEach((line, idx) => {
+      const txt = String(line?.text || '').trim();
+      if (txt) {
+        const key = String(indexMap.length + 1);
+        indexMap.push({ origIdx: idx, key, txt });
+        numbered.push(`${key}: ${txt}`);
+      }
+    });
+
+    if (numbered.length === 0) {
+      return { ok: false, error: 'No non-empty lyric lines to translate.' };
+    }
+
+    const systemPrompt = [
+      `You are an expert song-lyric translator.`,
+      `Translate the song lyrics into natural, accurate ${targetLang} using the FULL song context so idioms, slang, and metaphors keep their true original meaning.`,
+      `Rules:`,
+      `1. Return ONLY a JSON object mapping each string line number ("1", "2", ...) to its translated line.`,
+      `2. Keep exact 1:1 line alignment — NEVER merge, split, skip, or add lines.`,
+      `3. If a line is already in ${targetLang}, a proper noun, or a vocal ad-lib (like "ooh", "yeah", "la la"), keep it natural/unchanged.`,
+      `4. Do not add notes, romanization, or explanations.`,
+    ].join('\n');
+
+    const userPrompt = [
+      `Song: ${title || 'Unknown'}`,
+      `Artist: ${artist || 'Unknown'}`,
+      ``,
+      `Lyrics:`,
+      numbered.join('\n'),
+    ].join('\n');
+
+    const payload = {
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: 'application/json',
+      },
+    };
+
+    const models = ['gemini-2.5-flash', 'gemini-3.5-flash'];
+    let lastErr = null;
+    for (const model of models) {
+      const res = await this._postJson(
+        `/v1beta/models/${model}:generateContent`,
+        payload,
+        { model, callType: 'lyrics-translate' }
+      );
+      if (res.ok) {
+        const rawText = res.data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+        try {
+          const parsed = JSON.parse(cleaned);
+          const translatedLines = lines.map((l) => ({
+            timeMs: l.timeMs,
+            text: l.text,
+          }));
+          for (const item of indexMap) {
+            const tr = parsed && typeof parsed[item.key] === 'string' ? parsed[item.key].trim() : '';
+            if (tr) {
+              translatedLines[item.origIdx].text = tr;
+            }
+          }
+          return {
+            ok: true,
+            lines: translatedLines,
+            model,
+            usage: res.usage || null,
+          };
+        } catch (parseErr) {
+          lastErr = `Invalid translation JSON: ${parseErr.message}`;
+        }
+      } else {
+        lastErr = res.error || `HTTP ${res.code}`;
+        // Don't retry another model on quota/auth errors
+        if (res.code === 401 || res.code === 403 || res.code === 429) break;
+      }
+    }
+
+    return { ok: false, error: lastErr || 'Translation failed.' };
+  }
 }
 
 module.exports = { GeminiVoiceService };

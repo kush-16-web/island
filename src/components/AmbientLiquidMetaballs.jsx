@@ -245,12 +245,12 @@ export default function AmbientLiquidMetaballs({
         const bassPeak = (tick._bassPeak = Math.max(0.08, currentBass > (tick._bassPeak || 0.08)
           ? (tick._bassPeak || 0.08) + (currentBass - (tick._bassPeak || 0.08)) * 0.25
           : (tick._bassPeak || 0.08) * 0.996));
-        const midPeak = (tick._midPeak = Math.max(0.06, currentMid > (tick._midPeak || 0.06)
-          ? (tick._midPeak || 0.06) + (currentMid - (tick._midPeak || 0.06)) * 0.25
-          : (tick._midPeak || 0.06) * 0.996));
-        const highPeak = (tick._highPeak = Math.max(0.05, currentHigh > (tick._highPeak || 0.05)
-          ? (tick._highPeak || 0.05) + (currentHigh - (tick._highPeak || 0.05)) * 0.25
-          : (tick._highPeak || 0.05) * 0.996));
+        const midPeak = (tick._midPeak = Math.max(0.12, currentMid > (tick._midPeak || 0.12)
+          ? (tick._midPeak || 0.12) + (currentMid - (tick._midPeak || 0.12)) * 0.25
+          : (tick._midPeak || 0.12) * 0.996));
+        const highPeak = (tick._highPeak = Math.max(0.09, currentHigh > (tick._highPeak || 0.09)
+          ? (tick._highPeak || 0.09) + (currentHigh - (tick._highPeak || 0.09)) * 0.25
+          : (tick._highPeak || 0.09) * 0.996));
 
         // Onset transients measured relative to dynamic audio floor
         const subOnset = Math.max(0, currentSubBass - subBassBaseline);
@@ -313,7 +313,7 @@ export default function AmbientLiquidMetaballs({
         // Universal Acoustic Multi-Tone Frequency Bands (Perceptual < 1.0 compression + AGC):
         const bSub = Math.min(1.0, Math.pow(normSub, 0.82) * 0.90 + subOnset * 1.25);
         const bBass = Math.min(1.0, Math.pow(normBass, 0.82) * 0.88 + bassOnset * 1.1);
-        const bVocals = Math.min(1.0, Math.pow(normMid, 0.78) * 0.92 + midOnset * 1.25);
+        const bVocals = Math.min(1.0, Math.pow(normMid, 0.85) * 0.72 + midOnset * 1.55);
         const bHighs = Math.min(1.0, Math.pow(normHigh, 0.78) * 0.88 + highOnset * 1.1);
 
         // If audio stream is silent/idle, smoothly blend with organic ambient wave
