@@ -52,6 +52,8 @@ uniform vec2 uIntro;
 uniform float uLight;
 uniform float uOpacity;
 uniform vec4 uBands;
+uniform vec4 uVoicesA;
+uniform vec2 uVoicesB;
 out vec4 fragColor;
 
 float hash(vec2 p) {
@@ -146,7 +148,25 @@ void main() {
   // 72% distinct per-ray instrument articulation + 28% cohesive ambient stage wash:
   float finalTone = mix(sharedTone, distinctTone, 0.72);
 
-  rayLight *= finalTone;
+  // Polyphonic Coolest-Channel Transient Routing (6 independent ray-finger voices):
+  // Keeps normal 90% behavior intact while routing rapid back-to-back hits to cooled-down rays.
+  float sv0 = pow(0.5 + 0.5 * cos(rayCoord * 0.55 - 0.0000), 3.0);
+  float sv1 = pow(0.5 + 0.5 * cos(rayCoord * 0.55 - 1.0472), 3.0);
+  float sv2 = pow(0.5 + 0.5 * cos(rayCoord * 0.55 - 2.0944), 3.0);
+  float sv3 = pow(0.5 + 0.5 * cos(rayCoord * 0.55 - 3.1416), 3.0);
+  float sv4 = pow(0.5 + 0.5 * cos(rayCoord * 0.55 - 4.1888), 3.0);
+  float sv5 = pow(0.5 + 0.5 * cos(rayCoord * 0.55 - 5.2360), 3.0);
+  float svSum = max(sv0 + sv1 + sv2 + sv3 + sv4 + sv5, 1e-4);
+  float voiceBoost = (
+    sv0 * uVoicesA.x +
+    sv1 * uVoicesA.y +
+    sv2 * uVoicesA.z +
+    sv3 * uVoicesA.w +
+    sv4 * uVoicesB.x +
+    sv5 * uVoicesB.y
+  ) / svSum;
+
+  rayLight *= finalTone * (0.94 + voiceBoost * 0.48);
 
   if (uHaze > 0.0) {
     vec2 drift = vec2(around * 2.2 + uTime * 0.035, depth * 2.6 - uTime * 0.11);
@@ -368,6 +388,9 @@ const CoreLightRays = ({
     let smoothSwayAmp = 0.028;
     let motorizedPhase = 0;
     const smoothBands = new Float32Array([0.25, 0.25, 0.28, 0.1]);
+    const voiceSlots = new Float32Array(6);
+    let lastVoiceTriggerAt = 0;
+    let voiceFlip = 0;
     let raf = 0;
     let last = 0;
     let visible = true;
@@ -450,11 +473,38 @@ const CoreLightRays = ({
       // Dynamic release: sub-bass/drums (i === 0) release rapidly (85ms) into an acoustic trough
       // so rapid consecutive beats ("dum dum dum") strike with equal power, while vocals (i === 2) breathe smoothly (160ms).
       const targetBands = s.bands || [0.25, 0.25, 0.28, 0.1];
+      let maxDelta = 0;
+      let domBand = 2;
       for (let i = 0; i < 4; i++) {
         const target = targetBands[i] ?? 0.25;
+        const delta = target - smoothBands[i];
+        if (delta > maxDelta) {
+          maxDelta = delta;
+          domBand = i;
+        }
         const decayTau = i === 0 ? 0.085 : i === 1 ? 0.10 : i === 2 ? 0.115 : 0.085;
         const rate = target > smoothBands[i] ? (1 - Math.exp(-dt / 0.035)) : (1 - Math.exp(-dt / decayTau));
         smoothBands[i] += (target - smoothBands[i]) * rate;
+      }
+
+      // Coolest-channel transient routing:
+      // Only routes to the coolest slot when the natural slot hasn't cooled down yet (> 0.56).
+      const vDecay = Math.exp(-dt / 0.17);
+      for (let i = 0; i < 6; i++) voiceSlots[i] *= vDecay;
+      if (maxDelta > 0.085 && (now - lastVoiceTriggerAt) > 80) {
+        const preferredPairs = [[0, 5], [1, 4], [2, 3], [3, 1]];
+        const pair = preferredPairs[domBand] || [2, 3];
+        let chosen = pair[voiceFlip % 2];
+        voiceFlip++;
+        if (voiceSlots[chosen] > 0.56) {
+          let coolestIdx = 0;
+          for (let i = 1; i < 6; i++) {
+            if (voiceSlots[i] < voiceSlots[coolestIdx]) coolestIdx = i;
+          }
+          chosen = coolestIdx;
+        }
+        voiceSlots[chosen] = Math.min(1.0, Math.max(voiceSlots[chosen], 0.58 + maxDelta * 1.9));
+        lastVoiceTriggerAt = now;
       }
 
       // Silky smooth concert stage lighting interpolation (eliminates twitching/shaking)
@@ -526,6 +576,8 @@ const CoreLightRays = ({
       gl.uniform2f(u.uIntro, eased * 3.5, smoother(opening / 0.5));
       gl.uniform1f(u.uLight, s.light ? 1 : 0);
       gl.uniform4f(u.uBands, smoothBands[0], smoothBands[1], smoothBands[2], smoothBands[3]);
+      gl.uniform4f(u.uVoicesA, voiceSlots[0], voiceSlots[1], voiceSlots[2], voiceSlots[3]);
+      gl.uniform2f(u.uVoicesB, voiceSlots[4], voiceSlots[5]);
       gl.uniform1f(u.uOpacity, s.opacity);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
