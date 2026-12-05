@@ -3,26 +3,138 @@ import Titlebar from '../common/Titlebar';
 import { useThemeMode } from '../common/useThemeMode';
 import { useWindowState } from '../common/useWindowState';
 import { Icon } from '../icons';
+import CompanionEyes from '../CompanionEyes';
 import islandIconHero from '../../assets/island-icon-64.png';
 import WeatherCard from '../structured/WeatherCard';
-import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
+import { getAssistantName } from '../../lib/assistant';
+import { copyTextReliable, openExternalUrl, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import '../common/quiet-glass.css';
 import './workspace.css';
 
-function renderFormattedText(text) {
-  const lines = parseFormattedChatLines(text);
-  if (lines.length === 0) return null;
-  return lines.map((segments, lineIdx) => (
-    <span key={lineIdx}>
-      {segments.map((seg, segIdx) => {
-        if (seg.type === 'bold') return <strong key={segIdx}>{seg.value}</strong>;
-        if (seg.type === 'italic') return <em key={segIdx}>{seg.value}</em>;
-        if (seg.type === 'code') return <code key={segIdx} style={{ background: 'rgba(255,255,255,0.1)', borderRadius: 5, padding: '1px 5px', fontFamily: 'ui-monospace, monospace', fontSize: 12.5 }}>{seg.value}</code>;
-        return seg.value;
-      })}
-      {lineIdx < lines.length - 1 ? '\n' : null}
-    </span>
-  ));
+const WORKSPACE_CHATS_KEY = 'island_workspace_chats';
+
+function loadSavedChats() {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_CHATS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderInlineSegments(text) {
+  const linkSplit = String(text || '').split(/(\[[^\]]+\]\(https?:\/\/[^)]+\))/g);
+  return linkSplit.map((chunk, idx) => {
+    const m = chunk.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+    if (m) {
+      return (
+        <a
+          key={idx}
+          href={m[2]}
+          className="ws-md-link"
+          onClick={(e) => {
+            e.preventDefault();
+            openExternalUrl(m[2]);
+          }}
+        >
+          {m[1]}
+        </a>
+      );
+    }
+    const lines = parseFormattedChatLines(chunk);
+    return lines.map((segments, lineIdx) => (
+      <span key={`${idx}-${lineIdx}`}>
+        {segments.map((seg, segIdx) => {
+          if (seg.type === 'bold') return <strong key={segIdx}>{seg.value}</strong>;
+          if (seg.type === 'italic') return <em key={segIdx}>{seg.value}</em>;
+          if (seg.type === 'code') return <code key={segIdx} style={{ background: 'rgba(255,255,255,0.1)', borderRadius: 5, padding: '1px 5px', fontFamily: 'ui-monospace, monospace', fontSize: 12.5 }}>{seg.value}</code>;
+          return seg.value;
+        })}
+        {lineIdx < lines.length - 1 ? '\n' : null}
+      </span>
+    ));
+  });
+}
+
+function renderRichMarkdown(text) {
+  if (!text) return null;
+  const blocks = String(text).split(/(```[\s\S]*?```)/g);
+  const elements = [];
+
+  blocks.forEach((block, bIdx) => {
+    if (block.startsWith('```') && block.endsWith('```')) {
+      const inner = block.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '');
+      elements.push(
+        <pre key={`code-${bIdx}`} className="ws-md-codeblock">
+          {inner.trimEnd()}
+        </pre>
+      );
+      return;
+    }
+
+    const lines = block.split('\n');
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+
+      // Detect Markdown table (header row + separator row)
+      if (
+        line.trim().startsWith('|') &&
+        i + 1 < lines.length &&
+        /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])
+      ) {
+        const parseRow = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+        const headers = parseRow(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          rows.push(parseRow(lines[i]));
+          i += 1;
+        }
+        elements.push(
+          <div key={`tbl-${bIdx}-${i}`} className="ws-md-table-wrap">
+            <table className="ws-md-table">
+              <thead>
+                <tr>{headers.map((h, hi) => <th key={hi}>{renderInlineSegments(h)}</th>)}</tr>
+              </thead>
+              <tbody>
+                {rows.map((row, ri) => (
+                  <tr key={ri}>{row.map((cell, ci) => <td key={ci}>{renderInlineSegments(cell)}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        continue;
+      }
+
+      // Headings (### / ## / #)
+      const hMatch = line.match(/^\s*#{1,3}\s+(.+)$/);
+      if (hMatch) {
+        elements.push(<div key={`h-${bIdx}-${i}`} className="ws-md-h">{renderInlineSegments(hMatch[1])}</div>);
+        i += 1;
+        continue;
+      }
+
+      // Accumulate normal text lines
+      const paraLines = [];
+      while (
+        i < lines.length &&
+        !lines[i].match(/^\s*#{1,3}\s+/) &&
+        !(lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1]))
+      ) {
+        paraLines.push(lines[i]);
+        i += 1;
+      }
+      const joined = paraLines.join('\n').trim();
+      if (joined) {
+        elements.push(<div key={`p-${bIdx}-${i}`}>{renderInlineSegments(joined)}</div>);
+      }
+    }
+  });
+
+  return elements;
 }
 
 /**
@@ -40,6 +152,12 @@ function renderFormattedText(text) {
 export default function WorkspaceApp() {
   const { accentColor, isDynamic, hasAlbumColor, windowStyle } = useThemeMode();
   const { isMaximized, isTransitioning, toggleMaximize } = useWindowState();
+  const [assistantName, setAssistantName] = useState(() => getAssistantName());
+  const [savedChats, setSavedChats] = useState(loadSavedChats);
+  const [activeChatId, setActiveChatId] = useState(() => `chat_${Date.now()}`);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [webSearchOn, setWebSearchOn] = useState(false);
+  const [activeSources, setActiveSources] = useState(null);
   const [inputText, setInputText] = useState('');
   const [messages, setMessages] = useState(() => {
     try {
@@ -58,6 +176,26 @@ export default function WorkspaceApp() {
   const [isRecording, setIsRecording] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
+
+  useEffect(() => {
+    const onNameChange = () => setAssistantName(getAssistantName());
+    window.addEventListener('island:assistant-changed', onNameChange);
+    return () => window.removeEventListener('island:assistant-changed', onNameChange);
+  }, []);
+
+  // Persist current chat into sidebar history whenever a turn finishes
+  useEffect(() => {
+    const clean = messages.filter((m) => !m.streaming && m.text);
+    if (clean.length === 0) return;
+    const firstUser = clean.find((m) => m.role === 'user');
+    const title = (firstUser?.text || 'New Chat').slice(0, 42);
+    setSavedChats((prev) => {
+      const without = prev.filter((c) => c.id !== activeChatId);
+      const updated = [{ id: activeChatId, title, messages: clean.slice(-30), updatedAt: Date.now() }, ...without].slice(0, 30);
+      try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(updated)); } catch {}
+      return updated;
+    });
+  }, [messages, activeChatId]);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('island_sidebar_collapsed') !== 'true';
@@ -115,9 +253,11 @@ export default function WorkspaceApp() {
   };
 
   const handleNewChat = () => {
+    setActiveChatId(`chat_${Date.now()}`);
     setInputText('');
     setMessages([]);
     setAttachedImage(null);
+    setActiveSources(null);
     setChatError(null);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -187,6 +327,7 @@ export default function WorkspaceApp() {
         text: userMsg.text,
         history: messages,
         image: pendingImg,
+        webSearch: webSearchOn,
         onToken: (fullText) => {
           setMessages((prev) =>
             prev.map((m) => (m.id === streamMsgId ? { ...m, text: fullText } : m))
@@ -194,10 +335,11 @@ export default function WorkspaceApp() {
         },
       });
       if (res?.ok && res.reply) {
+        const msgSources = Array.isArray(res.sources) && res.sources.length > 0 ? res.sources : null;
         setMessages((prev) =>
           prev.map((m) =>
             m.id === streamMsgId
-              ? { ...m, text: res.reply, model: res.model, weather: res.weather || null, streaming: false }
+              ? { ...m, text: res.reply, model: res.model, weather: res.weather || null, sources: msgSources, streaming: false }
               : m
           )
         );
@@ -290,11 +432,15 @@ export default function WorkspaceApp() {
       style={windowStyle}
     >
       <Titlebar
-        title="Island AI"
-        subtitle={hasAlbumColor ? 'Dynamic' : ''}
+        title={assistantName}
         accentColor={accentColor}
         isDynamic={hasAlbumColor}
-        leftAction={!sidebarOpen ? titlebarToggle : null}
+        leftAction={(
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {titlebarToggle}
+            <CompanionEyes size="sm" mood={isBusy ? 'thinking' : 'idle'} />
+          </div>
+        )}
         isMaximized={isMaximized}
         onToggleMaximize={toggleMaximize}
       />
@@ -312,6 +458,7 @@ export default function WorkspaceApp() {
               className="workspace-sidebar__new-chat-btn"
               onClick={handleNewChat}
               title="Start a new dialogue"
+              style={{ flex: 1 }}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <line x1="12" y1="5" x2="12" y2="19" />
@@ -319,26 +466,76 @@ export default function WorkspaceApp() {
               </svg>
               <span>New Chat</span>
             </button>
+          </div>
 
-            <button
-              type="button"
-              className="workspace-sidebar__toggle-btn"
-              onClick={toggleSidebar}
-              title="Collapse sidebar"
-              aria-label="Collapse sidebar"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect width="18" height="18" x="3" y="3" rx="2" />
-                <path d="M9 3v18" />
-              </svg>
-            </button>
+          <div className="workspace-sidebar__search-wrap">
+            <input
+              type="text"
+              className="workspace-sidebar__search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search chats…"
+              aria-label="Search conversations"
+            />
           </div>
 
           <div className="workspace-sidebar__content">
-            <div className="workspace-sidebar__empty">
-              <span className="workspace-sidebar__empty-label">No conversations yet</span>
-              <span className="workspace-sidebar__empty-sub">Saved chats will appear here</span>
-            </div>
+            {(() => {
+              const q = searchQuery.trim().toLowerCase();
+              const filtered = q
+                ? savedChats.filter((c) => c.title.toLowerCase().includes(q))
+                : savedChats;
+              if (filtered.length === 0) {
+                return (
+                  <div className="workspace-sidebar__empty">
+                    <span className="workspace-sidebar__empty-label">{q ? 'No matches' : 'No conversations yet'}</span>
+                    <span className="workspace-sidebar__empty-sub">{q ? 'Try a different keyword' : 'Saved chats will appear here'}</span>
+                  </div>
+                );
+              }
+              return (
+                <div className="workspace-sidebar__list">
+                  {filtered.map((c) => (
+                    <div
+                      key={c.id}
+                      className={`workspace-sidebar__item${c.id === activeChatId ? ' is-active' : ''}`}
+                      onClick={() => {
+                        setActiveChatId(c.id);
+                        setMessages(c.messages || []);
+                        setActiveSources(null);
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          setActiveChatId(c.id);
+                          setMessages(c.messages || []);
+                          setActiveSources(null);
+                        }
+                      }}
+                    >
+                      <span className="workspace-sidebar__item-title">{c.title}</span>
+                      <button
+                        type="button"
+                        className="workspace-sidebar__item-del"
+                        title="Delete chat"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSavedChats((prev) => {
+                            const next = prev.filter((item) => item.id !== c.id);
+                            try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(next)); } catch {}
+                            return next;
+                          });
+                          if (c.id === activeChatId) handleNewChat();
+                        }}
+                      >
+                        <Icon.Close width={11} height={11} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         </aside>
 
@@ -397,7 +594,7 @@ export default function WorkspaceApp() {
                             <span />
                           </div>
                         ) : (
-                          renderFormattedText(msg.text)
+                          renderRichMarkdown(msg.text)
                         )}
                       </div>
                       {!msg.streaming && msg.text && (
@@ -453,6 +650,17 @@ export default function WorkspaceApp() {
                             )}
                             <span>{speakingMsgId === msg.id ? 'Stop' : 'Speak'}</span>
                           </button>
+                          {msg.sources && msg.sources.length > 0 && (
+                            <button
+                              type="button"
+                              className={`workspace-sources-pill${activeSources === msg.sources ? ' is-active' : ''}`}
+                              onClick={() => setActiveSources((cur) => (cur === msg.sources ? null : msg.sources))}
+                              title="View reference sources"
+                            >
+                              <span>Sources ({msg.sources.length})</span>
+                              <span>›</span>
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -526,6 +734,21 @@ export default function WorkspaceApp() {
                 <button
                   type="button"
                   className="workspace-composer__action-btn"
+                  onClick={() => setWebSearchOn((w) => !w)}
+                  title={webSearchOn ? 'Web Sources ON (uses Gemini Search)' : 'Web Sources OFF (fast Groq chat)'}
+                  aria-label="Toggle Web Sources"
+                  style={webSearchOn ? { color: '#93c5fd', background: 'rgba(147, 197, 253, 0.14)' } : undefined}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="2" y1="12" x2="22" y2="12" />
+                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                  </svg>
+                </button>
+
+                <button
+                  type="button"
+                  className="workspace-composer__action-btn"
                   onClick={handleTriggerVoice}
                   title={isRecording ? 'Stop & send voice' : 'Voice message (Whisper)'}
                   aria-label="Voice message"
@@ -551,6 +774,34 @@ export default function WorkspaceApp() {
             </div>
           </div>
         </main>
+
+        {activeSources && activeSources.length > 0 && (
+          <aside className="workspace-sources-drawer" aria-label="Reference Sources">
+            <div className="workspace-sources-drawer__head">
+              <span>Sources ({activeSources.length})</span>
+              <button
+                type="button"
+                className="workspace-composer__action-btn"
+                onClick={() => setActiveSources(null)}
+                aria-label="Close sources"
+              >
+                <Icon.Close width={13} height={13} />
+              </button>
+            </div>
+            {activeSources.map((src, i) => (
+              <button
+                key={`${src.url}-${i}`}
+                type="button"
+                className="workspace-source-card"
+                onClick={() => openExternalUrl(src.url)}
+                title={src.url}
+              >
+                <span className="workspace-source-card__domain">{src.domain || 'Web'}</span>
+                <span className="workspace-source-card__title">{src.title}</span>
+              </button>
+            ))}
+          </aside>
+        )}
       </div>
     </div>
   );

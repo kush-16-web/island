@@ -748,6 +748,7 @@ For normal conversation, NEVER include an [[ACTION:...]] tag.`;
     assistantName = 'Island',
     userName = 'Friend',
     islandContext = null,
+    webSearch = false,
   }) {
     if (!this.hasKey()) {
       return { ok: false, error: 'GEMINI_API_KEY is not configured in .env.', code: 'NO_KEY' };
@@ -789,7 +790,8 @@ For normal conversation, NEVER include an [[ACTION:...]] tag.`;
         }],
       },
       contents,
-      generationConfig: { temperature: 0.6, maxOutputTokens: 900 },
+      ...(webSearch ? { tools: [{ google_search: {} }] } : {}),
+      generationConfig: { temperature: 0.6, maxOutputTokens: 1400 },
     };
 
     const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
@@ -798,14 +800,35 @@ For normal conversation, NEVER include an [[ACTION:...]] tag.`;
       const res = await this._postJson(
         `/v1beta/models/${model}:generateContent`,
         payload,
-        { model, callType: 'chat', timeoutMs: 25000 }
+        { model, callType: webSearch ? 'chat-web' : 'chat', timeoutMs: 25000 }
       );
       if (res.ok) {
-        const reply = res.data?.candidates?.[0]?.content?.parts
+        const candidate = res.data?.candidates?.[0];
+        const reply = candidate?.content?.parts
           ?.map((p) => p?.text || '')
           .join('')
           .trim() || '';
-        return { ok: true, reply, model, provider: 'gemini' };
+
+        // Extract real verified URLs from Google Search grounding metadata
+        const rawChunks = candidate?.groundingMetadata?.groundingChunks || [];
+        const seenUrls = new Set();
+        const sources = [];
+        for (const ch of rawChunks) {
+          const url = ch?.web?.uri;
+          if (!url || seenUrls.has(url)) continue;
+          seenUrls.add(url);
+          let domain = '';
+          try {
+            domain = new URL(url).hostname.replace(/^www\./, '');
+          } catch {}
+          sources.push({
+            title: ch?.web?.title || domain || 'Source',
+            url,
+            domain,
+          });
+        }
+
+        return { ok: true, reply, model, provider: 'gemini', sources };
       }
       lastErr = res.error || `HTTP ${res.code}`;
       if (res.code === 401 || res.code === 403 || res.code === 429) break;

@@ -74,7 +74,7 @@
 
 /* Collapsible Left Sidebar (190px) */
 .workspace-sidebar {
-  width: 190px;
+  width: 240px;
   background: rgba(255, 255, 255, 0.02);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
@@ -386,6 +386,216 @@
 .workspace-msg-ai__action-btn.is-active {
   background: rgba(255, 255, 255, 0.07);
   color: rgba(255, 255, 255, 0.92);
+}
+
+/* Sidebar Search & History Items */
+.workspace-sidebar__search-wrap {
+  padding: 0 10px 8px;
+}
+
+.workspace-sidebar__search {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.9);
+  outline: none;
+}
+
+.workspace-sidebar__search:focus {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.workspace-sidebar__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+}
+
+.workspace-sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 12.5px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.workspace-sidebar__item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+
+.workspace-sidebar__item.is-active {
+  background: rgba(255, 255, 255, 0.10);
+  color: #fff;
+}
+
+.workspace-sidebar__item-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-sidebar__item-del {
+  opacity: 0;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+}
+
+.workspace-sidebar__item:hover .workspace-sidebar__item-del {
+  opacity: 1;
+}
+
+/* Rich Markdown: Tables, Headings, Code Blocks, Links */
+.ws-md-h {
+  font-weight: 600;
+  color: #fff;
+  margin: 10px 0 4px;
+  font-size: 14.5px;
+}
+
+.ws-md-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  margin: 8px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.ws-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.ws-md-table th,
+.ws-md-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.ws-md-table th {
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ws-md-table tr:last-child td {
+  border-bottom: none;
+}
+
+.ws-md-codeblock {
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.48;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.ws-md-link {
+  color: #93c5fd;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* Sources Pill & Right/Side Drawer */
+.workspace-sources-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.workspace-sources-pill:hover,
+.workspace-sources-pill.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.workspace-sources-drawer {
+  width: 270px;
+  flex-shrink: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.workspace-sources-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.workspace-source-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.workspace-source-card:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.workspace-source-card__domain {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.5);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.workspace-source-card__title {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.92);
+  line-height: 1.35;
 }
 
 /* Fluid Maximized Layout Adaptation (180–220ms restrained transition) */

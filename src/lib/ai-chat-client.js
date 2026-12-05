@@ -90,7 +90,7 @@ export function readImageFileAsAttachment(file) {
   });
 }
 
-export async function sendChatMessage({ text, history = [], image = null, _context = null }) {
+export async function sendChatMessage({ text, history = [], image = null, webSearch = false, _context = null }) {
   const preferredProvider = localStorage.getItem('island_chat_provider') || 'groq';
   const groqModel = localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-20b';
   const language = localStorage.getItem('island_speech_language') || 'en';
@@ -131,11 +131,14 @@ export async function sendChatMessage({ text, history = [], image = null, _conte
       imageBase64: image?.base64 || null,
       imageMimeType: image?.mimeType || 'image/png',
       islandContext,
+      webSearch,
     });
   };
 
-  const primary = preferredProvider === 'gemini' ? tryGemini : tryGroq;
-  const fallback = preferredProvider === 'gemini' ? tryGroq : tryGemini;
+  // Only route to Gemini when Web Search is explicitly toggled ON (or user chose Gemini)
+  const useGeminiFirst = webSearch || preferredProvider === 'gemini';
+  const primary = useGeminiFirst ? tryGemini : tryGroq;
+  const fallback = useGeminiFirst ? tryGroq : tryGemini;
 
   const res = await primary();
   if (res?.ok && res.reply) return { ...res, weather: weatherCard };
@@ -146,7 +149,7 @@ export async function sendChatMessage({ text, history = [], image = null, _conte
   return res?.error ? res : (fb || { ok: false, error: 'No AI provider responded. Check .env keys.' });
 }
 
-export async function sendChatMessageStream({ text, history = [], image = null, onToken = null }) {
+export async function sendChatMessageStream({ text, history = [], image = null, webSearch = false, onToken = null }) {
   const preferredProvider = localStorage.getItem('island_chat_provider') || 'groq';
   const groqModel = localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-20b';
   const language = localStorage.getItem('island_speech_language') || 'en';
@@ -160,7 +163,7 @@ export async function sendChatMessageStream({ text, history = [], image = null, 
     .slice(-8)
     .map((m) => ({ role: m.role, text: m.text }));
 
-  if (!image && preferredProvider !== 'gemini' && window.island?.groq?.chatStream && window.island?.on) {
+  if (!image && !webSearch && preferredProvider !== 'gemini' && window.island?.groq?.chatStream && window.island?.on) {
     const streamId = `ask_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const unsub = window.island.on('groq:stream-token', (ev) => {
       if (ev?.streamId === streamId && typeof ev.fullText === 'string') {
@@ -188,7 +191,20 @@ export async function sendChatMessageStream({ text, history = [], image = null, 
     }
   }
 
-  return sendChatMessage({ text, history, image, _context: ctx });
+  return sendChatMessage({ text, history, image, webSearch, _context: ctx });
+}
+
+export function openExternalUrl(url) {
+  if (!url) return;
+  try {
+    if (window.island?.openExternal) {
+      window.island.openExternal(url);
+      return;
+    }
+  } catch {}
+  try {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  } catch {}
 }
 
 export function stopSpeakingText() {
