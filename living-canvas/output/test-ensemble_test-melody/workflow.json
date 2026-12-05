@@ -24,7 +24,7 @@
         ],
         "sampler_name": "euler_ancestral",
         "scheduler": "karras",
-        "seed": 764137624,
+        "seed": 911621886,
         "steps": 30
       }
     },

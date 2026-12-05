@@ -119,101 +119,124 @@ const FRAGMENT_SHADER = /* glsl */ `
     }
   }
 
-  // 2. Night Sky Gradient (Deep Midnight-Sapphire with subtle horizon depth)
-  vec3 getNightSky(float h) {
-    vec3 zenithNight = vec3(0.018, 0.030, 0.072);
-    vec3 midNight = vec3(0.042, 0.068, 0.148);
-    vec3 horizonNight = vec3(0.088, 0.128, 0.245);
-    return mix(mix(horizonNight, midNight, smoothstep(0.0, 0.45, h)), zenithNight, smoothstep(0.40, 1.0, h));
+  // 2. Night Sky Gradient (Deep iOS Midnight-Sapphire with subtle airglow & horizon depth)
+  vec3 getNightSky(vec2 uv, float h) {
+    vec3 zenithNight = vec3(0.016, 0.032, 0.088);
+    vec3 midNight = vec3(0.045, 0.082, 0.195);
+    vec3 horizonNight = vec3(0.105, 0.165, 0.315);
+    vec3 base = mix(mix(horizonNight, midNight, smoothstep(0.0, 0.48, h)), zenithNight, smoothstep(0.42, 1.0, h));
+
+    // Subtle diagonal Milky Way / atmospheric airglow band (zero extra textures)
+    float bandAxis = (uv.x * 0.65 + uv.y * 0.85) - 0.72;
+    float band = exp(-bandAxis * bandAxis * 14.0) * smoothstep(0.15, 0.85, h);
+    float bandWave = sin(uv.x * 9.0 + uv.y * 5.0) * 0.5 + 0.5;
+    base += vec3(0.032, 0.052, 0.115) * band * (0.65 + 0.35 * bandWave);
+    return base;
   }
 
-  // 3. Layered Multi-Scale Procedural Starfield
-  float getStars(vec2 uv, float aspect) {
-    float stars = 0.0;
+  // 3. Natural Sparse Jittered Starfield (varied size, brightness, warm/cool color tint)
+  vec3 getStars(vec2 uv, float aspect) {
+    vec3 stars = vec3(0.0);
 
-    // Primary crisp stars
-    vec2 p1 = uv * vec2(aspect * 88.0, 88.0);
+    // Layer 1: Sparse prominent anchor stars with sub-cell jitter (no rigid grid)
+    vec2 p1 = uv * vec2(aspect * 22.0, 22.0);
     vec2 ip1 = floor(p1);
     vec2 fp1 = fract(p1) - 0.5;
     float h1 = hash21(ip1);
-    if (h1 > 0.915) {
-      float twinkle = sin(uTime * 0.0018 * (h1 * 4.0 + 1.0) + h1 * 6.28) * 0.22 + 0.78;
-      float r1 = mix(0.045, 0.095, fract(h1 * 17.3));
-      stars += smoothstep(r1, 0.0, length(fp1)) * twinkle;
+    if (h1 > 0.84) {
+      vec2 jitter1 = vec2(hash21(ip1 + 13.7), hash21(ip1 + 41.3)) - 0.5;
+      float d1 = length(fp1 - jitter1 * 0.58);
+      float twinkle1 = sin(uTime * 0.0016 * (h1 * 3.5 + 1.0) + h1 * 12.56) * 0.20 + 0.80;
+      float core1 = smoothstep(0.052, 0.0, d1);
+      float glow1 = exp(-d1 * 28.0) * 0.25;
+      vec3 tint1 = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.93, 0.82), fract(h1 * 23.1));
+      stars += tint1 * (core1 + glow1) * twinkle1 * mix(0.45, 1.0, fract(h1 * 7.3));
     }
 
-    // Secondary subtle background star dust
-    vec2 p2 = uv * vec2(aspect * 165.0, 165.0) + 19.7;
+    // Layer 2: Medium/faint background stars (jittered, soft)
+    vec2 p2 = uv * vec2(aspect * 46.0, 46.0) + 17.3;
     vec2 ip2 = floor(p2);
     vec2 fp2 = fract(p2) - 0.5;
     float h2 = hash21(ip2);
-    if (h2 > 0.935) {
-      float twinkle2 = sin(uTime * 0.0012 * (h2 * 3.0 + 1.0) + h2 * 6.28) * 0.18 + 0.82;
-      stars += smoothstep(0.055, 0.0, length(fp2)) * twinkle2 * 0.42;
+    if (h2 > 0.88) {
+      vec2 jitter2 = vec2(hash21(ip2 + 5.1), hash21(ip2 + 29.9)) - 0.5;
+      float d2 = length(fp2 - jitter2 * 0.62);
+      float twinkle2 = sin(uTime * 0.0011 * (h2 * 2.5 + 1.0) + h2 * 9.42) * 0.16 + 0.84;
+      float dot2 = smoothstep(0.042, 0.0, d2);
+      stars += vec3(0.84, 0.90, 1.0) * dot2 * twinkle2 * mix(0.18, 0.48, fract(h2 * 11.7));
     }
 
-    return clamp(stars, 0.0, 1.15);
+    return clamp(stars, vec3(0.0), vec3(1.1));
   }
 
-  // 4. Directional Rain Streaks
+  // 4. Directional Rain Streaks (2 depth planes + wind slant + organic jitter)
   float getRain(vec2 uv, float aspect, float time, vec2 windDir, float intensity) {
     if (intensity < 0.02) return 0.0;
-    float slant = windDir.x * 0.28;
+    float slant = windDir.x * 0.30;
     vec2 rUv = vec2(uv.x * aspect + uv.y * slant, uv.y);
     float rain = 0.0;
 
     // Fast foreground drops
-    vec2 p1 = rUv * vec2(140.0, 18.0) + vec2(0.0, time * 32.0);
+    vec2 p1 = rUv * vec2(96.0, 13.0) + vec2(0.0, time * 28.0);
     vec2 ip1 = floor(p1);
     vec2 fp1 = fract(p1);
     float h1 = hash21(ip1);
-    if (h1 > (1.0 - intensity * 0.42)) {
-      float drop = smoothstep(0.075, 0.0, abs(fp1.x - 0.5)) * smoothstep(0.0, 0.85, fp1.y);
-      rain += drop * 0.55;
+    if (h1 > (1.0 - intensity * 0.36)) {
+      float xOff = (hash21(ip1 + 3.1) - 0.5) * 0.45;
+      float drop = smoothstep(0.055, 0.0, abs(fp1.x - 0.5 - xOff)) * smoothstep(0.0, 0.85, fp1.y) * smoothstep(1.0, 0.72, fp1.y);
+      rain += drop * 0.62;
     }
 
-    // Secondary misty layer
-    vec2 p2 = rUv * vec2(260.0, 26.0) + vec2(0.0, time * 42.0);
+    // Secondary distant misty streaks
+    vec2 p2 = rUv * vec2(185.0, 20.0) + vec2(0.0, time * 38.0);
     vec2 ip2 = floor(p2);
     vec2 fp2 = fract(p2);
     float h2 = hash21(ip2 + 54.12);
-    if (h2 > (1.0 - intensity * 0.60)) {
-      float drop = smoothstep(0.05, 0.0, abs(fp2.x - 0.5)) * smoothstep(0.0, 0.75, fp2.y);
-      rain += drop * 0.35;
+    if (h2 > (1.0 - intensity * 0.52)) {
+      float xOff2 = (hash21(ip2 + 7.4) - 0.5) * 0.4;
+      float drop = smoothstep(0.04, 0.0, abs(fp2.x - 0.5 - xOff2)) * smoothstep(0.0, 0.75, fp2.y) * smoothstep(1.0, 0.7, fp2.y);
+      rain += drop * 0.34;
     }
+
+    // Subtle bottom-edge mist/splash shimmer during moderate-to-heavy rain
+    float splashBand = exp(-uv.y * 14.0) * smoothstep(0.35, 1.0, intensity);
+    float splashNoise = sin(uv.x * 45.0 + time * 11.0) * cos(uv.x * 23.0 - time * 8.0) * 0.5 + 0.5;
+    rain += splashBand * splashNoise * 0.22;
 
     return clamp(rain, 0.0, 1.0);
   }
 
-  // 5. Gentle Fluttering Snow
+  // 5. Gentle Fluttering Snow (soft depth-layered flakes)
   float getSnow(vec2 uv, float aspect, float time, vec2 windDir, float intensity) {
     if (intensity < 0.02) return 0.0;
-    float slant = windDir.x * 0.16;
+    float slant = windDir.x * 0.18;
     vec2 sUv = vec2(uv.x * aspect + uv.y * slant, uv.y);
     float snow = 0.0;
 
-    // Foreground flakes
-    vec2 p1 = sUv * vec2(42.0, 42.0);
-    p1.y += time * 2.2;
-    p1.x += sin(time * 2.5 + p1.y * 0.6) * 0.35;
+    // Near soft bokeh flakes
+    vec2 p1 = sUv * vec2(28.0, 28.0);
+    p1.y += time * 1.9;
+    p1.x += sin(time * 2.2 + p1.y * 0.55) * 0.38;
     vec2 ip1 = floor(p1);
     vec2 fp1 = fract(p1) - 0.5;
     float h1 = hash21(ip1);
-    if (h1 > (1.0 - intensity * 0.36)) {
-      float r = mix(0.09, 0.20, fract(h1 * 9.1));
-      snow += smoothstep(r, 0.0, length(fp1)) * 0.75;
+    if (h1 > (1.0 - intensity * 0.32)) {
+      vec2 j1 = (vec2(hash21(ip1 + 2.3), hash21(ip1 + 8.9)) - 0.5) * 0.42;
+      float r = mix(0.11, 0.23, fract(h1 * 9.1));
+      snow += smoothstep(r, r * 0.15, length(fp1 - j1)) * 0.78;
     }
 
-    // Background fine flakes
-    vec2 p2 = sUv * vec2(84.0, 84.0);
-    p2.y += time * 3.2;
-    p2.x += cos(time * 3.0 + p2.y * 0.5) * 0.25;
+    // Far crisp flakes
+    vec2 p2 = sUv * vec2(62.0, 62.0);
+    p2.y += time * 2.8;
+    p2.x += cos(time * 2.7 + p2.y * 0.45) * 0.28;
     vec2 ip2 = floor(p2);
     vec2 fp2 = fract(p2) - 0.5;
     float h2 = hash21(ip2 + 78.4);
-    if (h2 > (1.0 - intensity * 0.55)) {
-      float r = mix(0.06, 0.13, fract(h2 * 4.3));
-      snow += smoothstep(r, 0.0, length(fp2)) * 0.45;
+    if (h2 > (1.0 - intensity * 0.50)) {
+      vec2 j2 = (vec2(hash21(ip2 + 1.7), hash21(ip2 + 6.4)) - 0.5) * 0.4;
+      float r = mix(0.06, 0.14, fract(h2 * 4.3));
+      snow += smoothstep(r, 0.0, length(fp2 - j2)) * 0.48;
     }
 
     return clamp(snow, 0.0, 1.0);
@@ -233,7 +256,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 dayHorizon = getHorizonColor(uSolarElevation);
     vec3 clearDaySky = mix(mix(dayHorizon, dayMid, smoothstep(0.0, 0.45, h)), dayZenith, smoothstep(0.40, 1.0, h));
 
-    vec3 clearNightSky = getNightSky(h);
+    vec3 clearNightSky = getNightSky(uv, h);
     vec3 clearSky = mix(clearNightSky, clearDaySky, effectiveDaySky);
 
     // Subtle lingering warm horizon band during golden hour & civil twilight
@@ -257,10 +280,10 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 skyColor = mix(clearSky, overcastSky, overcastMix * 0.82);
 
     // 2. Stars at Night & Deep Twilight (obscured naturally by clouds & daylight)
-    float starDensity = getStars(uv, aspect);
+    vec3 starLight = getStars(uv, aspect);
     float nightStarFactor = 1.0 - smoothstep(-7.0, 1.0, uSolarElevation);
-    float starMask = nightStarFactor * (1.0 - smoothstep(0.12, 0.65, uCloudCover)) * smoothstep(0.12, 0.72, h);
-    skyColor += vec3(0.86, 0.91, 1.0) * starDensity * starMask;
+    float starMask = nightStarFactor * (1.0 - smoothstep(0.12, 0.65, uCloudCover)) * smoothstep(0.10, 0.68, h);
+    skyColor += starLight * starMask;
 
     // 3. Approved Phase B.2 Luminous Solar Core & Natural Atmospheric Mie Corona
     float mieCorona = 0.0;
@@ -297,9 +320,12 @@ const FRAGMENT_SHADER = /* glsl */ `
 
       // Sun dimming under dense clouds
       float sunOcclusion = (1.0 - smoothstep(0.35, 0.80, uCloudCover)) * uIsDay;
+      // Subtle horizontal anamorphic solar lens glint when sky is mostly clear
+      float anamorphicGlint = exp(-abs(dSun.y) * 48.0) * exp(-abs(dSun.x) * 3.8) * 0.18 * (1.0 - smoothstep(0.10, 0.45, uCloudCover));
       vec3 sunLight = (solarDisc * sunCoreCol * 1.8 +
                        (mieCorona + outerGlow) * sunCoronaCol +
                        sunRays * mix(sunCoronaCol, vec3(1.0), 0.5) +
+                       anamorphicGlint * sunCoronaCol +
                        halo * haloCol) * sunOcclusion;
       skyColor += sunLight;
     }
@@ -384,26 +410,30 @@ const FRAGMENT_SHADER = /* glsl */ `
     float coverageThreshold = mix(0.92, 0.14, clamp(uCloudCover, 0.0, 1.0));
     float cloudDensity = smoothstep(coverageThreshold, coverageThreshold + 0.34, cumulusAlpha) * coverMask;
 
-    // Directional rim lighting: sunward rim in daylight, moonlit rim at night
-    vec2 toSun = normalize(uSunPos - uv + vec2(0.001));
-    float sunRim = clamp(dot(toSun, vec2(0.6, 0.8)), 0.0, 1.0) * mieCorona * 1.4 * uIsDay;
+    // Directional light-scattering & Beer-Lambert self-shadowing (1 offset sample toward light source)
+    vec2 lightPos = mix(uMoonPos, uSunPos, uIsDay);
+    vec2 toLight = normalize(lightPos - uv + vec2(0.001));
+    float lightSample = texture2D(tCumulus, cumulusUv + toLight * 0.032).a;
+    // Where density drops toward the sun/moon, clouds get a bright silver lining; thick interiors darken
+    float silverLining = clamp((cumulusAlpha - lightSample) * 2.2 + 0.35, 0.0, 1.0) * cloudDensity;
+    float selfShadow = exp(-cumulusAlpha * 1.15);
 
-    vec2 toMoon = normalize(uMoonPos - uv + vec2(0.001));
-    float moonRim = clamp(dot(toMoon, vec2(0.5, 0.7)), 0.0, 1.0) * exp(-length((uv - uMoonPos) * vec2(aspect, 1.0)) * 5.2) * 0.55 * (1.0 - uIsDay) * uMoonVisible;
+    float sunRim = silverLining * (0.28 + mieCorona * 1.35) * uIsDay;
+    float moonRim = silverLining * exp(-length((uv - uMoonPos) * vec2(aspect, 1.0)) * 4.8) * 0.55 * (1.0 - uIsDay) * uMoonVisible;
 
-    float verticalShading = mix(0.72, 1.05, smoothstep(0.1, 0.9, uv.y));
-    vec3 cloudDayBase = mix(vec3(0.78, 0.82, 0.88), vec3(0.98, 0.99, 1.0), verticalShading);
+    float verticalShading = mix(0.64, 1.06, smoothstep(0.12, 0.88, uv.y)) * mix(0.78, 1.08, selfShadow);
+    vec3 cloudDayBase = mix(vec3(0.72, 0.77, 0.84), vec3(0.98, 0.99, 1.0), verticalShading);
     cloudDayBase = mix(cloudDayBase, sunCoronaCol * 0.95, clamp((18.0 - uSolarElevation) / 20.0, 0.0, 0.45));
 
-    vec3 cloudNightBase = mix(vec3(0.055, 0.075, 0.125), vec3(0.12, 0.155, 0.23), verticalShading);
+    vec3 cloudNightBase = mix(vec3(0.048, 0.068, 0.12), vec3(0.125, 0.165, 0.25), verticalShading);
     vec3 cloudBaseColor = mix(cloudNightBase, cloudDayBase, uIsDay);
 
     // Darken storm clouds for rain / thunderstorm
     if (uRainIntensity > 0.5) {
-      cloudBaseColor *= mix(0.85, 0.45, (uRainIntensity - 0.5) * 2.0);
+      cloudBaseColor *= mix(0.85, 0.42, (uRainIntensity - 0.5) * 2.0);
     }
 
-    vec3 finalCloudColor = cloudBaseColor + sunCoronaCol * sunRim + vec3(0.70, 0.80, 1.0) * moonRim;
+    vec3 finalCloudColor = cloudBaseColor + sunCoronaCol * sunRim + vec3(0.72, 0.82, 1.0) * moonRim;
     skyColor = mix(skyColor, finalCloudColor, cloudDensity * 0.92);
 
     // 7. Thunderstorm Lightning (soft illumination of cloud deck)
@@ -510,10 +540,10 @@ export class DaylightSkyRenderer {
     this.nextLightningTime = performance.now() + 3000 + Math.random() * 4000;
     this.lightningActiveUntil = 0;
 
-    // OGL Context initialization with verified full-surface bounds
+    // OGL Context initialization with verified full-surface bounds (DPR capped at 1.0 for lightweight GPU)
     const initW = canvas.clientWidth || (canvas.parentElement ? canvas.parentElement.clientWidth : 576) || 576;
     const initH = canvas.clientHeight || (canvas.parentElement ? canvas.parentElement.clientHeight : 340) || 340;
-    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 1.5);
+    const dpr = 1.0;
     try {
       this.renderer = new Renderer({
         canvas,
@@ -758,8 +788,18 @@ export class DaylightSkyRenderer {
   start() {
     if (this.animId || this.disposed || !this.renderer) return;
 
+    this.lastRenderAt = 0;
+    const targetFrameMs = 33.3; // ~30 FPS cap keeps ambient weather silky & lightweight
+
     const render = (now) => {
       if (this.disposed) return;
+
+      const elapsedSinceRender = now - this.lastRenderAt;
+      if (elapsedSinceRender < targetFrameMs) {
+        this.animId = requestAnimationFrame(render);
+        return;
+      }
+      this.lastRenderAt = now;
 
       const deltaMs = Math.min(now - this.lastTimestamp, 64);
       this.lastTimestamp = now;

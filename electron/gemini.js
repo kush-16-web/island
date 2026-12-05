@@ -736,6 +736,83 @@ For normal conversation, NEVER include an [[ACTION:...]] tag.`;
 
       return { ok: false, error: lastErr || 'Translation failed.' };
     }
+
+  /**
+   * Multimodal text + image chat via Gemini.
+   */
+  async chat({
+    text = '',
+    history = [],
+    imageBase64 = null,
+    imageMimeType = 'image/png',
+    assistantName = 'Island',
+    userName = 'Friend',
+    islandContext = null,
+  }) {
+    if (!this.hasKey()) {
+      return { ok: false, error: 'GEMINI_API_KEY is not configured in .env.', code: 'NO_KEY' };
+    }
+
+    const contents = [];
+    if (Array.isArray(history)) {
+      for (const item of history.slice(-8)) {
+        if (!item?.text) continue;
+        contents.push({
+          role: item.role === 'user' ? 'user' : 'model',
+          parts: [{ text: item.text }],
+        });
+      }
+    }
+
+    const userParts = [];
+    const promptText = (text && text.trim()) ? text.trim() : (imageBase64 ? 'Analyze this image and help the user.' : '');
+    if (promptText) userParts.push({ text: promptText });
+    if (imageBase64) {
+      const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+      userParts.push({
+        inlineData: {
+          mimeType: imageMimeType || 'image/png',
+          data: cleanBase64,
+        },
+      });
+    }
+    if (userParts.length === 0) {
+      return { ok: false, error: 'Empty message.' };
+    }
+    contents.push({ role: 'user', parts: userParts });
+
+    const contextBlock = islandContext ? `\nLive User Context:\n${islandContext}` : '';
+    const payload = {
+      systemInstruction: {
+        parts: [{
+          text: `You are "${assistantName}", living inside the Island desktop app (a Dynamic Island-inspired Windows companion with Music/Lyrics, Weather, Ask Island, AI Workspace, Timers, Clipboard Shelf, Tasks, Quick Controls, and Desktop Pet) for "${userName}".${contextBlock}\nTalk like a sharp, warm, natural human friend—direct and concise, never robotic. NEVER bring up weather, music playlists, timers, or Island features unless the user explicitly asks for them. When an image is attached, examine its actual details carefully before answering.`,
+        }],
+      },
+      contents,
+      generationConfig: { temperature: 0.6, maxOutputTokens: 900 },
+    };
+
+    const models = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+    let lastErr = null;
+    for (const model of models) {
+      const res = await this._postJson(
+        `/v1beta/models/${model}:generateContent`,
+        payload,
+        { model, callType: 'chat', timeoutMs: 25000 }
+      );
+      if (res.ok) {
+        const reply = res.data?.candidates?.[0]?.content?.parts
+          ?.map((p) => p?.text || '')
+          .join('')
+          .trim() || '';
+        return { ok: true, reply, model, provider: 'gemini' };
+      }
+      lastErr = res.error || `HTTP ${res.code}`;
+      if (res.code === 401 || res.code === 403 || res.code === 429) break;
+    }
+
+    return { ok: false, error: lastErr || 'Gemini chat failed.' };
+  }
   }
 
     module.exports = { GeminiVoiceService };

@@ -6,7 +6,7 @@
       "artist": "Test Ensemble",
       "lyrics": "A quiet echo in the empty hall"
     },
-    "createdAt": "2026-11-26T16:13:56.740Z",
+    "createdAt": "2026-12-05T17:33:33.695Z",
     "status": "workflow_validated",
     "generator": {
       "status": "workflow_validated",
@@ -30,7 +30,7 @@
       "cpuModel": "AMD Ryzen 3 7320U with Radeon Graphics         ",
       "cpuCores": 8,
       "totalRamMB": 5965,
-      "freeRamMB": 883,
+      "freeRamMB": 417,
       "nodeVersion": "v22.12.0"
     }
   },
@@ -40,7 +40,7 @@
       "title": "Silent Northern Aurora",
       "artist": "Fjord Lights"
     },
-    "createdAt": "2026-11-26T16:13:56.572Z",
+    "createdAt": "2026-12-05T17:33:33.559Z",
     "status": "workflow_validated",
     "generator": {
       "status": "workflow_validated",
@@ -64,7 +64,7 @@
       "cpuModel": "AMD Ryzen 3 7320U with Radeon Graphics         ",
       "cpuCores": 8,
       "totalRamMB": 5965,
-      "freeRamMB": 921,
+      "freeRamMB": 405,
       "nodeVersion": "v22.12.0"
     }
   }

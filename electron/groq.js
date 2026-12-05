@@ -394,29 +394,13 @@ class GroqService {
   }
 
   _loadApiKey() {
-    // 1. Check encrypted store in userData
-    if (this.store) {
-      const encryptedKey = this.store.get('groq_api_key_encrypted', null);
-      if (encryptedKey && safeStorage && safeStorage.isEncryptionAvailable()) {
-        try {
-          const decrypted = safeStorage.decryptString(Buffer.from(encryptedKey, 'base64'));
-          if (decrypted && decrypted.trim()) return decrypted.trim();
-        } catch {
-          // If decryption fails, fall back to plain store or env
-        }
-      }
-      const plainKey = this.store.get('groq_api_key', null);
-      if (plainKey && typeof plainKey === 'string' && plainKey.trim()) {
-        return plainKey.trim();
-      }
-    }
-
-    // 2. Check process environment
+    // 1. Check process environment first so .env / OS keys take priority
     if (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim()) {
+      this.keySource = 'env';
       return process.env.GROQ_API_KEY.trim();
     }
 
-    // 3. Check .env file candidates
+    // 2. Check .env file candidates in project root
     try {
       const candidates = [
         path.join(__dirname, '..', '.env'),
@@ -430,12 +414,37 @@ class GroqService {
           const match = content.match(/^\s*GROQ_API_KEY\s*=\s*(?:['"](.*?)['"]|([^\r\n#]+))/m);
           if (match) {
             const key = (match[1] || match[2] || '').trim();
-            if (key) return key;
+            if (key) {
+              this.keySource = 'env';
+              return key;
+            }
           }
         }
       }
     } catch {}
 
+    // 3. Fallback to encrypted / plain store from Settings
+    if (this.store) {
+      const encryptedKey = this.store.get('groq_api_key_encrypted', null);
+      if (encryptedKey && safeStorage && safeStorage.isEncryptionAvailable()) {
+        try {
+          const decrypted = safeStorage.decryptString(Buffer.from(encryptedKey, 'base64'));
+          if (decrypted && decrypted.trim()) {
+            this.keySource = 'settings';
+            return decrypted.trim();
+          }
+        } catch {
+          // If decryption fails, fall back to plain store
+        }
+      }
+      const plainKey = this.store.get('groq_api_key', null);
+      if (plainKey && typeof plainKey === 'string' && plainKey.trim()) {
+        this.keySource = 'settings';
+        return plainKey.trim();
+      }
+    }
+
+    this.keySource = null;
     return null;
   }
 
@@ -498,9 +507,11 @@ class GroqService {
   }
 
   getStatus() {
+    const hasKey = this.hasKey();
     return {
       provider: 'groq',
-      hasKey: this.hasKey(),
+      hasKey,
+      keySource: hasKey ? (this.keySource || 'settings') : null,
       keyMasked: this.getKeyMasked(),
       defaultChatModel: GROQ_DEFAULT_CHAT_MODEL,
       fastChatModel: GROQ_FAST_CHAT_MODEL,
@@ -727,18 +738,26 @@ class GroqService {
     temperature = 0.6,
     language = 'en',
     tools = undefined,
+    imageBase64 = null,
+    imageMimeType = 'image/png',
+    chatMode = false,
+    islandContext = null,
     _failedModels = [],
     _originalModel = null,
   }) {
     if (!this.hasKey()) {
       return {
         ok: false,
-        error: 'GROQ_API_KEY is not configured. Please add your key in Settings -> AI Assistant.',
+        error: 'GROQ_API_KEY is not configured. Add it to .env or Settings.',
         code: 'NO_KEY',
       };
     }
 
-    const requestedModel = model || GROQ_DEFAULT_CHAT_MODEL;
+    const hasImage = Boolean(imageBase64 && typeof imageBase64 === 'string');
+    const isVisionModel = /llama-4|vision/i.test(model || '');
+    const requestedModel = hasImage && !isVisionModel
+      ? 'meta-llama/llama-4-scout-17b-16e-instruct'
+      : (model || GROQ_DEFAULT_CHAT_MODEL);
     const originModel = _originalModel || requestedModel;
 
     const resolvedName = (assistantName || 'Assistant').trim();
@@ -770,11 +789,21 @@ class GroqService {
       currentDateTimeStr = timeFormatter.format(now);
     } catch {}
 
-    const systemPrompt = `You are "${resolvedName}", an intelligent, witty, warm and concise desktop companion living inside Island for your human friend "${userName}".
-Temporal Ground Truth: Right now is ${currentDateTimeStr} (${tz} timezone). Today is firmly the current real-world date. Always respect this ground truth and never hallucinate past or future years.
-Keep your answers very concise (1 to 2 sentences maximum, never lengthy paragraphs or lists) so it sounds like real spoken dialogue.
+    const styleInstruction = chatMode
+      ? `Talk like a sharp, warm, natural human friend—direct and helpful, never robotic or stiff. Skip filler phrases like "Sure thing!" or "How can I assist you today?". Match the user's energy and length: short & natural for casual chat, structured & clear for code or image breakdowns. CRITICAL: NEVER bring up, suggest, or advertise weather updates, music playlists, timers, or Island features unless the user explicitly asks for them—in casual conversation (jokes, venting, normal chat), just talk naturally like a friend.`
+      : `Keep your answers very concise (1 to 2 sentences maximum, never lengthy paragraphs or lists) so it sounds like real spoken dialogue.
+Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.`;
+
+    const islandKnowledge = `About Island (the app you live inside):
+Island is a Dynamic Island-inspired Windows desktop companion featuring: Music & Lyrics (live Spotify/YouTube Music/browser media detection, Cinema Mode, synced & translated lyrics, audio-reactive Light Rays), Weather (live local weather, hourly/7-day forecast, WebGL sky/moon/clouds atmosphere), Ask Island & AI Workspace (fast chat, screenshot/image vision, Whisper voice messages, live voice), Utilities (Clock/Timers/Alarms, Clipboard Shelf & File Converter, Tasks, Quick Controls for Wi-Fi/Bluetooth/Brightness/Volume, optional Desktop Pet). Shortcuts: Ctrl+Alt+Space (Hub), Ctrl+Shift+Space (Ask Island), Ctrl+Alt+A (AI Workspace), Ctrl+Alt+S (Settings).`;
+
+    const contextBlock = islandContext ? `\nLive User Context:\n${islandContext}` : '';
+
+    const systemPrompt = `You are "${resolvedName}", living inside the Island desktop app for "${userName}".
+Temporal Ground Truth: Right now is ${currentDateTimeStr} (${tz} timezone).
+${islandKnowledge}${contextBlock}
+${styleInstruction}
 ${langInstruction}
-Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.
 When the user asks to play music, check the current song, or control playback, use the appropriate tool function.
 CRITICAL TOOL USAGE RULE:
 Never execute music or scheduler tools for conversational questions, philosophical queries, opinion questions (such as "What is your favourite Marvel character?"), or inquiries about fictional or real-world people/topics. Only execute a tool if the user explicitly commands a media action or scheduler action.`;
@@ -795,7 +824,20 @@ Never execute music or scheduler tools for conversational questions, philosophic
       }
     }
 
-    if (text && text.trim()) {
+    if (hasImage) {
+      const promptText = (text && text.trim()) ? text.trim() : 'Describe and answer based on this image.';
+      const cleanBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+      messages.push({
+        role: 'user',
+        content: [
+          { type: 'text', text: promptText },
+          {
+            type: 'image_url',
+            image_url: { url: `data:${imageMimeType || 'image/png'};base64,${cleanBase64}` },
+          },
+        ],
+      });
+    } else if (text && text.trim()) {
       const cleanUserText = text.trim();
       const lastMessage = messages[messages.length - 1];
       if (!lastMessage || lastMessage.role !== 'user' || lastMessage.content !== cleanUserText) {
@@ -803,16 +845,18 @@ Never execute music or scheduler tools for conversational questions, philosophic
       }
     }
 
-    // Fix 1: Tool eligibility layer
-    const eligibleTools = tools !== undefined
-      ? tools
-      : this.resolveEligibleTools(text, { history: messages });
+    // Fix 1: Tool eligibility layer (skip tools on vision calls so vision models stay compatible)
+    const eligibleTools = hasImage
+      ? []
+      : (tools !== undefined
+          ? tools
+          : this.resolveEligibleTools(text, { history: messages }));
 
     const payload = {
       model: requestedModel,
       messages,
       temperature,
-      max_tokens: 250,
+      max_tokens: chatMode ? 2048 : 250,
     };
 
     if (Array.isArray(eligibleTools) && eligibleTools.length > 0) {
@@ -1026,6 +1070,8 @@ Never execute music or scheduler tools for conversational questions, philosophic
     temperature = 0.6,
     language = 'en',
     tools = undefined,
+    chatMode = false,
+    islandContext = null,
     onToken = null,
     onSentenceChunk = null,
   }) {
@@ -1067,11 +1113,21 @@ Never execute music or scheduler tools for conversational questions, philosophic
       currentDateTimeStr = timeFormatter.format(now);
     } catch {}
 
-    const systemPrompt = `You are "${resolvedName}", an intelligent, witty, warm and concise desktop companion living inside Island for your human friend "${userName}".
-Temporal Ground Truth: Right now is ${currentDateTimeStr} (${tz} timezone). Today is firmly the current real-world date. Always respect this ground truth and never hallucinate past or future years.
-Keep your answers very concise (1 to 2 sentences maximum, never lengthy paragraphs or lists) so it sounds like real spoken dialogue.
+    const styleInstruction = chatMode
+      ? `Talk like a sharp, warm, natural human friend—direct and helpful, never robotic or stiff. Skip filler phrases like "Sure thing!" or "How can I assist you today?". Match the user's energy and length: short & natural for casual chat, structured & clear for code or image breakdowns. CRITICAL: NEVER bring up, suggest, or advertise weather updates, music playlists, timers, or Island features unless the user explicitly asks for them—in casual conversation (jokes, venting, normal chat), just talk naturally like a friend.`
+      : `Keep your answers very concise (1 to 2 sentences maximum, never lengthy paragraphs or lists) so it sounds like real spoken dialogue.
+Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.`;
+
+    const islandKnowledge = `About Island (the app you live inside):
+Island is a Dynamic Island-inspired Windows desktop companion featuring: Music & Lyrics (live Spotify/YouTube Music/browser media detection, Cinema Mode, synced & translated lyrics, audio-reactive Light Rays), Weather (live local weather, hourly/7-day forecast, WebGL sky/moon/clouds atmosphere), Ask Island & AI Workspace (fast chat, screenshot/image vision, Whisper voice messages, live voice), Utilities (Clock/Timers/Alarms, Clipboard Shelf & File Converter, Tasks, Quick Controls for Wi-Fi/Bluetooth/Brightness/Volume, optional Desktop Pet). Shortcuts: Ctrl+Alt+Space (Hub), Ctrl+Shift+Space (Ask Island), Ctrl+Alt+A (AI Workspace), Ctrl+Alt+S (Settings).`;
+
+    const contextBlock = islandContext ? `\nLive User Context:\n${islandContext}` : '';
+
+    const systemPrompt = `You are "${resolvedName}", living inside the Island desktop app for "${userName}".
+Temporal Ground Truth: Right now is ${currentDateTimeStr} (${tz} timezone).
+${islandKnowledge}${contextBlock}
+${styleInstruction}
 ${langInstruction}
-Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.
 When the user asks to play music, check the current song, or control playback, use the appropriate tool function.
 CRITICAL TOOL USAGE RULE:
 Never execute music or scheduler tools for conversational questions, philosophical queries, opinion questions (such as "What is your favourite Marvel character?"), or inquiries about fictional or real-world people/topics. Only execute a tool if the user explicitly commands a media action or scheduler action.`;
@@ -1108,7 +1164,7 @@ Never execute music or scheduler tools for conversational questions, philosophic
       model: requestedModel,
       messages,
       temperature,
-      max_tokens: 250,
+      max_tokens: chatMode ? 2048 : 250,
       stream: true,
     };
 

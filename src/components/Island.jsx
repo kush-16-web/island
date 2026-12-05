@@ -1058,7 +1058,7 @@ export default function Island() {
     setNotchState((prev) => transitionNotchState(prev, NOTCH_EVENTS.CLICK));
   }, [s.media?.active, tab, clearHoverTimers]);
 
-  const isPinnedOpen = hubOpen && tab === 'launcher' && activeLauncherUtility === 'clipboard' && shelfJobs.pinned;
+  const isPinnedOpen = hubOpen && tab === 'launcher' && (activeLauncherUtility === 'clipboard' || activeLauncherUtility === 'assistant') && shelfJobs.pinned;
   const pinnedRef = useRef(isPinnedOpen);
   pinnedRef.current = isPinnedOpen;
 
@@ -1176,7 +1176,7 @@ export default function Island() {
     };
   }, [openHub, hubOpen]);
 
-  // Global voice shortcut listener (Ctrl+Shift+Space) & Tray "Talk to Island"
+  // Global AI shortcut listener (Ctrl+Shift+Space)
   useEffect(() => {
     if (!window.island?.on) return undefined;
     return window.island.on('voice:toggle', () => {
@@ -1185,22 +1185,20 @@ export default function Island() {
         tab,
         voiceStatus: voice.status,
       });
+      const target = localStorage.getItem('island_ai_shortcut_target') || 'notch';
+      if (target === 'workspace') {
+        window.island?.openWorkspace?.();
+        return;
+      }
       if (!hubOpen) {
-        openHub('voice');
-        if (voice.status === 'idle' || voice.status === 'error') {
-          voice.startSession();
-        }
-      } else if (tab === 'voice') {
-        // Toggle minimizes expanded view to compact pill without interrupting background speech/thinking
+        openHub('launcher', 'assistant');
+      } else if (tab === 'launcher' && activeLauncherUtility === 'assistant') {
         setHubOpen(false);
       } else {
-        openHub('voice');
-        if (voice.status === 'idle' || voice.status === 'error') {
-          voice.startSession();
-        }
+        openHub('launcher', 'assistant');
       }
     });
-  }, [hubOpen, tab, voice, openHub]);
+  }, [hubOpen, tab, activeLauncherUtility, voice, openHub]);
 
   // Toasts: auto-dismiss (paused while hovered); skip them while the hub is already open.
   useEffect(() => {

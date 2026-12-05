@@ -1,20 +1,5 @@
 import React from 'react';
-import { Icon } from '../icons';
-
-/**
- * Map WMO weather codes and day/night to clean Lucide monochrome line icons.
- */
-function getWeatherIcon(code, isDay = true) {
-  const c = Number(code) || 0;
-  if (c === 0) return isDay ? Icon.Sun : Icon.Moon;
-  if (c <= 3) return Icon.Cloud;
-  if (c === 45 || c === 48) return Icon.CloudFog;
-  if (c >= 51 && c <= 55) return Icon.CloudDrizzle;
-  if ((c >= 61 && c <= 65) || (c >= 80 && c <= 82)) return Icon.CloudRain;
-  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return Icon.CloudSnow;
-  if (c >= 95) return Icon.CloudLightning;
-  return Icon.Cloud;
-}
+import IOSWeatherIcon from '../weather/IOSWeatherIcon';
 
 /**
  * InlineWeather: Minimal, elegant weather presentation for Island.
@@ -72,8 +57,6 @@ export default function InlineWeather({ weather }) {
     ? evening.weatherCode
     : weatherCode;
 
-  const WeatherIcon = getWeatherIcon(displayCode, isForecast ? true : isDay);
-
   // Format high/low
   const effHigh = isForecast && tomorrow ? tomorrow.high : high;
   const effLow = isForecast && tomorrow ? tomorrow.low : low;
@@ -100,7 +83,7 @@ export default function InlineWeather({ weather }) {
         <div className="minimal-weather__hero">
           <span className="minimal-weather__temp">{displayTemp}°</span>
           <div className="minimal-weather__icon-wrap" aria-hidden="true">
-            <WeatherIcon width={24} height={24} className="minimal-weather__icon" />
+            <IOSWeatherIcon code={displayCode} isDay={isForecast ? true : isDay} size={26} />
           </div>
         </div>
       )}

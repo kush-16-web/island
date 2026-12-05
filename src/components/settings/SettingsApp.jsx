@@ -17,8 +17,8 @@ const CATEGORIES = [
   { id: 'notch', label: 'Notch & Visibility', icon: Icon.Sliders },
   { id: 'aura', label: 'Aura Studio', icon: Icon.Sparkles, badge: 'New' },
   { id: 'windows', label: 'Windows', icon: Icon.Layers },
-  { id: 'ai', label: 'AI & Models', icon: Icon.Sparkles, badge: 'In Hub' },
-  { id: 'voice', label: 'Voice & Audio', icon: Icon.Mic, badge: 'In Hub' },
+  { id: 'ai', label: 'AI & Models', icon: Icon.Sparkles },
+  { id: 'voice', label: 'Voice & Audio', icon: Icon.Mic },
   { id: 'lyrics', label: 'Music & Lyrics', icon: Icon.Music, badge: 'In Hub' },
   { id: 'pet', label: 'Desktop Pet', icon: Icon.Paw },
   { id: 'advanced', label: 'Advanced', icon: Icon.Sliders },
@@ -138,6 +138,58 @@ export default function SettingsApp() {
   const [displayInfo, setDisplayInfo] = useState({ selectedDisplayId: null, displays: [] });
   const [idlePrefs, setIdlePrefsState] = useState(getIdleNotchPrefs);
 
+  // AI & Voice preferences (persisted to localStorage + .env status)
+  const [aiShortcutTarget, setAiShortcutTarget] = useState(() => localStorage.getItem('island_ai_shortcut_target') || 'notch');
+  const [chatProvider, setChatProvider] = useState(() => localStorage.getItem('island_chat_provider') || 'groq');
+  const [groqChatModel, setGroqChatModel] = useState(() => localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-20b');
+  const [groqWhisperModel, setGroqWhisperModel] = useState(() => localStorage.getItem('island_groq_whisper_model') || 'whisper-large-v3-turbo');
+  const [voiceEngine, setVoiceEngine] = useState(() => localStorage.getItem('island_voice_engine') || 'gemini');
+  const [kokoroVoice, setKokoroVoice] = useState(() => localStorage.getItem('island_kokoro_voice') || 'af_heart');
+  const [allowCloudFallback, setAllowCloudFallback] = useState(() => localStorage.getItem('island_voice_cloud_fallback') === 'true');
+  const [speechLanguage, setSpeechLanguage] = useState(() => localStorage.getItem('island_speech_language') || 'en');
+  const [aiStatus, setAiStatus] = useState({ gemini: { hasKey: false }, groq: { hasKey: false, keySource: null, keyMasked: null } });
+  const [groqKeyInput, setGroqKeyInput] = useState('');
+  const [groqKeyFeedback, setGroqKeyFeedback] = useState(null);
+
+  const flashSaved = () => {
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2000);
+  };
+
+  const handleSetPref = (key, setter, value) => {
+    setter(value);
+    try { localStorage.setItem(key, String(value)); } catch {}
+    flashSaved();
+  };
+
+  const refreshAiStatus = () => {
+    window.island?.ai?.getStatus?.().then((st) => {
+      if (st) setAiStatus(st);
+    }).catch(() => {});
+  };
+
+  const handleSaveGroqKey = async () => {
+    const trimmed = groqKeyInput.trim();
+    if (!trimmed || !window.island?.groq?.setKey) return;
+    try {
+      await window.island.groq.setKey({ key: trimmed });
+      setGroqKeyInput('');
+      setGroqKeyFeedback('Saved to Settings.');
+      refreshAiStatus();
+      setTimeout(() => setGroqKeyFeedback(null), 2500);
+    } catch {
+      setGroqKeyFeedback('Failed to save key.');
+    }
+  };
+
+  const handleClearGroqKey = async () => {
+    if (!window.island?.groq?.clearKey) return;
+    await window.island.groq.clearKey();
+    setGroqKeyFeedback('Cleared saved key.');
+    refreshAiStatus();
+    setTimeout(() => setGroqKeyFeedback(null), 2500);
+  };
+
   const handleUpdateIdlePrefs = (patch) => {
     const next = setIdleNotchPrefs(patch);
     setIdlePrefsState(next);
@@ -181,6 +233,7 @@ export default function SettingsApp() {
         if (info) setDisplayInfo(info);
       }).catch(() => {});
     }
+    refreshAiStatus();
 
     // 3. Listen to external tab-change requests, pet updates, and notch visibility via IPC
     if (window.island?.on) {
@@ -651,12 +704,130 @@ export default function SettingsApp() {
               {/* 5. AI */}
               {activeCategory === 'ai' && (
                 <div className="settings-pane-inner">
-                  <h2 className="settings-pane__title">AI & Models</h2>
+                  <h2 className="settings-pane__title">AI &amp; Models</h2>
                   <p className="settings-pane__desc">
-                    Model selection and intelligence routing.
+                    Chat shortcut behavior, model routing, and .env API key status.
                   </p>
-                  <div className="settings-notice-banner">
-                    AI model keys and provider options are currently managed directly in the Island Hub. Dedicated window preferences arrive in Phase 1D.
+
+                  <h3 className="settings-subhead" style={{ marginTop: 4 }}>Shortcut (Ctrl+Shift+Space)</h3>
+                  <div className="settings-list-group" style={{ marginBottom: 16 }}>
+                    <button
+                      type="button"
+                      className={`settings-item-row settings-item-row--selectable${aiShortcutTarget === 'notch' ? ' is-selected' : ''}`}
+                      onClick={() => handleSetPref('island_ai_shortcut_target', setAiShortcutTarget, 'notch')}
+                    >
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Island Notch Chat (Default)</span>
+                        <span className="settings-item-row__sub">Opens fast Chat AI right inside the Island notch with mic &amp; image paste.</span>
+                      </div>
+                      {aiShortcutTarget === 'notch' && <span className="settings-tag">Active</span>}
+                    </button>
+                    <button
+                      type="button"
+                      className={`settings-item-row settings-item-row--selectable${aiShortcutTarget === 'workspace' ? ' is-selected' : ''}`}
+                      onClick={() => handleSetPref('island_ai_shortcut_target', setAiShortcutTarget, 'workspace')}
+                    >
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Full AI Workspace</span>
+                        <span className="settings-item-row__sub">Opens the standalone AI Workspace window directly.</span>
+                      </div>
+                      {aiShortcutTarget === 'workspace' && <span className="settings-tag">Active</span>}
+                    </button>
+                  </div>
+
+                  <h3 className="settings-subhead">Chat Provider &amp; Models</h3>
+                  <div className="settings-list-group" style={{ marginBottom: 16 }}>
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Chat AI Provider</span>
+                        <span className="settings-item-row__sub">Image attachments auto-route to a vision-capable model.</span>
+                      </div>
+                      <AppleDropdown
+                        value={chatProvider}
+                        options={[
+                          { id: 'groq', label: 'Groq (Fast)' },
+                          { id: 'gemini', label: 'Gemini' },
+                        ]}
+                        onChange={(v) => handleSetPref('island_chat_provider', setChatProvider, v)}
+                      />
+                    </div>
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Groq Chat Model</span>
+                        <span className="settings-item-row__sub">Used for fast text replies.</span>
+                      </div>
+                      <AppleDropdown
+                        value={groqChatModel}
+                        options={[
+                          { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Fast)' },
+                          { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B' },
+                          { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B' },
+                          { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B' },
+                          { id: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout (Vision)' },
+                        ]}
+                        onChange={(v) => handleSetPref('island_groq_chat_model', setGroqChatModel, v)}
+                      />
+                    </div>
+                  </div>
+
+                  <h3 className="settings-subhead">API Keys (.env First)</h3>
+                  <div className="settings-list-group">
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">GEMINI_API_KEY</span>
+                        <span className="settings-item-row__sub">Set in your root .env file for Gemini Chat, Vision &amp; Lyrics Translate.</span>
+                      </div>
+                      <span className={`settings-tag${aiStatus.gemini?.hasKey ? ' is-active' : ''}`}>
+                        {aiStatus.gemini?.hasKey ? 'Loaded (.env)' : 'Not Set'}
+                      </span>
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">GROQ_API_KEY</span>
+                        <span className="settings-item-row__sub">
+                          {aiStatus.groq?.keySource === 'env'
+                            ? `Active from .env (${aiStatus.groq?.keyMasked || '••••'})`
+                            : aiStatus.groq?.hasKey
+                              ? `Active from Settings (${aiStatus.groq?.keyMasked || '••••'})`
+                              : 'Add GROQ_API_KEY to .env or paste below.'}
+                        </span>
+                      </div>
+                      <span className={`settings-tag${aiStatus.groq?.hasKey ? ' is-active' : ''}`}>
+                        {aiStatus.groq?.keySource === 'env' ? 'Loaded (.env)' : aiStatus.groq?.hasKey ? 'Saved' : 'Not Set'}
+                      </span>
+                    </div>
+
+                    {aiStatus.groq?.keySource !== 'env' && (
+                      <div className="settings-item-row" style={{ gap: 8 }}>
+                        <input
+                          type="password"
+                          value={groqKeyInput}
+                          onChange={(e) => setGroqKeyInput(e.target.value)}
+                          placeholder="Optional: gsk_... (if not in .env)"
+                          style={{
+                            flex: 1,
+                            background: 'rgba(255,255,255,0.06)',
+                            border: '1px solid rgba(255,255,255,0.12)',
+                            borderRadius: 8,
+                            padding: '6px 10px',
+                            color: '#fff',
+                            fontSize: 12,
+                          }}
+                        />
+                        <button type="button" className="settings-action-btn" onClick={handleSaveGroqKey}>
+                          Save
+                        </button>
+                        {aiStatus.groq?.hasKey && (
+                          <button type="button" className="settings-action-btn" onClick={handleClearGroqKey}>
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {groqKeyFeedback && (
+                      <div className="settings-notice-banner" style={{ marginTop: 8 }}>{groqKeyFeedback}</div>
+                    )}
                   </div>
                 </div>
               )}
@@ -664,12 +835,89 @@ export default function SettingsApp() {
               {/* 6. VOICE */}
               {activeCategory === 'voice' && (
                 <div className="settings-pane-inner">
-                  <h2 className="settings-pane__title">Voice & Audio</h2>
+                  <h2 className="settings-pane__title">Voice &amp; Audio</h2>
                   <p className="settings-pane__desc">
-                    Speech recognition and neural speech synthesis.
+                    Speech recognition (Whisper), voice engine, and local neural TTS.
                   </p>
-                  <div className="settings-notice-banner">
-                    Kokoro ONNX Neural TTS and microphone sensitivity settings are active in the Island Hub. Dedicated window preferences arrive in Phase 1D.
+
+                  <div className="settings-list-group" style={{ marginBottom: 16 }}>
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Voice Engine</span>
+                        <span className="settings-item-row__sub">Used for live voice sessions &amp; spoken replies.</span>
+                      </div>
+                      <AppleDropdown
+                        value={voiceEngine}
+                        options={[
+                          { id: 'gemini', label: 'Gemini Live' },
+                          { id: 'groq', label: 'Groq + Whisper' },
+                          { id: 'kokoro', label: 'Kokoro (Local)' },
+                        ]}
+                        onChange={(v) => handleSetPref('island_voice_engine', setVoiceEngine, v)}
+                      />
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Whisper STT Model</span>
+                        <span className="settings-item-row__sub">Transcribes mic voice messages in Chat AI.</span>
+                      </div>
+                      <AppleDropdown
+                        value={groqWhisperModel}
+                        options={[
+                          { id: 'whisper-large-v3-turbo', label: 'Large v3 Turbo' },
+                          { id: 'whisper-large-v3', label: 'Large v3 (Accurate)' },
+                        ]}
+                        onChange={(v) => handleSetPref('island_groq_whisper_model', setGroqWhisperModel, v)}
+                      />
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Language</span>
+                        <span className="settings-item-row__sub">Preferred transcription and reply language.</span>
+                      </div>
+                      <AppleDropdown
+                        value={speechLanguage}
+                        options={[
+                          { id: 'en', label: 'English' },
+                          { id: 'hi', label: 'Hindi / Hinglish' },
+                        ]}
+                        onChange={(v) => handleSetPref('island_speech_language', setSpeechLanguage, v)}
+                      />
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Kokoro Local Voice</span>
+                        <span className="settings-item-row__sub">Offline neural voice preset.</span>
+                      </div>
+                      <AppleDropdown
+                        value={kokoroVoice}
+                        options={[
+                          { id: 'af_heart', label: 'Heart (Warm)' },
+                          { id: 'af_bella', label: 'Bella' },
+                          { id: 'af_nicole', label: 'Nicole' },
+                          { id: 'am_adam', label: 'Adam' },
+                          { id: 'am_michael', label: 'Michael' },
+                        ]}
+                        onChange={(v) => handleSetPref('island_kokoro_voice', setKokoroVoice, v)}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      className="settings-item-row settings-item-row--selectable"
+                      onClick={() => handleSetPref('island_voice_cloud_fallback', setAllowCloudFallback, !allowCloudFallback)}
+                    >
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Cloud TTS Fallback</span>
+                        <span className="settings-item-row__sub">Fall back to cloud speech if local Kokoro is unavailable.</span>
+                      </div>
+                      <span className={`settings-tag${allowCloudFallback ? ' is-active' : ''}`}>
+                        {allowCloudFallback ? 'On' : 'Off'}
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}

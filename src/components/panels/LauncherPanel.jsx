@@ -15,6 +15,24 @@ import { shelfActions, useShelfJobs } from '../../lib/shelf-jobs';
 import { Equalizer } from '../bits';
 import TasksView from './TasksView';
 import ClipboardShelfView from './ClipboardShelfView';
+import WeatherCard from '../structured/WeatherCard';
+import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
+
+function renderFormattedText(text) {
+  const lines = parseFormattedChatLines(text);
+  if (lines.length === 0) return null;
+  return lines.map((segments, lineIdx) => (
+    <span key={lineIdx}>
+      {segments.map((seg, segIdx) => {
+        if (seg.type === 'bold') return <strong key={segIdx}>{seg.value}</strong>;
+        if (seg.type === 'italic') return <em key={segIdx}>{seg.value}</em>;
+        if (seg.type === 'code') return <code key={segIdx} className="ask-inline-code">{seg.value}</code>;
+        return seg.value;
+      })}
+      {lineIdx < lines.length - 1 ? '\n' : null}
+    </span>
+  ));
+}
 
 const UTILITIES = [
   { id: 'clock', title: 'Clock', sub: 'Alarms & timers', Glyph: Icon.Clock },
@@ -23,6 +41,14 @@ const UTILITIES = [
   { id: 'clipboard', title: 'Clipboard', sub: 'Shelf, Convert & Share', Glyph: Icon.Clipboard },
   { id: 'tasks', title: 'Tasks', sub: 'To-Do checklist', Glyph: Icon.CheckSquare },
   { id: 'controls', title: 'Controls', sub: 'Notch & audio', Glyph: Icon.Sliders },
+];
+
+const ASK_PROMPTS = [
+  'What can I help you with?',
+  "What's on your mind?",
+  'Drop a screenshot or ask anything.',
+  'Need a quick answer?',
+  'Ask anything — or paste an image.',
 ];
 
 const QUICK_ACTIONS = [
@@ -84,7 +110,7 @@ export default function LauncherPanel({
 
   const selectUtility = (id) => {
     setActiveUtility(id);
-    if (id !== 'clipboard' && shelfJobs.pinned) {
+    if (id !== 'clipboard' && id !== 'assistant' && shelfJobs.pinned) {
       shelfActions.setPinned(false);
     }
     if (typeof window !== 'undefined') {
@@ -122,6 +148,156 @@ export default function LauncherPanel({
     } catch {}
   };
   const [draftPrompt, setDraftPrompt] = useState('');
+  const [askMessages, setAskMessages] = useState([]);
+  const [askImage, setAskImage] = useState(null);
+  const [askBusy, setAskBusy] = useState(false);
+  const [askError, setAskError] = useState(null);
+  const [isAskRecording, setIsAskRecording] = useState(false);
+  const [copiedMsgId, setCopiedMsgId] = useState(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [askPromptIdx, setAskPromptIdx] = useState(() => Math.floor(Math.random() * ASK_PROMPTS.length));
+  const askInputRef = useRef(null);
+  const askScrollRef = useRef(null);
+  const askFileInputRef = useRef(null);
+  const askRecorderRef = useRef(null);
+  const askChunksRef = useRef([]);
+
+  useEffect(() => {
+    if (activeUtility === 'assistant') {
+      setAskPromptIdx((prev) => (prev + 1 + Math.floor(Math.random() * (ASK_PROMPTS.length - 1))) % ASK_PROMPTS.length);
+      setTimeout(() => askInputRef.current?.focus(), 60);
+    }
+  }, [activeUtility]);
+
+  useEffect(() => {
+    if (askScrollRef.current) {
+      askScrollRef.current.scrollTop = askScrollRef.current.scrollHeight;
+    }
+  }, [askMessages, askBusy]);
+
+  const handleAskAttachImage = async (file) => {
+    if (!file) return;
+    setAskError(null);
+    try {
+      const att = await readImageFileAsAttachment(file);
+      setAskImage(att);
+    } catch (err) {
+      setAskError(err?.message || 'Only images are supported.');
+    }
+  };
+
+  const handleAskPaste = async (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        e.preventDefault();
+        const f = item.getAsFile();
+        if (f) await handleAskAttachImage(f);
+        return;
+      }
+    }
+  };
+
+  const handleAskSend = async (overrideText = null) => {
+    const textToSend = (overrideText !== null ? overrideText : draftPrompt).trim();
+    if ((!textToSend && !askImage) || askBusy) return;
+
+    const pendingImg = askImage;
+    const userMsg = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      text: textToSend || (pendingImg ? 'Analyze this image' : ''),
+      imageDataUrl: pendingImg?.dataUrl || null,
+    };
+    const streamMsgId = `a_${Date.now() + 1}`;
+
+    setAskMessages((prev) => [
+      ...prev,
+      userMsg,
+      { id: streamMsgId, role: 'assistant', text: '', streaming: true },
+    ]);
+    if (overrideText === null) setDraftPrompt('');
+    setAskImage(null);
+    setAskError(null);
+    setAskBusy(true);
+
+    try {
+      const res = await sendChatMessageStream({
+        text: userMsg.text,
+        history: askMessages,
+        image: pendingImg,
+        onToken: (fullText) => {
+          setAskMessages((prev) =>
+            prev.map((m) => (m.id === streamMsgId ? { ...m, text: fullText } : m))
+          );
+        },
+      });
+      if (res?.ok && res.reply) {
+        setAskMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamMsgId
+              ? { ...m, text: res.reply, model: res.model, weather: res.weather || null, streaming: false }
+              : m
+          )
+        );
+      } else {
+        setAskMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
+        setAskError(res?.error || 'Could not get a response.');
+      }
+    } catch (err) {
+      setAskMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
+      setAskError(err?.message || 'Request failed.');
+    } finally {
+      setAskBusy(false);
+      setTimeout(() => askInputRef.current?.focus(), 30);
+    }
+  };
+
+  const handleAskToggleMic = async () => {
+    if (isAskRecording) {
+      try { askRecorderRef.current?.stop(); } catch {}
+      setIsAskRecording(false);
+      return;
+    }
+    setAskError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      askChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data?.size > 0) askChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(askChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        setAskBusy(true);
+        try {
+          const tr = await transcribeAudioBlob(blob);
+          const spoken = (tr?.text || '').trim();
+          if (spoken) {
+            if (!draftPrompt.trim() && !askImage) {
+              setAskBusy(false);
+              await handleAskSend(spoken);
+              return;
+            }
+            setDraftPrompt((prev) => (prev ? `${prev} ${spoken}` : spoken));
+          } else {
+            setAskError(tr?.error || 'Did not catch any speech.');
+          }
+        } catch (err) {
+          setAskError(err?.message || 'Transcription failed.');
+        } finally {
+          setAskBusy(false);
+        }
+      };
+      askRecorderRef.current = recorder;
+      recorder.start();
+      setIsAskRecording(true);
+    } catch {
+      setAskError('Microphone permission denied.');
+    }
+  };
   const [tasks, setTasksState] = useState(getTasks);
   const [sysStatus, setSysStatus] = useState({
     wifiSupported: true,
@@ -429,7 +605,19 @@ export default function LauncherPanel({
             <span className="utilities-header__title">{activeMeta?.title || 'Back'}</span>
           </div>
 
-          <div className="utilities-header__right">
+          <div className="utilities-header__right" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {activeUtility === 'assistant' && (
+              <button
+                type="button"
+                className={`utilities-pin-btn${shelfJobs.pinned ? ' is-pinned' : ''}`}
+                onClick={() => shelfActions.togglePinned()}
+                title={shelfJobs.pinned ? 'Pinned open — click to unpin' : 'Pin Ask Island open (keep open while switching windows)'}
+                aria-label="Pin Ask Island open"
+                aria-pressed={shelfJobs.pinned}
+              >
+                <Icon.Pin width={12} height={12} filled={shelfJobs.pinned} />
+              </button>
+            )}
             <button
               type="button"
               className="utilities-eyes-btn"
@@ -811,50 +999,229 @@ export default function LauncherPanel({
                   )}
 
                   {activeUtility === 'assistant' && (
-                    <div className="utility-pane utility-pane--assistant">
-                      <div className="utility-assistant-intro">
-                        <span className="utility-assistant-heading">Ask Island</span>
-                        <p className="utility-assistant-desc">Ask a quick question or open the full AI Workspace.</p>
-                      </div>
-                      <div className="utility-assistant-composer">
-                        <input
-                          type="text"
-                          className="utility-assistant-input"
-                          placeholder="Ask Island anything…"
-                          value={draftPrompt}
-                          onChange={(e) => setDraftPrompt(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && draftPrompt.trim()) {
-                              window.island?.openWorkspace?.({ prompt: draftPrompt.trim() });
-                              setDraftPrompt('');
+                    <div
+                      className="utility-pane utility-pane--assistant"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const f = e.dataTransfer?.files?.[0];
+                        if (f) handleAskAttachImage(f);
+                      }}
+                    >
+                      {askMessages.length === 0 ? (
+                        <div className="utility-assistant-intro">
+                          <span className="utility-assistant-heading">{ASK_PROMPTS[askPromptIdx]}</span>
+                          <p className="utility-assistant-desc">Type, paste an image (Ctrl+V), or tap Mic.</p>
+                        </div>
+                      ) : (
+                        <div ref={askScrollRef} className="notch-chat__messages">
+                          {askMessages.map((msg) => {
+                            if (msg.role === 'user') {
+                              return (
+                                <div key={msg.id} className="notch-chat__bubble notch-chat__bubble--user">
+                                  {msg.imageDataUrl && (
+                                    <img src={msg.imageDataUrl} alt="Attached" className="notch-chat__bubble-img" />
+                                  )}
+                                  {msg.text}
+                                </div>
+                              );
                             }
-                          }}
-                        />
-                        {voice && (
+                            return (
+                              <div key={msg.id} className="ask-msg-wrap">
+                                {msg.weather && (
+                                  <div style={{ width: '100%', maxWidth: 320 }}>
+                                    <WeatherCard weather={msg.weather} />
+                                  </div>
+                                )}
+                                <div className="notch-chat__bubble notch-chat__bubble--assistant">
+                                  {msg.streaming && !msg.text ? (
+                                    <div className="ask-typing-dots" aria-label="Thinking">
+                                      <span />
+                                      <span />
+                                      <span />
+                                    </div>
+                                  ) : (
+                                    renderFormattedText(msg.text)
+                                  )}
+                                </div>
+                                {!msg.streaming && msg.text && (
+                                  <div className="ask-msg-actions">
+                                    <button
+                                      type="button"
+                                      className={`ask-msg-action-btn${copiedMsgId === msg.id ? ' is-active' : ''}`}
+                                      onClick={async () => {
+                                        const ok = await copyTextReliable(msg.text);
+                                        if (ok) {
+                                          setCopiedMsgId(msg.id);
+                                          setTimeout(() => setCopiedMsgId(null), 1500);
+                                        }
+                                      }}
+                                      title="Copy answer"
+                                    >
+                                      {copiedMsgId === msg.id ? (
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                          <polyline points="20 6 9 17 4 12" />
+                                        </svg>
+                                      ) : (
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                        </svg>
+                                      )}
+                                      <span>{copiedMsgId === msg.id ? 'Copied' : 'Copy'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`ask-msg-action-btn${speakingMsgId === msg.id ? ' is-active' : ''}`}
+                                      onClick={() => {
+                                        if (speakingMsgId === msg.id) {
+                                          stopSpeakingText();
+                                          setSpeakingMsgId(null);
+                                        } else {
+                                          setSpeakingMsgId(msg.id);
+                                          speakText(msg.text, {
+                                            onEnd: () => setSpeakingMsgId((cur) => (cur === msg.id ? null : cur)),
+                                          });
+                                        }
+                                      }}
+                                      title={speakingMsgId === msg.id ? 'Stop speaking' : 'Read aloud'}
+                                    >
+                                      {speakingMsgId === msg.id ? (
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                          <rect x="6" y="6" width="12" height="12" rx="2" />
+                                        </svg>
+                                      ) : (
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                                        </svg>
+                                      )}
+                                      <span>{speakingMsgId === msg.id ? 'Stop' : 'Speak'}</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {askError && (
+                        <div style={{ fontSize: 11.5, color: '#fca5a5', padding: '0 4px' }}>{askError}</div>
+                      )}
+
+                      <div className="utility-assistant-composer">
+                        {askImage && (
+                          <div className="utility-assistant-preview">
+                            <img src={askImage.dataUrl} alt="Preview" className="utility-assistant-preview__img" />
+                            <button
+                              type="button"
+                              className="utility-assistant-preview__remove"
+                              onClick={() => setAskImage(null)}
+                              title="Remove image"
+                              aria-label="Remove image"
+                            >
+                              <Icon.Close width={10} height={10} />
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="utility-assistant-composer__row">
+                          <input
+                            ref={askFileInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            style={{ display: 'none' }}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleAskAttachImage(f);
+                              e.target.value = '';
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="utility-assistant-btn"
+                            onClick={() => askFileInputRef.current?.click()}
+                            title="Attach image (PNG, JPG, WebP)"
+                            aria-label="Attach image"
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                              <circle cx="8.5" cy="8.5" r="1.5" />
+                              <polyline points="21 15 16 10 5 21" />
+                            </svg>
+                          </button>
+
+                          <input
+                            ref={askInputRef}
+                            type="text"
+                            className="utility-assistant-input"
+                            placeholder="Ask Island anything…"
+                            value={draftPrompt}
+                            onChange={(e) => setDraftPrompt(e.target.value)}
+                            onPaste={handleAskPaste}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault();
+                                handleAskSend();
+                              }
+                            }}
+                          />
+
+                          <button
+                            type="button"
+                            className="utility-assistant-btn"
+                            onClick={handleAskToggleMic}
+                            title={isAskRecording ? 'Stop & send voice' : 'Voice message (Whisper)'}
+                            aria-label="Voice message"
+                            style={isAskRecording ? { color: '#f87171' } : undefined}
+                          >
+                            <Icon.Mic width={13} height={13} />
+                          </button>
+
                           <button
                             type="button"
                             className="utility-assistant-btn"
                             onClick={() => {
-                              voice.startSession?.();
-                              setTab?.('voice');
+                              try {
+                                if (askMessages.length > 0) {
+                                  localStorage.setItem('island_handoff_chat', JSON.stringify(askMessages.slice(-20)));
+                                }
+                              } catch {}
+                              window.island?.openWorkspace?.();
+                              onClose?.();
                             }}
-                            title="Start Voice"
-                            aria-label="Start Voice"
+                            title="Open AI Workspace"
+                            aria-label="Open AI Workspace"
                           >
-                            <Icon.Mic width={13} height={13} />
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="15 3 21 3 21 9" />
+                              <polyline points="9 21 3 21 3 15" />
+                              <line x1="21" y1="3" x2="14" y2="10" />
+                              <line x1="3" y1="21" x2="10" y2="14" />
+                            </svg>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="utility-assistant-btn utility-assistant-btn--send"
-                          onClick={() => {
-                            window.island?.openWorkspace?.(draftPrompt.trim() ? { prompt: draftPrompt.trim() } : undefined);
-                            if (draftPrompt.trim()) setDraftPrompt('');
-                          }}
-                          title="Open AI Workspace"
-                        >
-                          <span>Workspace</span>
-                        </button>
+
+                          <button
+                            type="button"
+                            className="utility-assistant-btn utility-assistant-btn--send"
+                            disabled={askBusy || (!draftPrompt.trim() && !askImage)}
+                            onClick={() => handleAskSend()}
+                            title="Send"
+                            aria-label="Send message"
+                            style={
+                              (draftPrompt.trim() || askImage) && !askBusy
+                                ? { background: '#ffffff', color: '#0b0b0e' }
+                                : { opacity: 0.4, cursor: 'default' }
+                            }
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                              <line x1="12" y1="19" x2="12" y2="5" />
+                              <polyline points="5 12 12 5 19 12" />
+                            </svg>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}

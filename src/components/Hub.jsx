@@ -30,7 +30,7 @@ const TAB_TITLES = {
   pet: 'Desktop Pet',
   inbox: 'Notifications',
   settings: 'Settings',
-  voice: 'Voice',
+  voice: 'Assistant',
 };
 
 export default function Hub({
@@ -137,7 +137,27 @@ export default function Hub({
               <span className="hub__minimal-title">{TAB_TITLES[tab] || 'Island'}</span>
             </div>
 
-            <div className="hub__actions">
+            <div className="hub__actions" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {tab === 'voice' && (
+                <button
+                  type="button"
+                  className="hub-back-btn"
+                  onClick={() => {
+                    onClose?.();
+                    window.island?.openWorkspace?.();
+                  }}
+                  title="Open in Full AI Workspace"
+                  aria-label="Open in Full AI Workspace"
+                  style={{ padding: '4px 8px' }}
+                >
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="15 3 21 3 21 9" />
+                    <polyline points="9 21 3 21 3 15" />
+                    <line x1="21" y1="3" x2="14" y2="10" />
+                    <line x1="3" y1="21" x2="10" y2="14" />
+                  </svg>
+                </button>
+              )}
               <button
                 type="button"
                 className="expanded-music__eyes-btn"

@@ -124,11 +124,11 @@ export function useThemeMode() {
     '--qg-accent': effectiveAccent,
     ...(hasAlbumColor ? {
       '--qg-album-color': albumColor,
-      '--qg-bg-frosted': `color-mix(in srgb, ${albumColor} 12%, rgba(14, 16, 22, 0.70))`,
-      '--qg-border': `color-mix(in srgb, ${albumColor} 20%, rgba(255, 255, 255, 0.08))`,
-      '--qg-surface': `color-mix(in srgb, ${albumColor} 8%, rgba(22, 25, 34, 0.52))`,
-      background: `color-mix(in srgb, ${albumColor} 12%, rgba(14, 16, 22, 0.70))`,
-      borderColor: `color-mix(in srgb, ${albumColor} 20%, rgba(255, 255, 255, 0.08))`,
+      '--qg-bg-frosted': 'rgba(12, 13, 18, 0.86)',
+      '--qg-border': 'rgba(255, 255, 255, 0.09)',
+      '--qg-surface': 'rgba(22, 24, 30, 0.56)',
+      background: `radial-gradient(ellipse 60% 42% at 88% 0%, color-mix(in srgb, ${albumColor} 18%, transparent), transparent 72%), rgba(12, 13, 18, 0.88)`,
+      borderColor: 'rgba(255, 255, 255, 0.09)',
     } : {
       '--qg-album-color': 'transparent',
     }),

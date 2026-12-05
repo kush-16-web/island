@@ -1,11 +1,48 @@
 /* AI Workspace Styles — Collapsible Sidebar & Quiet Glass (Phase 1A.4) */
 
+@keyframes workspaceDropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .workspace-layout {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
   width: 100vw;
   box-sizing: border-box;
+  background: #0a0a0d !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  animation: workspaceDropIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.workspace-layout.is-dynamic::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 260px;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    95% 100% at 50% -10%,
+    color-mix(in srgb, var(--qg-accent, #ffffff) 26%, transparent),
+    transparent 74%
+  );
+  transition: background 420ms ease;
+}
+
+.workspace-layout > * {
+  position: relative;
+  z-index: 1;
 }
 
 .workspace-main-row {
@@ -38,8 +75,8 @@
 /* Collapsible Left Sidebar (190px) */
 .workspace-sidebar {
   width: 190px;
-  background: rgba(12, 14, 19, 0.42);
-  border-right: 1px solid var(--qg-border);
+  background: rgba(255, 255, 255, 0.02);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -220,7 +257,8 @@
   width: 100%;
   max-width: 580px;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   padding: 8px 10px;
   border-radius: 12px;
@@ -228,6 +266,126 @@
   border: 1px solid var(--qg-border);
   transition: max-width 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.15s ease, background-color 0.15s ease;
   box-sizing: border-box;
+}
+
+.workspace-composer__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.workspace-preview {
+  position: relative;
+  width: fit-content;
+  padding: 2px 2px 0;
+}
+
+.workspace-preview__img {
+  width: 58px;
+  height: 58px;
+  border-radius: 9px;
+  object-fit: cover;
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.workspace-preview__remove {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(20, 20, 24, 0.92);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Editorial Centered Reading Column (ChatGPT / Claude / Raycast style) */
+.workspace-thread {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px 16px;
+}
+
+.workspace-thread__inner {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.workspace-msg-user {
+  align-self: flex-end;
+  max-width: 74%;
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.95);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.workspace-msg-user__img {
+  max-width: 260px;
+  max-height: 180px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  display: block;
+  object-fit: cover;
+}
+
+.workspace-msg-ai {
+  align-self: flex-start;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.workspace-msg-ai__body {
+  font-size: 14px;
+  line-height: 1.62;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.workspace-msg-ai__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: -2px;
+}
+
+.workspace-msg-ai__action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 11.5px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.workspace-msg-ai__action-btn:hover,
+.workspace-msg-ai__action-btn.is-active {
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.92);
 }
 
 /* Fluid Maximized Layout Adaptation (180–220ms restrained transition) */

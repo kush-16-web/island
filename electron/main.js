@@ -1370,6 +1370,11 @@ function wireIpc() {
   handle('shelf:pick-files', () => (clipboardShelf ? clipboardShelf.pickFiles(win) : []));
   handle('shelf:paste', () => (clipboardShelf ? clipboardShelf.pasteFromClipboard() : null));
   handle('shelf:read-clipboard', () => (clipboard ? String(clipboard.readText() || '') : ''));
+  handle('clipboard:write-text', (text) => {
+    if (!clipboard || typeof text !== 'string') return false;
+    clipboard.writeText(text);
+    return true;
+  });
 
   // Offline Image / Audio / Video Converter & Non-Destructive Originals Vault
   handle('convert:inspect', (filePath) => ({
@@ -1765,6 +1770,11 @@ function wireIpc() {
     handle('gemini:get-status', () => {
       if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
       return { hasKey: geminiVoiceService.hasKey(), provider: 'gemini' };
+    });
+
+    handle('gemini:chat', (params) => {
+      if (!geminiVoiceService) geminiVoiceService = new GeminiVoiceService();
+      return geminiVoiceService.chat(params || {});
     });
 
     // Kokoro Local TTS Service (Isolated prototype)

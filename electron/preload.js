@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('island', {
   gemini: {
     processSpeech: (params) => ipcRenderer.invoke('gemini:process-speech', params),
     synthesizeSpeech: (params) => ipcRenderer.invoke('gemini:synthesize-speech', params),
+    chat: (params) => ipcRenderer.invoke('gemini:chat', params),
     getStatus: () => ipcRenderer.invoke('gemini:get-status'),
     translateLyrics: (params) => ipcRenderer.invoke('lyrics:translate', params),
   },
@@ -198,6 +199,7 @@ contextBridge.exposeInMainWorld('island', {
     pickFiles: () => ipcRenderer.invoke('shelf:pick-files'),
     pasteClipboard: () => ipcRenderer.invoke('shelf:paste'),
     readClipboardText: () => ipcRenderer.invoke('shelf:read-clipboard'),
+    writeClipboardText: (text) => ipcRenderer.invoke('clipboard:write-text', String(text || '')),
     getFilePath: (file) => (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(file) : file?.path || ''),
   },
 

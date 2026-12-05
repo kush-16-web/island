@@ -6294,6 +6294,196 @@ button:hover .lucide-icon--bell {
   overflow: hidden;
 }
 
+/* Notch Chat AI — Clean Apple Liquid Glass Composer (Zero AI-Slop Glow) */
+.notch-chat__messages {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+  scrollbar-width: none;
+}
+
+.notch-chat__messages::-webkit-scrollbar {
+  display: none;
+}
+
+.notch-chat__empty {
+  margin: auto 0;
+  text-align: center;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.5);
+  padding: 20px 12px;
+}
+
+.notch-chat__bubble {
+  max-width: 86%;
+  border-radius: 16px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.44;
+  color: rgba(255, 255, 255, 0.94);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.notch-chat__bubble--user {
+  align-self: flex-end;
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom-right-radius: 6px;
+}
+
+.notch-chat__bubble--assistant {
+  align-self: flex-start;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-bottom-left-radius: 6px;
+}
+
+.notch-chat__bubble-img {
+  max-width: 100%;
+  max-height: 104px;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  display: block;
+  object-fit: cover;
+}
+
+.notch-chat__attachment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 5px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.notch-chat__attachment-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.notch-chat__attachment-name {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.84);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Liquid Glass Floating Pill Composer */
+.notch-chat__composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px 5px 9px;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.notch-chat__composer:focus-within {
+  border-color: rgba(255, 255, 255, 0.30);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(255, 255, 255, 0.07) 100%
+  );
+}
+
+.notch-chat__input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.35;
+  padding: 2px 4px;
+}
+
+.notch-chat__input::placeholder {
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.notch-chat__tool-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  transition: background 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.notch-chat__tool-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+
+.notch-chat__tool-btn:active {
+  transform: scale(0.93);
+}
+
+.notch-chat__tool-btn.is-recording {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.16);
+}
+
+.notch-chat__send-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.36);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  flex: none;
+  transition: background 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.notch-chat__send-btn.is-ready {
+  background: #ffffff;
+  color: #0b0b0e;
+  cursor: pointer;
+}
+
+.notch-chat__send-btn.is-ready:hover {
+  background: rgba(255, 255, 255, 0.9);
+  transform: scale(1.04);
+}
+
+.notch-chat__send-btn.is-ready:active {
+  transform: scale(0.94);
+}
+
 /* 1. Assistant Activity Header */
 .live-assistant__header {
   display: flex;
@@ -12415,14 +12605,26 @@ button:hover .lucide-icon--bell {
 }
 
 /* Weather, Assistant & Quick Controls Panes */
+.utility-pane--assistant {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 10px;
+  box-sizing: border-box;
+}
+
 .utility-empty-state,
 .utility-assistant-intro {
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 4px;
+  gap: 5px;
   padding: 12px 8px;
 }
 
@@ -12739,13 +12941,129 @@ button:hover .lucide-icon--bell {
 
 .utility-assistant-composer {
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  margin-top: auto;
+  flex: none;
+}
+
+.utility-assistant-composer__row {
+  display: flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 8px;
+}
+
+.utility-assistant-preview {
+  position: relative;
+  width: fit-content;
+  padding: 3px 2px 2px;
+}
+
+.utility-assistant-preview__img {
+  width: 52px;
+  height: 52px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  margin-top: 6px;
+  object-fit: cover;
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.utility-assistant-preview__remove {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(20, 20, 24, 0.92);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ask-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 2px;
+}
+
+.ask-typing-dots span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.65);
+  animation: askDotBounce 1.1s infinite ease-in-out;
+}
+
+.ask-typing-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.ask-typing-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes askDotBounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+.ask-inline-code {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.ask-msg-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ask-msg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 4px;
+}
+
+.ask-msg-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ask-msg-action-btn:hover,
+.ask-msg-action-btn.is-active {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.92);
 }
 
 .utility-assistant-input {
