@@ -362,37 +362,40 @@ const FRAGMENT_SHADER = /* glsl */ `
     float windSpeedFactor = clamp(uWindSpeed / 30.0, 0.2, 1.8);
     vec2 cirrusOffset = uWindDir * (uTime * 0.000035 * windSpeedFactor);
     vec2 cirrusUv = uv * vec2(1.1, 0.9) + cirrusOffset;
-    vec4 cirrusTex = texture2D(tCirrus, fract(cirrusUv));
+    vec4 cirrusTex = texture2D(tCirrus, cirrusUv);
 
     // Procedural delicate micro-fibrils
+    float coverMask = smoothstep(0.06, 0.26, uCloudCover);
     float fibratus = sin(cirrusUv.x * 28.0 + sin(cirrusUv.y * 20.0)) * 0.5 + 0.5;
-    float cirrusThreshold = mix(0.75, 0.25, clamp(uCloudCover * 1.2, 0.0, 1.0));
-    float cirrusAlpha = smoothstep(cirrusThreshold, cirrusThreshold + 0.35, cirrusTex.a * (0.86 + 0.14 * fibratus)) * 0.45;
+    float cirrusThreshold = mix(0.78, 0.25, clamp(uCloudCover * 1.2, 0.0, 1.0));
+    float cirrusAlpha = smoothstep(cirrusThreshold, cirrusThreshold + 0.35, cirrusTex.a * (0.86 + 0.14 * fibratus)) * 0.42 * coverMask;
     vec3 cirrusDay = mix(vec3(0.96, 0.97, 1.0), sunCoronaCol, mieCorona * 0.4);
-    vec3 cirrusNight = vec3(0.20, 0.24, 0.35);
+    vec3 cirrusNight = vec3(0.14, 0.18, 0.28);
     vec3 cirrusColor = mix(cirrusNight, cirrusDay, uIsDay);
     skyColor = mix(skyColor, cirrusColor, cirrusAlpha * (1.0 - overcastMix * 0.5));
 
-    // 6. Low-to-Mid Volumetric Cumulus Cloud Layer
+    // 6. Low-to-Mid Volumetric Cumulus Cloud Layer (multi-octave blend, zero repeating blobs)
     vec2 cumulusOffset = uWindDir * (uTime * 0.000075 * windSpeedFactor);
-    vec2 cumulusUv = uv * vec2(1.5, 1.2) + cumulusOffset;
-    vec4 cumulusTex = texture2D(tCumulus, fract(cumulusUv));
+    vec2 cumulusUv = uv * vec2(1.35, 1.05) + cumulusOffset;
+    vec4 cumulusTex = texture2D(tCumulus, cumulusUv);
+    vec4 cumulusDetail = texture2D(tCumulus, cumulusUv * 1.73 + vec2(0.37, 0.61) + cumulusOffset * 0.4);
+    float cumulusAlpha = cumulusTex.a * 0.65 + cumulusDetail.a * 0.35;
 
-    float coverageThreshold = mix(0.90, 0.12, clamp(uCloudCover, 0.0, 1.0));
-    float cloudDensity = smoothstep(coverageThreshold, coverageThreshold + 0.32, cumulusTex.a);
+    float coverageThreshold = mix(0.92, 0.14, clamp(uCloudCover, 0.0, 1.0));
+    float cloudDensity = smoothstep(coverageThreshold, coverageThreshold + 0.34, cumulusAlpha) * coverMask;
 
     // Directional rim lighting: sunward rim in daylight, moonlit rim at night
     vec2 toSun = normalize(uSunPos - uv + vec2(0.001));
     float sunRim = clamp(dot(toSun, vec2(0.6, 0.8)), 0.0, 1.0) * mieCorona * 1.4 * uIsDay;
 
     vec2 toMoon = normalize(uMoonPos - uv + vec2(0.001));
-    float moonRim = clamp(dot(toMoon, vec2(0.5, 0.7)), 0.0, 1.0) * exp(-length((uv - uMoonPos) * vec2(aspect, 1.0)) * 5.2) * 0.65 * (1.0 - uIsDay) * uMoonVisible;
+    float moonRim = clamp(dot(toMoon, vec2(0.5, 0.7)), 0.0, 1.0) * exp(-length((uv - uMoonPos) * vec2(aspect, 1.0)) * 5.2) * 0.55 * (1.0 - uIsDay) * uMoonVisible;
 
     float verticalShading = mix(0.72, 1.05, smoothstep(0.1, 0.9, uv.y));
     vec3 cloudDayBase = mix(vec3(0.78, 0.82, 0.88), vec3(0.98, 0.99, 1.0), verticalShading);
     cloudDayBase = mix(cloudDayBase, sunCoronaCol * 0.95, clamp((18.0 - uSolarElevation) / 20.0, 0.0, 0.45));
 
-    vec3 cloudNightBase = mix(vec3(0.10, 0.13, 0.20), vec3(0.24, 0.28, 0.38), verticalShading);
+    vec3 cloudNightBase = mix(vec3(0.055, 0.075, 0.125), vec3(0.12, 0.155, 0.23), verticalShading);
     vec3 cloudBaseColor = mix(cloudNightBase, cloudDayBase, uIsDay);
 
     // Darken storm clouds for rain / thunderstorm

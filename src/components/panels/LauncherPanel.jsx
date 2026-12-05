@@ -4,6 +4,7 @@ import { getAssistantName } from '../../lib/assistant';
 import { formatRemaining } from '../../lib/format';
 import { MOTION, getMotionTransition } from '../../lib/motion';
 import { Icon } from '../icons';
+import AudioOutputIcon, { useAudioOutputDevice } from '../AudioOutputIcon';
 import CompanionEyes from '../CompanionEyes';
 import ClockPanel from '../ClockPanel';
 import IOSWeatherIcon from '../weather/IOSWeatherIcon';
@@ -59,6 +60,7 @@ export default function LauncherPanel({
   initialDroppedItem = null,
 }) {
   const prefersReducedMotion = useReducedMotion();
+  const audioOutput = useAudioOutputDevice();
   const morphTransition = getMotionTransition(MOTION.morph, prefersReducedMotion);
   const contentTransition = getMotionTransition(MOTION.content, prefersReducedMotion);
   const headerTransition = getMotionTransition(MOTION.header, prefersReducedMotion);
@@ -609,15 +611,10 @@ export default function LauncherPanel({
                         type="button"
                         className="ios-music-ca__output"
                         onClick={() => setTab?.('playing')}
-                        title="Open Lyrics & Player"
+                        title={audioOutput.label ? `${audioOutput.label} · Open Lyrics` : 'Open Lyrics & Player'}
                         aria-label="Open expanded lyrics"
                       >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M6.34 15.66a8 8 0 1 1 11.32 0" />
-                          <path d="M9.17 12.83a4 4 0 1 1 5.66 0" />
-                          <circle cx="12" cy="10" r="1.1" fill="currentColor" stroke="none" />
-                          <path d="M12 14.5l4.2 5.5H7.8L12 14.5z" fill="currentColor" stroke="none" />
-                        </svg>
+                        <AudioOutputIcon kind={audioOutput.kind} size={16} />
                       </button>
                     </div>
                   </>

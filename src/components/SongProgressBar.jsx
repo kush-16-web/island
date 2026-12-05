@@ -230,7 +230,7 @@ export default function SongProgressBar({
       </div>
 
       <span className="song-progress__time song-progress__time--total">
-        {hasDuration ? formatTrackTime(durationMs) : 'Live'}
+        {hasDuration ? `-${formatTrackTime(Math.max(0, durationMs - clampedDisplayMs))}` : 'Live'}
       </span>
     </div>
   );
