@@ -82,6 +82,8 @@ class WindowManager {
     this.settingsWin = null;
     this.petWin = null;
     this.cinemaWin = null;
+    this.companionWin = null;
+    this.companionAnchor = null;
     this.lastMediaState = null;
   }
 
@@ -100,7 +102,7 @@ class WindowManager {
     if (channel === 'media') {
       this.lastMediaState = payload;
     }
-    const wins = [this.islandWin, this.workspaceWin, this.settingsWin, this.petWin, this.cinemaWin];
+    const wins = [this.islandWin, this.workspaceWin, this.settingsWin, this.petWin, this.cinemaWin, this.companionWin];
     for (const w of wins) {
       if (w && !w.isDestroyed() && w.webContents && !w.webContents.isDestroyed()) {
         try {
@@ -409,6 +411,123 @@ class WindowManager {
     if (this.islandWin && !this.islandWin.isDestroyed()) {
       this.islandWin.show();
       this.islandWin.focus();
+    }
+  }
+
+  /**
+   * Floating Draggable AI Companion Overlay (#companion)
+   * Sleeps as a tiny 78x42 ghost-eyes pill; wakes into a 348x410 translucent chat card.
+   */
+  openCompanion({ wake = true } = {}) {
+    if (this.companionWin && !this.companionWin.isDestroyed()) {
+      if (!this.companionWin.isVisible()) this.companionWin.show();
+      if (wake) {
+        this.setCompanionAwake(true);
+        this.companionWin.focus();
+      }
+      return this.companionWin;
+    }
+
+    const primaryDisplay = screen ? screen.getPrimaryDisplay() : null;
+    const workArea = primaryDisplay ? primaryDisplay.workArea : { x: 0, y: 0, width: 1280, height: 760 };
+    const savedAnchor = this.store ? this.store.get('companion_anchor', null) : null;
+    const anchorX = typeof savedAnchor?.x === 'number' ? savedAnchor.x : workArea.x + workArea.width - 28;
+    const anchorY = typeof savedAnchor?.y === 'number' ? savedAnchor.y : workArea.y + workArea.height - 28;
+    this.companionAnchor = { x: anchorX, y: anchorY };
+
+    const initW = wake ? 348 : 78;
+    const initH = wake ? 410 : 42;
+    const initX = Math.max(workArea.x + 8, Math.min(anchorX - initW, workArea.x + workArea.width - initW - 8));
+    const initY = Math.max(workArea.y + 8, Math.min(anchorY - initH, workArea.y + workArea.height - initH - 8));
+
+    this.companionWin = new BrowserWindow({
+      x: initX,
+      y: initY,
+      width: initW,
+      height: initH,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      hasShadow: false,
+      resizable: false,
+      skipTaskbar: true,
+      focusable: true,
+      alwaysOnTop: true,
+      show: false,
+      icon: this.iconPath,
+      webPreferences: {
+        preload: this.preloadPath,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false,
+        spellcheck: false,
+        backgroundThrottling: false,
+      },
+    });
+
+    this.companionWin.setAlwaysOnTop(true, 'floating');
+    const targetUrl = this.devUrl
+      ? `${this.devUrl}#companion`
+      : `file://${this.distHtmlPath}#companion`;
+    this.companionWin.loadURL(targetUrl);
+
+    this.companionWin.once('ready-to-show', () => {
+      if (this.companionWin && !this.companionWin.isDestroyed()) {
+        this.companionWin.show();
+        if (wake) this.companionWin.focus();
+        this.companionWin.webContents.send('companion:awake-changed', { awake: Boolean(wake) });
+        if (this.lastMediaState) {
+          this.companionWin.webContents.send('media', this.lastMediaState);
+        }
+      }
+    });
+
+    this.companionWin.on('blur', () => {
+      if (this.companionWin && !this.companionWin.isDestroyed()) {
+        this.companionWin.webContents.send('companion:blur');
+      }
+    });
+
+    this.companionWin.on('closed', () => {
+      this.companionWin = null;
+    });
+
+    return this.companionWin;
+  }
+
+  setCompanionAwake(awake) {
+    if (!this.companionWin || this.companionWin.isDestroyed()) return;
+    const w = awake ? 348 : 78;
+    const h = awake ? 410 : 42;
+    const b = this.companionWin.getBounds();
+    const anchor = this.companionAnchor || { x: b.x + b.width, y: b.y + b.height };
+    this.companionAnchor = anchor;
+    const primaryDisplay = screen ? screen.getDisplayMatching(b) : null;
+    const workArea = primaryDisplay ? primaryDisplay.workArea : { x: 0, y: 0, width: 1280, height: 760 };
+    const x = Math.max(workArea.x + 8, Math.min(anchor.x - w, workArea.x + workArea.width - w - 8));
+    const y = Math.max(workArea.y + 8, Math.min(anchor.y - h, workArea.y + workArea.height - h - 8));
+    this.companionWin.setBounds({ x, y, width: w, height: h });
+    this.companionWin.webContents.send('companion:awake-changed', { awake: Boolean(awake) });
+    if (awake) this.companionWin.focus();
+  }
+
+  moveCompanionBy(dx, dy) {
+    if (!this.companionWin || this.companionWin.isDestroyed()) return;
+    const b = this.companionWin.getBounds();
+    const nx = Math.round(b.x + (Number(dx) || 0));
+    const ny = Math.round(b.y + (Number(dy) || 0));
+    this.companionWin.setPosition(nx, ny);
+    const anchor = { x: nx + b.width, y: ny + b.height };
+    this.companionAnchor = anchor;
+    if (this.store) {
+      this.store.set('companion_anchor', anchor);
+    }
+  }
+
+  closeCompanion() {
+    if (this.companionWin && !this.companionWin.isDestroyed()) {
+      this.companionWin.close();
+      this.companionWin = null;
     }
   }
 

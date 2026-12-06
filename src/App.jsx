@@ -3,6 +3,7 @@ import Island from './components/Island';
 import DesktopPetWindow from './pets/DesktopPetWindow';
 import WorkspaceApp from './components/workspace/WorkspaceApp';
 import SettingsApp from './components/settings/SettingsApp';
+import CompanionApp from './components/companion/CompanionApp';
 import CinemaPlayer from './components/cinema/CinemaPlayer';
 import { island, isMock } from './lib/bridge';
 import { useClickThrough } from './hooks/useClickThrough';
@@ -81,12 +82,13 @@ export default function App() {
   const isWorkspaceWin = hash === '#workspace' || hash.startsWith('#workspace?');
   const isSettingsWin = hash === '#settings' || hash.startsWith('#settings?');
   const isCinemaWin = hash === '#cinema' || hash.startsWith('#cinema?');
+  const isCompanionWin = hash === '#companion' || hash.startsWith('#companion?');
 
   useEffect(() => {
-    if (isMock && !isPetWin && !isWorkspaceWin && !isSettingsWin && !isCinemaWin) {
+    if (isMock && !isPetWin && !isWorkspaceWin && !isSettingsWin && !isCinemaWin && !isCompanionWin) {
       document.body.classList.add('mock');
     }
-  }, [isPetWin, isWorkspaceWin, isSettingsWin, isCinemaWin]);
+  }, [isPetWin, isWorkspaceWin, isSettingsWin, isCinemaWin, isCompanionWin]);
 
   if (isPetWin) {
     return (
@@ -108,6 +110,14 @@ export default function App() {
     return (
       <ErrorBoundary>
         <SettingsApp />
+      </ErrorBoundary>
+    );
+  }
+
+  if (isCompanionWin) {
+    return (
+      <ErrorBoundary>
+        <CompanionApp />
       </ErrorBoundary>
     );
   }

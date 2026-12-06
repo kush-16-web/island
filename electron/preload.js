@@ -22,6 +22,8 @@ const CHANNELS = new Set([
   'system:accent-color',
   'companion:playback-state',
   'companion:status-changed',
+  'companion:awake-changed',
+  'companion:blur',
   'groq:stream-token',
   'groq:stream-chunk',
   'window:maximize-change',
@@ -65,6 +67,10 @@ contextBridge.exposeInMainWorld('island', {
 
   // Multi-Window Management & Controls (Phase 1A)
   openWorkspace: () => ipcRenderer.send('workspace:open'),
+  openCompanion: (opts) => ipcRenderer.send('companion:open', opts || {}),
+  closeCompanion: () => ipcRenderer.send('companion:close'),
+  setCompanionAwake: (awake) => ipcRenderer.send('companion:set-awake', { awake: Boolean(awake) }),
+  moveCompanionBy: (dx, dy) => ipcRenderer.send('companion:move-by', { dx, dy }),
   openSettings: (tab) => ipcRenderer.send('settings:open', { tab }),
   windowControl: (action) => ipcRenderer.send('window:control', { action }),
   isWindowMaximized: () => ipcRenderer.invoke('window:is-maximized'),

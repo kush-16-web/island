@@ -1,0 +1,166 @@
+.companion-shell {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font-family: var(--qg-font, 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif);
+}
+
+/* Sleeping Ghost-Eyes Pill (78x42) */
+.companion-ghost-pill {
+  width: 72px;
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(12, 13, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  opacity: 0.28;
+  filter: blur(0.4px);
+  transition: opacity 200ms ease, filter 200ms ease, transform 160ms ease, border-color 160ms ease;
+}
+
+.companion-ghost-pill:hover {
+  opacity: 0.96;
+  filter: blur(0px);
+  border-color: rgba(255, 255, 255, 0.28);
+  transform: scale(1.03);
+}
+
+.companion-ghost-pill:active {
+  cursor: grabbing;
+}
+
+/* Awake Floating Chat Card (348x410) */
+@keyframes companionWake {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.companion-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 18px;
+  background: rgba(11, 12, 16, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+  color: #fff;
+  animation: companionWake 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.companion-card.is-dynamic::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 150px;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    95% 100% at 50% -15%,
+    color-mix(in srgb, var(--cmp-accent, #ffffff) 22%, transparent),
+    transparent 72%
+  );
+}
+
+.companion-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.companion-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  margin-bottom: 6px;
+  cursor: grab;
+  flex: none;
+}
+
+.companion-head:active {
+  cursor: grabbing;
+}
+
+.companion-head__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.companion-head__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.companion-head__actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.companion-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.companion-icon-btn:hover,
+.companion-icon-btn.is-active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.companion-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 2px 6px;
+  user-select: text;
+  scrollbar-width: none;
+}
+
+.companion-messages::-webkit-scrollbar {
+  display: none;
+}
+
+.companion-empty {
+  margin: auto 0;
+  text-align: center;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.48);
+  padding: 16px 10px;
+}

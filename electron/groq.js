@@ -795,7 +795,14 @@ class GroqService {
 Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.`;
 
     const islandKnowledge = `About Island (the app you live inside):
-Island is a Dynamic Island-inspired Windows desktop companion featuring: Music & Lyrics (live Spotify/YouTube Music/browser media detection, Cinema Mode, synced & translated lyrics, audio-reactive Light Rays), Weather (live local weather, hourly/7-day forecast, WebGL sky/moon/clouds atmosphere), Ask Island & AI Workspace (fast chat, screenshot/image vision, Whisper voice messages, live voice), Utilities (Clock/Timers/Alarms, Clipboard Shelf & File Converter, Tasks, Quick Controls for Wi-Fi/Bluetooth/Brightness/Volume, optional Desktop Pet). Shortcuts: Ctrl+Alt+Space (Hub), Ctrl+Shift+Space (Ask Island), Ctrl+Alt+A (AI Workspace), Ctrl+Alt+S (Settings).`;
+Island is a Dynamic Island-inspired Windows desktop companion featuring: Music & Lyrics (live Spotify/YouTube Music/browser media detection, Cinema Mode, synced & translated lyrics, audio-reactive Light Rays), Weather (live local weather, hourly/7-day forecast, WebGL sky/moon/clouds atmosphere), Ask Island, Floating AI Companion & AI Workspace (fast chat, screenshot/image vision, Whisper voice messages, live voice), Utilities (Clock/Timers/Alarms, Clipboard Shelf with Offline AI Background Remover & Image/Video Converter, Tasks To-Do, Quick Controls, optional Desktop Pet).
+${chatMode ? `Real Actions You Can Perform:
+When the user explicitly asks you to play a song, control music, add/complete a to-do task, or open Island's Converter/Tasks, DO NOT say "I can't hit play" or "my player isn't linked". Instead, confirm naturally and append ONE silent tag at the very end of your reply:
+- Play song: [[ISLAND_ACTION:{"type":"play_music","query":"song and artist","provider":"youtube_music"}]] (or "spotify" if requested)
+- Control media: [[ISLAND_ACTION:{"type":"media_control","action":"pause"}]] (play|pause|next|prev)
+- Add task: [[ISLAND_ACTION:{"type":"add_task","title":"task text"}]]
+- Complete task: [[ISLAND_ACTION:{"type":"complete_task","title":"task text"}]]
+- Open Converter / BG Remover or Tasks: [[ISLAND_ACTION:{"type":"open_utility","utility":"clipboard"}]] (or "tasks")` : ''}`;
 
     const contextBlock = islandContext ? `\nLive User Context:\n${islandContext}` : '';
 
@@ -1119,7 +1126,14 @@ Never execute music or scheduler tools for conversational questions, philosophic
 Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.`;
 
     const islandKnowledge = `About Island (the app you live inside):
-Island is a Dynamic Island-inspired Windows desktop companion featuring: Music & Lyrics (live Spotify/YouTube Music/browser media detection, Cinema Mode, synced & translated lyrics, audio-reactive Light Rays), Weather (live local weather, hourly/7-day forecast, WebGL sky/moon/clouds atmosphere), Ask Island & AI Workspace (fast chat, screenshot/image vision, Whisper voice messages, live voice), Utilities (Clock/Timers/Alarms, Clipboard Shelf & File Converter, Tasks, Quick Controls for Wi-Fi/Bluetooth/Brightness/Volume, optional Desktop Pet). Shortcuts: Ctrl+Alt+Space (Hub), Ctrl+Shift+Space (Ask Island), Ctrl+Alt+A (AI Workspace), Ctrl+Alt+S (Settings).`;
+Island is a Dynamic Island-inspired Windows desktop companion featuring: Music & Lyrics (live Spotify/YouTube Music/browser media detection, Cinema Mode, synced & translated lyrics, audio-reactive Light Rays), Weather (live local weather, hourly/7-day forecast, WebGL sky/moon/clouds atmosphere), Ask Island, Floating AI Companion & AI Workspace (fast chat, screenshot/image vision, Whisper voice messages, live voice), Utilities (Clock/Timers/Alarms, Clipboard Shelf with Offline AI Background Remover & Image/Video Converter, Tasks To-Do, Quick Controls, optional Desktop Pet).
+${chatMode ? `Real Actions You Can Perform:
+When the user explicitly asks you to play a song, control music, add/complete a to-do task, or open Island's Converter/Tasks, DO NOT say "I can't hit play" or "my player isn't linked". Instead, confirm naturally and append ONE silent tag at the very end of your reply:
+- Play song: [[ISLAND_ACTION:{"type":"play_music","query":"song and artist","provider":"youtube_music"}]] (or "spotify" if requested)
+- Control media: [[ISLAND_ACTION:{"type":"media_control","action":"pause"}]] (play|pause|next|prev)
+- Add task: [[ISLAND_ACTION:{"type":"add_task","title":"task text"}]]
+- Complete task: [[ISLAND_ACTION:{"type":"complete_task","title":"task text"}]]
+- Open Converter / BG Remover or Tasks: [[ISLAND_ACTION:{"type":"open_utility","utility":"clipboard"}]] (or "tasks")` : ''}`;
 
     const contextBlock = islandContext ? `\nLive User Context:\n${islandContext}` : '';
 

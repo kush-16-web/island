@@ -724,6 +724,17 @@ export default function SettingsApp() {
                     </button>
                     <button
                       type="button"
+                      className={`settings-item-row settings-item-row--selectable${aiShortcutTarget === 'companion' ? ' is-selected' : ''}`}
+                      onClick={() => handleSetPref('island_ai_shortcut_target', setAiShortcutTarget, 'companion')}
+                    >
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Floating AI Companion (Ctrl+Alt+C)</span>
+                        <span className="settings-item-row__sub">Draggable ghost-eyes overlay anywhere on screen; fades when idle &amp; syncs chats.</span>
+                      </div>
+                      {aiShortcutTarget === 'companion' && <span className="settings-tag">Active</span>}
+                    </button>
+                    <button
+                      type="button"
                       className={`settings-item-row settings-item-row--selectable${aiShortcutTarget === 'workspace' ? ' is-selected' : ''}`}
                       onClick={() => handleSetPref('island_ai_shortcut_target', setAiShortcutTarget, 'workspace')}
                     >

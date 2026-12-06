@@ -1190,6 +1190,10 @@ export default function Island() {
         window.island?.openWorkspace?.();
         return;
       }
+      if (target === 'companion') {
+        window.island?.openCompanion?.({ wake: true });
+        return;
+      }
       if (!hubOpen) {
         openHub('launcher', 'assistant');
       } else if (tab === 'launcher' && activeLauncherUtility === 'assistant') {

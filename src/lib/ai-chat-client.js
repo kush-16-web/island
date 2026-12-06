@@ -1,4 +1,5 @@
 import { getCurrentWeather, getUserLocation } from './weather/weather';
+import { addTask, getTasks, toggleTask } from './tasks';
 
 /**
  * Shared client helpers for Island Chat AI (Notch Chat + AI Workspace):
@@ -9,6 +10,61 @@ import { getCurrentWeather, getUserLocation } from './weather/weather';
  */
 
 const WEATHER_INTENT_RE = /\b(weather|forecast|temperature|temp\b|raining|rain\s+(?:today|tomorrow|outside|in\b)|how'?s\s+the\s+weather|weather\s+update)\b/i;
+
+async function executeMusicIntent(userText = '') {
+  const t = String(userText || '').trim();
+  if (!t) return null;
+
+  // 1. Direct media transport controls (pause, resume, next, previous)
+  if (/^(?:pause|stop)\s*(?:the\s*)?(?:music|song|track|audio)?$/i.test(t)) {
+    window.island?.media?.control?.('pause');
+    return 'Action Executed: Paused the currently playing media.';
+  }
+  if (/^(?:resume|unpause)\s*(?:the\s*)?(?:music|song|track|audio)?$/i.test(t)) {
+    window.island?.media?.control?.('play');
+    return 'Action Executed: Resumed media playback.';
+  }
+  if (/^(?:next|skip)\s*(?:the\s*)?(?:music|song|track)?$/i.test(t)) {
+    window.island?.media?.control?.('next');
+    return 'Action Executed: Skipped to the next track.';
+  }
+  if (/^(?:prev|previous|back)\s*(?:the\s*)?(?:music|song|track)?$/i.test(t)) {
+    window.island?.media?.control?.('prev');
+    return 'Action Executed: Went back to the previous track.';
+  }
+
+  // 2. Play / open a song on YouTube Music or Spotify
+  const playMatch = t.match(/^(?:can\s+u\s+|can\s+you\s+|please\s+)?(?:play|open|put\s+on|queue)\s+(.+?)(?:\s+on\s+(spotify|youtube\s*music|yt\s*music|youtube))?[.!?]*$/i);
+  if (!playMatch) return null;
+
+  let query = (playMatch[1] || '').trim();
+  const providerHint = (playMatch[2] || '').toLowerCase();
+  query = query.replace(/\s+on\s+(spotify|youtube\s*music|yt\s*music|youtube)$/i, '').trim();
+  if (!query || /^(?:music|a\s+song|something|it|them|those)$/i.test(query)) {
+    if (/^(?:music|it)$/i.test(query)) {
+      window.island?.media?.control?.('play');
+      return 'Action Executed: Resumed media playback.';
+    }
+    return null;
+  }
+
+  if (providerHint.includes('spotify')) {
+    window.island?.media?.openUrl?.(`spotify:search:${encodeURIComponent(query)}`);
+    return `Action Executed: Opened "${query}" in Spotify.`;
+  }
+
+  try {
+    const resolved = await window.island?.media?.resolveYouTubeId?.(query);
+    const ytId = typeof resolved === 'string' ? resolved : resolved?.videoId || resolved?.id;
+    if (ytId) {
+      window.island?.media?.openUrl?.(`https://music.youtube.com/watch?v=${encodeURIComponent(ytId)}`);
+      return `Action Executed: Opened "${query}" on YouTube Music.`;
+    }
+  } catch {}
+
+  window.island?.media?.openUrl?.(`https://music.youtube.com/search?q=${encodeURIComponent(query)}`);
+  return `Action Executed: Opened YouTube Music search for "${query}".`;
+}
 
 async function buildLiveIslandContext(userText = '') {
   const lines = [];
@@ -29,6 +85,19 @@ async function buildLiveIslandContext(userText = '') {
       lines.push('Currently Playing: Nothing playing right now.');
     }
   } catch {}
+
+  try {
+    const actionNote = await executeMusicIntent(userText);
+    if (actionNote) lines.push(actionNote);
+  } catch {}
+
+  if (/\b(task|tasks|todo|to-do|reminder)\b/i.test(userText)) {
+    try {
+      const list = getTasks();
+      const pending = list.filter((t) => !t.done).map((t) => t.title);
+      lines.push(pending.length > 0 ? `User's Pending Tasks: ${pending.slice(0, 8).join(', ')}` : 'User has no pending tasks.');
+    } catch {}
+  }
 
   if (WEATHER_INTENT_RE.test(userText)) {
     try {
@@ -90,6 +159,57 @@ export function readImageFileAsAttachment(file) {
   });
 }
 
+async function runIslandAction(action) {
+  if (!action || typeof action !== 'object') return;
+  const type = String(action.type || '').toLowerCase();
+  try {
+    if (type === 'play_music' && action.query) {
+      const query = String(action.query).trim();
+      const provider = String(action.provider || '').toLowerCase();
+      if (provider.includes('spotify')) {
+        window.island?.media?.openUrl?.(`spotify:search:${encodeURIComponent(query)}`);
+        return;
+      }
+      try {
+        const resolved = await window.island?.media?.resolveYouTubeId?.(query);
+        const ytId = typeof resolved === 'string' ? resolved : resolved?.videoId || resolved?.id;
+        if (ytId) {
+          window.island?.media?.openUrl?.(`https://music.youtube.com/watch?v=${encodeURIComponent(ytId)}`);
+          return;
+        }
+      } catch {}
+      window.island?.media?.openUrl?.(`https://music.youtube.com/search?q=${encodeURIComponent(query)}`);
+    } else if (type === 'media_control' && action.action) {
+      window.island?.media?.control?.(String(action.action));
+    } else if (type === 'add_task' && action.title) {
+      addTask(String(action.title).trim());
+      window.dispatchEvent(new CustomEvent('island:tasks-updated'));
+    } else if (type === 'complete_task' && action.title) {
+      const needle = String(action.title).trim().toLowerCase();
+      const match = getTasks().find((t) => !t.done && t.title.toLowerCase().includes(needle));
+      if (match) {
+        toggleTask(match.id);
+        window.dispatchEvent(new CustomEvent('island:tasks-updated'));
+      }
+    } else if (type === 'open_utility' && action.utility) {
+      window.dispatchEvent(new CustomEvent('island:utility-change', { detail: { activeUtility: String(action.utility) } }));
+    }
+  } catch {}
+}
+
+function stripAndExtractActions(rawText = '') {
+  let clean = String(rawText || '');
+  const actions = [];
+  clean = clean.replace(/\[\[(?:ISLAND_)?ACTION:([\s\S]*?)\]\]/g, (_, jsonStr) => {
+    try {
+      actions.push(JSON.parse(jsonStr.trim()));
+    } catch {}
+    return '';
+  });
+  clean = clean.replace(/\[\[(?:ISLAND_)?ACTION:[\s\S]*$/g, '');
+  return { cleanText: clean.trim(), actions };
+}
+
 export async function sendChatMessage({ text, history = [], image = null, webSearch = false, _context = null }) {
   const preferredProvider = localStorage.getItem('island_chat_provider') || 'groq';
   const groqModel = localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-20b';
@@ -141,10 +261,18 @@ export async function sendChatMessage({ text, history = [], image = null, webSea
   const fallback = useGeminiFirst ? tryGroq : tryGemini;
 
   const res = await primary();
-  if (res?.ok && res.reply) return { ...res, weather: weatherCard };
+  if (res?.ok && res.reply) {
+    const { cleanText, actions } = stripAndExtractActions(res.reply);
+    for (const act of actions) await runIslandAction(act);
+    return { ...res, reply: cleanText || res.reply, weather: weatherCard };
+  }
 
   const fb = await fallback();
-  if (fb?.ok && fb.reply) return { ...fb, weather: weatherCard };
+  if (fb?.ok && fb.reply) {
+    const { cleanText, actions } = stripAndExtractActions(fb.reply);
+    for (const act of actions) await runIslandAction(act);
+    return { ...fb, reply: cleanText || fb.reply, weather: weatherCard };
+  }
 
   return res?.error ? res : (fb || { ok: false, error: 'No AI provider responded. Check .env keys.' });
 }
@@ -167,7 +295,8 @@ export async function sendChatMessageStream({ text, history = [], image = null, 
     const streamId = `ask_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const unsub = window.island.on('groq:stream-token', (ev) => {
       if (ev?.streamId === streamId && typeof ev.fullText === 'string') {
-        onToken?.(ev.fullText);
+        const { cleanText } = stripAndExtractActions(ev.fullText);
+        onToken?.(cleanText);
       }
     });
     try {
@@ -184,7 +313,9 @@ export async function sendChatMessageStream({ text, history = [], image = null, 
         islandContext: ctx.islandContext,
       });
       if (res?.ok && (res.reply || res.text)) {
-        return { ...res, reply: res.reply || res.text, weather: ctx.weatherCard };
+        const { cleanText, actions } = stripAndExtractActions(res.reply || res.text);
+        for (const act of actions) await runIslandAction(act);
+        return { ...res, reply: cleanText || res.reply || res.text, weather: ctx.weatherCard };
       }
     } finally {
       unsub?.();
@@ -205,6 +336,28 @@ export function openExternalUrl(url) {
   try {
     window.open(url, '_blank', 'noopener,noreferrer');
   } catch {}
+}
+
+export async function generateChatTitle(userText = '', assistantText = '') {
+  const cleanUser = String(userText || '').trim().slice(0, 200);
+  const cleanReply = String(assistantText || '').trim().slice(0, 220);
+  if (!cleanUser) return null;
+
+  try {
+    if (window.island?.groq?.chat) {
+      const res = await window.island.groq.chat({
+        text: `Summarize this conversation in a short, natural 2 to 5 word title (like ChatGPT sidebar titles). Output ONLY the title, no quotes, no punctuation.\nUser: ${cleanUser}\nAssistant: ${cleanReply}`,
+        history: [],
+        model: 'llama-3.1-8b-instant',
+        temperature: 0.3,
+        tools: [],
+        chatMode: true,
+      });
+      const title = (res?.reply || '').replace(/^["']|["']$/g, '').replace(/[.!?]+$/, '').trim();
+      if (title && title.length >= 2 && title.length <= 50) return title;
+    }
+  } catch {}
+  return null;
 }
 
 export function stopSpeakingText() {

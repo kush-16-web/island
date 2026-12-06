@@ -103,6 +103,8 @@ const VOICE_SHORTCUT = 'CommandOrControl+Shift+Space';
 const VOICE_SHORTCUT_LABEL = 'Ctrl+Shift+Space';
 const WORKSPACE_SHORTCUT = 'CommandOrControl+Alt+A';
 const WORKSPACE_SHORTCUT_LABEL = 'Ctrl+Alt+A';
+const COMPANION_SHORTCUT = 'CommandOrControl+Alt+C';
+const COMPANION_SHORTCUT_LABEL = 'Ctrl+Alt+C';
 const SETTINGS_SHORTCUT = 'CommandOrControl+Alt+S';
 const SETTINGS_SHORTCUT_LABEL = 'Ctrl+Alt+S';
 
@@ -790,6 +792,7 @@ function buildTrayMenu() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: `Open AI Workspace  (${WORKSPACE_SHORTCUT_LABEL})`, click: () => windowManager?.openWorkspace() },
+      { label: `Floating AI Companion  (${COMPANION_SHORTCUT_LABEL})`, click: () => windowManager?.openCompanion({ wake: true }) },
       { label: `Open Settings  (${SETTINGS_SHORTCUT_LABEL})`, click: () => windowManager?.openSettings() },
       { type: 'separator' },
       { label: visible ? 'Hide Island' : 'Show Island', click: toggleVisible },
@@ -1692,6 +1695,22 @@ function wireIpc() {
       windowManager?.openWorkspace();
     });
 
+    listen('companion:open', (payload) => {
+      windowManager?.openCompanion({ wake: payload?.wake !== false });
+    });
+
+    listen('companion:close', () => {
+      windowManager?.closeCompanion();
+    });
+
+    listen('companion:set-awake', (payload) => {
+      windowManager?.setCompanionAwake(Boolean(payload?.awake));
+    });
+
+    listen('companion:move-by', (payload) => {
+      windowManager?.moveCompanionBy(payload?.dx, payload?.dy);
+    });
+
     listen('settings:open', (payload) => {
       windowManager?.openSettings(payload?.tab);
     });
@@ -2101,6 +2120,7 @@ if (!app.requestSingleInstanceLock()) {
       globalShortcut.register(HUB_SHORTCUT, openHub);
       globalShortcut.register(VOICE_SHORTCUT, toggleVoice);
       globalShortcut.register(WORKSPACE_SHORTCUT, () => windowManager?.openWorkspace());
+      globalShortcut.register(COMPANION_SHORTCUT, () => windowManager?.openCompanion({ wake: true }));
       globalShortcut.register(SETTINGS_SHORTCUT, () => windowManager?.openSettings());
 
       for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) {

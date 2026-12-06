@@ -3,11 +3,10 @@ import Titlebar from '../common/Titlebar';
 import { useThemeMode } from '../common/useThemeMode';
 import { useWindowState } from '../common/useWindowState';
 import { Icon } from '../icons';
-import CompanionEyes from '../CompanionEyes';
 import islandIconHero from '../../assets/island-icon-64.png';
 import WeatherCard from '../structured/WeatherCard';
 import { getAssistantName } from '../../lib/assistant';
-import { copyTextReliable, openExternalUrl, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
+import { copyTextReliable, generateChatTitle, openExternalUrl, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import '../common/quiet-glass.css';
 import './workspace.css';
 
@@ -156,6 +155,8 @@ export default function WorkspaceApp() {
   const [savedChats, setSavedChats] = useState(loadSavedChats);
   const [activeChatId, setActiveChatId] = useState(() => `chat_${Date.now()}`);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showSearch, setShowSearch] = useState(false);
+  const [playingTrack, setPlayingTrack] = useState(null);
   const [webSearchOn, setWebSearchOn] = useState(false);
   const [activeSources, setActiveSources] = useState(null);
   const [inputText, setInputText] = useState('');
@@ -179,8 +180,24 @@ export default function WorkspaceApp() {
 
   useEffect(() => {
     const onNameChange = () => setAssistantName(getAssistantName());
+    const onStorage = (e) => {
+      if (e.key === WORKSPACE_CHATS_KEY) {
+        setSavedChats(loadSavedChats());
+      }
+    };
     window.addEventListener('island:assistant-changed', onNameChange);
-    return () => window.removeEventListener('island:assistant-changed', onNameChange);
+    window.addEventListener('storage', onStorage);
+    window.island?.getState?.().then((s) => {
+      if (s?.media?.active && s.media?.title) setPlayingTrack(s.media);
+    }).catch(() => {});
+    const unsubMedia = window.island?.on?.('media', (m) => {
+      setPlayingTrack(m?.active && m?.title ? m : null);
+    });
+    return () => {
+      window.removeEventListener('island:assistant-changed', onNameChange);
+      window.removeEventListener('storage', onStorage);
+      unsubMedia?.();
+    };
   }, []);
 
   // Persist current chat into sidebar history whenever a turn finishes
@@ -188,13 +205,35 @@ export default function WorkspaceApp() {
     const clean = messages.filter((m) => !m.streaming && m.text);
     if (clean.length === 0) return;
     const firstUser = clean.find((m) => m.role === 'user');
-    const title = (firstUser?.text || 'New Chat').slice(0, 42);
+    const firstAssistant = clean.find((m) => m.role === 'assistant');
+    const fallbackTitle = (firstUser?.text || 'New Chat').slice(0, 42);
+    let shouldGenerateTitle = false;
+
     setSavedChats((prev) => {
+      const existing = prev.find((c) => c.id === activeChatId);
+      const hasAiTitle = Boolean(existing?.aiTitled);
+      shouldGenerateTitle = !hasAiTitle && Boolean(firstUser?.text && firstAssistant?.text);
+      const title = hasAiTitle ? existing.title : fallbackTitle;
       const without = prev.filter((c) => c.id !== activeChatId);
-      const updated = [{ id: activeChatId, title, messages: clean.slice(-30), updatedAt: Date.now() }, ...without].slice(0, 30);
+      const updated = [
+        { id: activeChatId, title, aiTitled: hasAiTitle, messages: clean.slice(-30), updatedAt: Date.now() },
+        ...without,
+      ].slice(0, 30);
       try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(updated)); } catch {}
       return updated;
     });
+
+    if (shouldGenerateTitle && firstUser?.text && firstAssistant?.text) {
+      const targetId = activeChatId;
+      generateChatTitle(firstUser.text, firstAssistant.text).then((aiTitle) => {
+        if (!aiTitle) return;
+        setSavedChats((prev) => {
+          const updated = prev.map((c) => (c.id === targetId ? { ...c, title: aiTitle, aiTitled: true } : c));
+          try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(updated)); } catch {}
+          return updated;
+        });
+      }).catch(() => {});
+    }
   }, [messages, activeChatId]);
   const [sidebarOpen, setSidebarOpen] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -435,108 +474,158 @@ export default function WorkspaceApp() {
         title={assistantName}
         accentColor={accentColor}
         isDynamic={hasAlbumColor}
-        leftAction={(
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            {titlebarToggle}
-            <CompanionEyes size="sm" mood={isBusy ? 'thinking' : 'idle'} />
-          </div>
-        )}
+        leftAction={titlebarToggle}
         isMaximized={isMaximized}
         onToggleMaximize={toggleMaximize}
       />
 
       <div className="workspace-main-row">
-        {/* Collapsible Left Sidebar */}
+        {/* ChatGPT-Style Sidebar (240px expanded, 52px icon rail collapsed) */}
         <aside
           className={`workspace-sidebar${sidebarOpen ? ' is-open' : ' is-collapsed'}`}
           aria-label="Conversation history"
-          aria-hidden={!sidebarOpen}
         >
-          <div className="workspace-sidebar__header">
+          <div className="workspace-sidebar__nav">
             <button
               type="button"
-              className="workspace-sidebar__new-chat-btn"
+              className="workspace-nav-item"
               onClick={handleNewChat}
-              title="Start a new dialogue"
-              style={{ flex: 1 }}
+              title="New chat"
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
               </svg>
-              <span>New Chat</span>
+              {sidebarOpen && <span>New chat</span>}
+            </button>
+
+            <button
+              type="button"
+              className="workspace-nav-item"
+              onClick={() => {
+                if (!sidebarOpen) toggleSidebar();
+                setShowSearch((s) => !s);
+              }}
+              title="Search chats"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              {sidebarOpen && <span>Search chats</span>}
+            </button>
+
+            <button
+              type="button"
+              className="workspace-nav-item"
+              onClick={() => handleSend('How do I remove a background or convert an image in Island?')}
+              title="Image & BG Remover"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
+              {sidebarOpen && <span>Image &amp; BG Tools</span>}
+            </button>
+
+            <button
+              type="button"
+              className="workspace-nav-item"
+              onClick={() => handleSend('How do I convert video or audio files in Island?')}
+              title="Video & Audio Convert"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="23 7 16 12 23 17 23 7" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </svg>
+              {sidebarOpen && <span>Video &amp; Audio</span>}
+            </button>
+
+            <button
+              type="button"
+              className="workspace-nav-item"
+              onClick={() => handleSend('Show my current tasks')}
+              title="Tasks"
+            >
+              <Icon.CheckSquare width={15} height={15} />
+              {sidebarOpen && <span>Tasks</span>}
             </button>
           </div>
 
-          <div className="workspace-sidebar__search-wrap">
-            <input
-              type="text"
-              className="workspace-sidebar__search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search chats…"
-              aria-label="Search conversations"
-            />
-          </div>
+          {sidebarOpen && showSearch && (
+            <div className="workspace-sidebar__search-wrap">
+              <input
+                type="text"
+                className="workspace-sidebar__search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search chats…"
+                autoFocus
+              />
+            </div>
+          )}
 
-          <div className="workspace-sidebar__content">
-            {(() => {
-              const q = searchQuery.trim().toLowerCase();
-              const filtered = q
-                ? savedChats.filter((c) => c.title.toLowerCase().includes(q))
-                : savedChats;
-              if (filtered.length === 0) {
+          {sidebarOpen && (
+            <div className="workspace-sidebar__content">
+              <div className="workspace-sidebar__section-label">Recents</div>
+              {(() => {
+                const q = searchQuery.trim().toLowerCase();
+                const filtered = q
+                  ? savedChats.filter((c) => c.title.toLowerCase().includes(q))
+                  : savedChats;
+                if (filtered.length === 0) {
+                  return (
+                    <div className="workspace-sidebar__empty">
+                      <span className="workspace-sidebar__empty-label">{q ? 'No matches' : 'No conversations yet'}</span>
+                    </div>
+                  );
+                }
                 return (
-                  <div className="workspace-sidebar__empty">
-                    <span className="workspace-sidebar__empty-label">{q ? 'No matches' : 'No conversations yet'}</span>
-                    <span className="workspace-sidebar__empty-sub">{q ? 'Try a different keyword' : 'Saved chats will appear here'}</span>
-                  </div>
-                );
-              }
-              return (
-                <div className="workspace-sidebar__list">
-                  {filtered.map((c) => (
-                    <div
-                      key={c.id}
-                      className={`workspace-sidebar__item${c.id === activeChatId ? ' is-active' : ''}`}
-                      onClick={() => {
-                        setActiveChatId(c.id);
-                        setMessages(c.messages || []);
-                        setActiveSources(null);
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
+                  <div className="workspace-sidebar__list">
+                    {filtered.map((c) => (
+                      <div
+                        key={c.id}
+                        className={`workspace-sidebar__item${c.id === activeChatId ? ' is-active' : ''}`}
+                        onClick={() => {
                           setActiveChatId(c.id);
                           setMessages(c.messages || []);
                           setActiveSources(null);
-                        }
-                      }}
-                    >
-                      <span className="workspace-sidebar__item-title">{c.title}</span>
-                      <button
-                        type="button"
-                        className="workspace-sidebar__item-del"
-                        title="Delete chat"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSavedChats((prev) => {
-                            const next = prev.filter((item) => item.id !== c.id);
-                            try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(next)); } catch {}
-                            return next;
-                          });
-                          if (c.id === activeChatId) handleNewChat();
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            setActiveChatId(c.id);
+                            setMessages(c.messages || []);
+                            setActiveSources(null);
+                          }
                         }}
                       >
-                        <Icon.Close width={11} height={11} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
-          </div>
+                        <span className="workspace-sidebar__item-title">{c.title}</span>
+                        <button
+                          type="button"
+                          className="workspace-sidebar__item-del"
+                          title="Delete chat"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSavedChats((prev) => {
+                              const next = prev.filter((item) => item.id !== c.id);
+                              try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(next)); } catch {}
+                              return next;
+                            });
+                            if (c.id === activeChatId) handleNewChat();
+                          }}
+                        >
+                          <Icon.Close width={11} height={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </aside>
 
         {/* Main Conversation Canvas */}
@@ -562,8 +651,29 @@ export default function WorkspaceApp() {
                 />
               </div>
               <p className="workspace-canvas__prompt">
-                How can I help you today?
+                Ready when you are.
               </p>
+              <div className="workspace-starters">
+                {(playingTrack ? [
+                  { label: `Tell me about "${playingTrack.title}"`, prompt: `Tell me about the song "${playingTrack.title}"${playingTrack.artist ? ` by ${playingTrack.artist}` : ''}` },
+                  { label: 'What is the current weather?', prompt: 'What is the current weather?' },
+                  { label: 'Add a task for today', prompt: 'Show my current tasks' },
+                ] : [
+                  { label: 'What is the current weather?', prompt: 'What is the current weather?' },
+                  { label: 'Play some chill acoustic music', prompt: 'Play Kabhi Kabhi Aditi on YouTube Music' },
+                  { label: 'Show my current tasks', prompt: 'Show my current tasks' },
+                ]).map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="workspace-starter-row"
+                    onClick={() => handleSend(item.prompt)}
+                  >
+                    <Icon.Sparkles width={13} height={13} />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <div ref={scrollRef} className="workspace-thread">
