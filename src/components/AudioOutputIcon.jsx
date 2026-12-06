@@ -13,37 +13,56 @@ function classifyOutputDevice(label = '') {
   return 'airplay';
 }
 
+// Module-level cache + warm-up so newly mounted views never flash the AirPlay icon first
+let cachedAudioOutput = { kind: 'airplay', label: '' };
+const audioSubscribers = new Set();
+let warmUpStarted = false;
+
+async function refreshSharedAudioOutput() {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    if (!Array.isArray(devices)) return;
+    const outputs = devices.filter((d) => d.kind === 'audiooutput');
+    if (outputs.length === 0) return;
+    const def = outputs.find((d) => d.deviceId === 'default') || outputs[0];
+    const matched = (def.groupId && outputs.find((d) => d.deviceId !== 'default' && d.groupId === def.groupId && d.label)) || def;
+    const rawLabel = matched?.label || def?.label || '';
+    const cleanLabel = rawLabel.replace(/^Default\s*-\s*/i, '').trim();
+    const next = {
+      kind: classifyOutputDevice(cleanLabel),
+      label: cleanLabel,
+    };
+    if (next.kind !== cachedAudioOutput.kind || next.label !== cachedAudioOutput.label) {
+      cachedAudioOutput = next;
+      audioSubscribers.forEach((cb) => cb(next));
+    }
+  } catch {}
+}
+
+function ensureWarmAudioMonitor() {
+  if (warmUpStarted || typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+  warmUpStarted = true;
+  refreshSharedAudioOutput();
+  setTimeout(refreshSharedAudioOutput, 450);
+  setTimeout(refreshSharedAudioOutput, 1400);
+  navigator.mediaDevices.addEventListener?.('devicechange', refreshSharedAudioOutput);
+}
+
+if (typeof window !== 'undefined') {
+  ensureWarmAudioMonitor();
+}
+
 export function useAudioOutputDevice() {
-  const [info, setInfo] = useState({ kind: 'airplay', label: '' });
+  const [info, setInfo] = useState(() => cachedAudioOutput);
 
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return undefined;
-    let cancelled = false;
-
-    const refresh = async () => {
-      try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        if (cancelled || !Array.isArray(devices)) return;
-        const outputs = devices.filter((d) => d.kind === 'audiooutput');
-        if (outputs.length === 0) return;
-        const def = outputs.find((d) => d.deviceId === 'default') || outputs[0];
-        // On Windows Chromium, the 'default' entry often has label "Default - Headphones (...)"
-        // or shares groupId with the named device entry
-        const matched = (def.groupId && outputs.find((d) => d.deviceId !== 'default' && d.groupId === def.groupId && d.label)) || def;
-        const rawLabel = matched?.label || def?.label || '';
-        const cleanLabel = rawLabel.replace(/^Default\s*-\s*/i, '').trim();
-        setInfo({
-          kind: classifyOutputDevice(cleanLabel),
-          label: cleanLabel,
-        });
-      } catch {}
-    };
-
-    refresh();
-    navigator.mediaDevices.addEventListener?.('devicechange', refresh);
+    ensureWarmAudioMonitor();
+    audioSubscribers.add(setInfo);
+    setInfo(cachedAudioOutput);
+    refreshSharedAudioOutput();
     return () => {
-      cancelled = true;
-      navigator.mediaDevices.removeEventListener?.('devicechange', refresh);
+      audioSubscribers.delete(setInfo);
     };
   }, []);
 

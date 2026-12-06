@@ -814,7 +814,7 @@ export default function NowPlaying({
                       </motion.div>
 
                       <div className="np__controls-row np__controls-row--centered">
-                        {/* UNIFIED CENTERED CLUSTER: Volume glider + Playback controls + Settings gear */}
+                        {/* UNIFIED CENTERED CLUSTER: Cinema/Translate on left, Transport in center, Settings on right */}
                         <div className="np__controls-cluster">
                           <div className="np__left-actions">
                             {/* Fullscreen Cinema View Button */}
@@ -867,8 +867,35 @@ export default function NowPlaying({
                                 </svg>
                               </button>
                             )}
+                          </div>
 
-                            {/* Player Settings Button */}
+                          <div className="np__controls np__controls--left-aligned">
+                            <button type="button" className="icon-btn" aria-label="Previous track" onClick={() => onControl('previous')} title="Previous">
+                              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+                              </svg>
+                            </button>
+                            <button type="button" className="play-btn play-btn--compact" aria-label={playing ? 'Pause' : 'Play'} onClick={() => onControl('playpause')}>
+                              {playing ? (
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
+                                  <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
+                                </svg>
+                              ) : (
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                                </svg>
+                              )}
+                            </button>
+                            <button type="button" className="icon-btn" aria-label="Next track" onClick={() => onControl('next')} title="Next">
+                              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                              </svg>
+                            </button>
+                          </div>
+
+                          {/* Player Settings balanced on right side */}
+                          <div className="np__volume-inline-wrap" style={{ justifyContent: 'flex-end' }}>
                             <div className="np__lyrics-popover-anchor" ref={popoverRef}>
                               <button
                                 type="button"
@@ -900,45 +927,6 @@ export default function NowPlaying({
                                 )}
                               </AnimatePresence>
                             </div>
-                          </div>
-
-                          <div className="np__controls np__controls--left-aligned">
-                            <button type="button" className="icon-btn" aria-label="Previous track" onClick={() => onControl('previous')} title="Previous">
-                              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
-                              </svg>
-                            </button>
-                            <button type="button" className="play-btn play-btn--compact" aria-label={playing ? 'Pause' : 'Play'} onClick={() => onControl('playpause')}>
-                              {playing ? (
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                  <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
-                                  <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
-                                </svg>
-                              ) : (
-                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                  <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
-                                </svg>
-                              )}
-                            </button>
-                            <button type="button" className="icon-btn" aria-label="Next track" onClick={() => onControl('next')} title="Next">
-                              <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                                <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
-                              </svg>
-                            </button>
-                          </div>
-
-                          {/* Volume icon on right side; expands rightward into open space under end timestamp */}
-                          <div className="np__volume-inline-wrap">
-                            <MusicVolumeControl
-                              compact
-                              volume={volume}
-                              muted={muted}
-                              supported={volumeSupported}
-                              unavailableReason={volumeUnavailableReason}
-                              onVolumeChange={onVolumeChange}
-                              onToggleMute={onToggleMute}
-                              className="np__volume-inline mvc--expand-on-hover"
-                            />
                           </div>
                         </div>
                       </div>

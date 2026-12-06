@@ -99,6 +99,18 @@ async function buildLiveIslandContext(userText = '') {
     } catch {}
   }
 
+  try {
+    const urlMatch = userText.match(/https?:\/\/[^\s)]+/i);
+    if (urlMatch && window.island?.shelf?.fetchUrlText) {
+      const fetched = await window.island.shelf.fetchUrlText(urlMatch[0]);
+      if (fetched?.ok && fetched.text) {
+        lines.push(`Extracted Page Content from ${urlMatch[0]}:\n${fetched.text}`);
+      } else {
+        lines.push(`URL Note: User pasted ${urlMatch[0]}, but its content could not be read directly (likely JS-rendered or blocked). Be honest about this in 1 line and offer practical next steps instead of generic browser instructions.`);
+      }
+    }
+  } catch {}
+
   if (WEATHER_INTENT_RE.test(userText)) {
     try {
       const cityMatch = userText.match(/\b(?:in|at|for)\s+([a-zA-Z][a-zA-Z\s]{1,26})(?:\?|$|\.|!|,)/i);

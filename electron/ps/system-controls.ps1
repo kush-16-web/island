@@ -183,55 +183,81 @@ function Get-FullStatus {
   }
 }
 
-switch ($Action.ToLowerInvariant()) {
-  'status' {
-    (Get-FullStatus) | ConvertTo-Json -Compress
-  }
-  'set-brightness' {
-    $pct = [Math]::Max(0, [Math]::Min(100, [int]$Value))
-    $ok = $false
-    try {
-      $m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1
-      if ($null -ne $m) {
-        $m.WmiSetBrightness(1, $pct) | Out-Null
-        $ok = $true
+function Invoke-ControlAction([string]$Act, [string]$Val) {
+  switch ($Act.ToLowerInvariant()) {
+    'status' {
+      return (Get-FullStatus)
+    }
+    'set-brightness' {
+      $pct = [Math]::Max(0, [Math]::Min(100, [int]$Val))
+      $ok = $false
+      try {
+        if ($null -eq $script:WmiBriMethods) {
+          $script:WmiBriMethods = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1
+        }
+        if ($null -ne $script:WmiBriMethods) {
+          Invoke-CimMethod -InputObject $script:WmiBriMethods -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = [byte]$pct } | Out-Null
+          $ok = $true
+        }
+      } catch {
+        $script:WmiBriMethods = $null
       }
-    } catch {}
-    @{ ok = $ok; brightness = $pct } | ConvertTo-Json -Compress
-  }
-  'set-volume' {
-    $pct = [Math]::Max(0, [Math]::Min(100, [int]$Value))
-    $ok = [IslandSysAudio.MasterAudio]::SetVolume($pct)
-    @{ ok = $ok; volume = $pct; muted = $false } | ConvertTo-Json -Compress
-  }
-  'toggle-mute' {
-    $muted = [IslandSysAudio.MasterAudio]::ToggleMute()
-    @{ ok = $true; muted = $muted } | ConvertTo-Json -Compress
-  }
-  'toggle-wifi' {
-    $radios = Get-WinRtRadios
-    $wifiRadio = $radios | Where-Object { $_.Kind.ToString() -eq 'WiFi' } | Select-Object -First 1
-    if ($null -ne $wifiRadio) {
-      $nextOn = $wifiRadio.State.ToString() -ne 'On'
-      $ok = Set-WinRtRadioState $wifiRadio $nextOn
-      $ssid = if ($nextOn) { Get-WifiSsid } else { '' }
-      @{ ok = $ok; wifiOn = $nextOn; wifiSsid = $ssid } | ConvertTo-Json -Compress
-    } else {
-      @{ ok = $false; error = 'Wi-Fi radio unavailable' } | ConvertTo-Json -Compress
+      return @{ ok = $ok; brightness = $pct }
+    }
+    'set-volume' {
+      $pct = [Math]::Max(0, [Math]::Min(100, [int]$Val))
+      $ok = [IslandSysAudio.MasterAudio]::SetVolume($pct)
+      return @{ ok = $ok; volume = $pct; muted = $false }
+    }
+    'toggle-mute' {
+      $muted = [IslandSysAudio.MasterAudio]::ToggleMute()
+      return @{ ok = $true; muted = $muted }
+    }
+    'toggle-wifi' {
+      $radios = Get-WinRtRadios
+      $wifiRadio = $radios | Where-Object { $_.Kind.ToString() -eq 'WiFi' } | Select-Object -First 1
+      if ($null -ne $wifiRadio) {
+        $nextOn = $wifiRadio.State.ToString() -ne 'On'
+        $ok = Set-WinRtRadioState $wifiRadio $nextOn
+        $ssid = if ($nextOn) { Get-WifiSsid } else { '' }
+        return @{ ok = $ok; wifiOn = $nextOn; wifiSsid = $ssid }
+      }
+      return @{ ok = $false; error = 'Wi-Fi radio unavailable' }
+    }
+    'toggle-bluetooth' {
+      $radios = Get-WinRtRadios
+      $btRadio = $radios | Where-Object { $_.Kind.ToString() -eq 'Bluetooth' } | Select-Object -First 1
+      if ($null -ne $btRadio) {
+        $nextOn = $btRadio.State.ToString() -ne 'On'
+        $ok = Set-WinRtRadioState $btRadio $nextOn
+        return @{ ok = $ok; btOn = $nextOn }
+      }
+      return @{ ok = $false; error = 'Bluetooth radio unavailable' }
+    }
+    default {
+      return @{ ok = $false; error = "Unknown action: $Act" }
     }
   }
-  'toggle-bluetooth' {
-    $radios = Get-WinRtRadios
-    $btRadio = $radios | Where-Object { $_.Kind.ToString() -eq 'Bluetooth' } | Select-Object -First 1
-    if ($null -ne $btRadio) {
-      $nextOn = $btRadio.State.ToString() -ne 'On'
-      $ok = Set-WinRtRadioState $btRadio $nextOn
-      @{ ok = $ok; btOn = $nextOn } | ConvertTo-Json -Compress
-    } else {
-      @{ ok = $false; error = 'Bluetooth radio unavailable' } | ConvertTo-Json -Compress
+}
+
+if ($Action.ToLowerInvariant() -eq 'daemon') {
+  while ($true) {
+    $line = [Console]::In.ReadLine()
+    if ($null -eq $line) { break }
+    $trimmed = $line.Trim()
+    if (-not $trimmed) { continue }
+    try {
+      $req = $trimmed | ConvertFrom-Json
+      $res = Invoke-ControlAction ([string]$req.action) ([string]$req.value)
+      $out = @{ id = $req.id; res = $res } | ConvertTo-Json -Compress
+      [Console]::Out.WriteLine($out)
+      [Console]::Out.Flush()
+    } catch {
+      $errOut = @{ id = 0; res = @{ ok = $false; error = 'Daemon parse error' } } | ConvertTo-Json -Compress
+      [Console]::Out.WriteLine($errOut)
+      [Console]::Out.Flush()
     }
   }
-  default {
-    @{ ok = $false; error = "Unknown action: $Action" } | ConvertTo-Json -Compress
-  }
+} else {
+  (Invoke-ControlAction $Action $Value) | ConvertTo-Json -Compress
 }

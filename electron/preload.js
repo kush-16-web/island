@@ -206,6 +206,7 @@ contextBridge.exposeInMainWorld('island', {
     pasteClipboard: () => ipcRenderer.invoke('shelf:paste'),
     readClipboardText: () => ipcRenderer.invoke('shelf:read-clipboard'),
     writeClipboardText: (text) => ipcRenderer.invoke('clipboard:write-text', String(text || '')),
+    fetchUrlText: (url) => ipcRenderer.invoke('url:fetch-text', String(url || '')),
     getFilePath: (file) => (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(file) : file?.path || ''),
   },
 

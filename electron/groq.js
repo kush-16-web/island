@@ -790,7 +790,7 @@ class GroqService {
     } catch {}
 
     const styleInstruction = chatMode
-      ? `Talk like a sharp, warm, natural human friend—direct and helpful, never robotic or stiff. Skip filler phrases like "Sure thing!" or "How can I assist you today?". Match the user's energy and length: short & natural for casual chat, structured & clear for code or image breakdowns. CRITICAL: NEVER bring up, suggest, or advertise weather updates, music playlists, timers, or Island features unless the user explicitly asks for them—in casual conversation (jokes, venting, normal chat), just talk naturally like a friend.`
+      ? `Talk like a sharp, warm, natural human friend—direct and helpful, never robotic or stiff. Skip filler phrases like "Sure thing!" or "How can I assist you today?". Match the user's energy and length: short & natural for casual chat, structured & clear for code or image breakdowns. Never output fake markdown image placeholders like ![...], and never give obvious "Step 1: open browser, Step 2: click Apply" tutorials—always give high-signal, actionable help (e.g. if a job URL couldn't be read, say so in 1 line and offer to tailor resume bullets, ATS keywords, or a LinkedIn referral note once they paste the JD). CRITICAL: NEVER bring up, suggest, or advertise weather updates, music playlists, timers, or Island features unless the user explicitly asks for them—in casual conversation (jokes, venting, normal chat), just talk naturally like a friend.`
       : `Keep your answers very concise (1 to 2 sentences maximum, never lengthy paragraphs or lists) so it sounds like real spoken dialogue.
 Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.`;
 
@@ -1121,7 +1121,7 @@ Never execute music or scheduler tools for conversational questions, philosophic
     } catch {}
 
     const styleInstruction = chatMode
-      ? `Talk like a sharp, warm, natural human friend—direct and helpful, never robotic or stiff. Skip filler phrases like "Sure thing!" or "How can I assist you today?". Match the user's energy and length: short & natural for casual chat, structured & clear for code or image breakdowns. CRITICAL: NEVER bring up, suggest, or advertise weather updates, music playlists, timers, or Island features unless the user explicitly asks for them—in casual conversation (jokes, venting, normal chat), just talk naturally like a friend.`
+      ? `Talk like a sharp, warm, natural human friend—direct and helpful, never robotic or stiff. Skip filler phrases like "Sure thing!" or "How can I assist you today?". Match the user's energy and length: short & natural for casual chat, structured & clear for code or image breakdowns. Never output fake markdown image placeholders like ![...], and never give obvious "Step 1: open browser, Step 2: click Apply" tutorials—always give high-signal, actionable help (e.g. if a job URL couldn't be read, say so in 1 line and offer to tailor resume bullets, ATS keywords, or a LinkedIn referral note once they paste the JD). CRITICAL: NEVER bring up, suggest, or advertise weather updates, music playlists, timers, or Island features unless the user explicitly asks for them—in casual conversation (jokes, venting, normal chat), just talk naturally like a friend.`
       : `Keep your answers very concise (1 to 2 sentences maximum, never lengthy paragraphs or lists) so it sounds like real spoken dialogue.
 Never output markdown symbols like asterisks, bullet points, or emojis, since your text will be read aloud as speech.`;
 

@@ -1379,6 +1379,32 @@ function wireIpc() {
     return true;
   });
 
+  handle('url:fetch-text', async (rawUrl) => {
+    try {
+      const url = String(rawUrl || '').trim();
+      if (!/^https?:\/\//i.test(url)) return { ok: false, text: '' };
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      });
+      clearTimeout(timer);
+      if (!res.ok) return { ok: false, text: '' };
+      const html = await res.text();
+      const stripped = html
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (stripped.length < 120) return { ok: false, text: '' };
+      return { ok: true, text: stripped.slice(0, 3500) };
+    } catch {
+      return { ok: false, text: '' };
+    }
+  });
+
   // Offline Image / Audio / Video Converter & Non-Destructive Originals Vault
   handle('convert:inspect', (filePath) => ({
     kind: detectMediaType(filePath),
@@ -1504,10 +1530,26 @@ function wireIpc() {
 
     // Real Windows System Controls (Wi-Fi, Bluetooth, Brightness, Master Volume)
     const systemControls = new SystemControlsService();
+    systemControls.getStatus().catch(() => {});
     handle('sys:get-status', () => systemControls.getStatus());
     handle('sys:set-brightness', (val) => systemControls.setBrightness(val));
-    handle('sys:set-volume', (val) => systemControls.setVolume(val));
-    handle('sys:toggle-mute', () => systemControls.toggleMute());
+    handle('sys:set-volume', async (val) => {
+      const res = await systemControls.setVolume(val);
+      if (res?.ok) {
+        send('media:volume-changed', { volume: res.volume, muted: Boolean(res.muted) });
+      }
+      return res;
+    });
+    handle('sys:toggle-mute', async () => {
+      const res = await systemControls.toggleMute();
+      if (res?.ok) {
+        const status = await systemControls.getStatus().catch(() => null);
+        if (status?.ok) {
+          send('media:volume-changed', { volume: status.volume, muted: Boolean(res.muted) });
+        }
+      }
+      return res;
+    });
     handle('sys:toggle-wifi', () => systemControls.toggleWifi());
     handle('sys:toggle-bluetooth', () => systemControls.toggleBluetooth());
     handle('sys:open-settings', (page) => {

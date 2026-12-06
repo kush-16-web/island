@@ -299,21 +299,28 @@ export default function LauncherPanel({
     }
   };
   const [tasks, setTasksState] = useState(getTasks);
-  const [sysStatus, setSysStatus] = useState({
-    wifiSupported: true,
-    wifiOn: true,
-    wifiSsid: '',
-    btSupported: true,
-    btOn: false,
-    brightnessSupported: true,
-    brightness: 85,
-    volumeSupported: true,
-    volume: 75,
-    muted: false,
+  const [sysStatus, setSysStatus] = useState(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem('island_sys_status_cache') || 'null');
+      if (cached && typeof cached === 'object') return cached;
+    } catch {}
+    return {
+      wifiSupported: true,
+      wifiOn: true,
+      wifiSsid: '',
+      btSupported: true,
+      btOn: false,
+      brightnessSupported: true,
+      brightness: 85,
+      volumeSupported: true,
+      volume: 75,
+      muted: false,
+    };
   });
   const [sysToggleBusy, setSysToggleBusy] = useState(null);
   const briTimerRef = useRef(null);
   const volTimerRef = useRef(null);
+  const lastBarCommitAtRef = useRef(0);
   const briDragRef = useRef(null);
   const volDragRef = useRef(null);
   const musicSeekRef = useRef(null);
@@ -323,11 +330,36 @@ export default function LauncherPanel({
   const [optimisticSeekMs, setOptimisticSeekMs] = useState(null);
 
   const refreshSystemControls = useCallback(() => {
+    const reqStartedAt = Date.now();
     window.island?.systemControls?.getStatus?.().then((res) => {
-      if (res?.ok && !draggingBar) {
-        setSysStatus((prev) => ({ ...prev, ...res }));
+      if (!res?.ok || draggingBar) return;
+      // Ignore stale status responses that started before or right after a slider drag
+      if (reqStartedAt <= lastBarCommitAtRef.current || Date.now() - lastBarCommitAtRef.current < 1100) {
+        return;
       }
+      setSysStatus((prev) => {
+        const next = { ...prev, ...res };
+        try { localStorage.setItem('island_sys_status_cache', JSON.stringify(next)); } catch {}
+        return next;
+      });
     }).catch(() => {});
+  }, [draggingBar]);
+
+  useEffect(() => {
+    if (!window.island?.on) return undefined;
+    return window.island.on('media:volume-changed', (data) => {
+      if (draggingBar === 'vol') return;
+      if (Date.now() - lastBarCommitAtRef.current < 1100) return;
+      setSysStatus((prev) => {
+        const next = {
+          ...prev,
+          ...(Number.isFinite(data?.volume) ? { volume: data.volume } : {}),
+          ...(typeof data?.muted === 'boolean' ? { muted: data.muted } : {}),
+        };
+        try { localStorage.setItem('island_sys_status_cache', JSON.stringify(next)); } catch {}
+        return next;
+      });
+    });
   }, [draggingBar]);
 
   useEffect(() => {
@@ -344,20 +376,22 @@ export default function LauncherPanel({
 
   const commitBrightness = useCallback((pct) => {
     const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    lastBarCommitAtRef.current = Date.now();
     setSysStatus((prev) => ({ ...prev, brightness: clamped }));
     if (briTimerRef.current) clearTimeout(briTimerRef.current);
     briTimerRef.current = setTimeout(() => {
       window.island?.systemControls?.setBrightness?.(clamped).catch(() => {});
-    }, 65);
+    }, 16);
   }, []);
 
   const commitVolume = useCallback((pct) => {
     const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    lastBarCommitAtRef.current = Date.now();
     setSysStatus((prev) => ({ ...prev, volume: clamped, muted: clamped === 0 ? prev.muted : false }));
     if (volTimerRef.current) clearTimeout(volTimerRef.current);
     volTimerRef.current = setTimeout(() => {
       window.island?.systemControls?.setVolume?.(clamped).catch(() => {});
-    }, 65);
+    }, 16);
   }, []);
 
   const handleToggleWifi = async () => {
