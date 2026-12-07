@@ -125,15 +125,21 @@ export default function CinemaPlayer() {
   const [extractedAccent, setExtractedAccent] = useState(null);
 
   useEffect(() => {
-    const artSource = displayArt || media?.art;
-    if (!artSource) {
+    // Prefer local data: URI media?.art (CORS-free) for pixel sampling; fall back to displayArt
+    const primarySource = media?.art || displayArt;
+    if (!primarySource) {
       setExtractedAccent(null);
-      return;
+      return undefined;
     }
     let cancelled = false;
-    extractCoverColor(artSource, (col) => {
-      if (!cancelled && col) {
+    extractCoverColor(primarySource, (col) => {
+      if (cancelled) return;
+      if (col) {
         setExtractedAccent(col);
+      } else if (displayArt && primarySource !== displayArt) {
+        extractCoverColor(displayArt, (fbCol) => {
+          if (!cancelled && fbCol) setExtractedAccent(fbCol);
+        });
       }
     });
     return () => {
@@ -287,19 +293,34 @@ export default function CinemaPlayer() {
     return undefined;
   }, []);
 
-  // Sync volume with main process
+  // Sync volume with Windows Master Volume (same source as Utility Controls)
   useEffect(() => {
-    if (window.island?.media?.getVolume) {
-      window.island.media.getVolume().then((res) => {
-        if (res && Number.isFinite(res.volume)) {
-          setVolume(res.volume);
-          if (res.volume > 0) lastKnownVolumeRef.current = res.volume;
-          setIsMuted(Boolean(res.muted));
-        }
-      }).catch(() => {});
-    }
+    const syncMasterVolume = () => {
+      if (window.island?.systemControls?.getStatus) {
+        window.island.systemControls.getStatus().then((res) => {
+          if (res?.ok && Number.isFinite(res.volume)) {
+            setVolume(res.volume);
+            if (res.volume > 0) lastKnownVolumeRef.current = res.volume;
+            setIsMuted(Boolean(res.muted));
+            setVolumeSupported(res.volumeSupported !== false);
+          }
+        }).catch(() => {});
+      } else if (window.island?.media?.getVolume) {
+        window.island.media.getVolume().then((res) => {
+          if (res && Number.isFinite(res.volume)) {
+            setVolume(res.volume);
+            if (res.volume > 0) lastKnownVolumeRef.current = res.volume;
+            setIsMuted(Boolean(res.muted));
+          }
+        }).catch(() => {});
+      }
+    };
+
+    syncMasterVolume();
+    const pollId = setInterval(syncMasterVolume, 2500);
+    let unsub = null;
     if (window.island?.on) {
-      const unsub = window.island.on('media:volume-changed', (data) => {
+      unsub = window.island.on('media:volume-changed', (data) => {
         if (Number.isFinite(data?.volume)) {
           setVolume(data.volume);
           if (data.volume > 0) lastKnownVolumeRef.current = data.volume;
@@ -308,15 +329,16 @@ export default function CinemaPlayer() {
           setIsMuted(data.muted);
         }
       });
-      return () => unsub?.();
     }
-    return undefined;
+    return () => {
+      clearInterval(pollId);
+      unsub?.();
+    };
   }, []);
 
   const handleVolumeChange = useCallback((nextVal, meta = {}) => {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(nextVal))));
     if (!Number.isFinite(clamped)) return;
-    const prevKnown = lastKnownVolumeRef.current;
     setVolume(clamped);
     if (clamped > 0) {
       setIsMuted(false);
@@ -325,17 +347,10 @@ export default function CinemaPlayer() {
         localStorage.setItem('island_music_volume', String(clamped));
       }
     }
-    if (window.island?.media?.setVolume) {
-      window.island.media.setVolume(clamped).then((res) => {
-        if (!res) return;
-        if (res.coalesced) return;
-        if (res.ok === false || res.supported === false) {
-          setVolumeSupported(false);
-          setVolume(prevKnown);
-          return;
-        }
-        setVolumeSupported(true);
-      }).catch(() => {});
+    if (window.island?.systemControls?.setVolume) {
+      window.island.systemControls.setVolume(clamped).catch(() => {});
+    } else if (window.island?.media?.setVolume) {
+      window.island.media.setVolume(clamped).catch(() => {});
     }
   }, []);
 
@@ -346,7 +361,11 @@ export default function CinemaPlayer() {
       if (!next) {
         setVolume(restoreVol);
       }
-      window.island?.media?.setMute?.(next)?.catch?.(() => {});
+      if (window.island?.systemControls?.toggleMute) {
+        window.island.systemControls.toggleMute().catch(() => {});
+      } else {
+        window.island?.media?.setMute?.(next)?.catch?.(() => {});
+      }
       return next;
     });
   }, []);

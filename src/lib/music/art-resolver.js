@@ -133,27 +133,33 @@ function isStrictTrackMatch(resultTrack, resultArtist, targetTitle, targetArtist
 export async function enrichTrackMetadata(title, artist = '') {
   if (!title) return { artwork: null, artist: null, album: null, provider: null };
 
-  const cleanArtist = artist.split(/\s+[•·|]\s+/)[0].trim();
+  const cleanArtist = artist
+    .split(/\s+[•·|]\s+/)[0]
+    .split(/\s*(?:,|&|feat\.?|ft\.?)\s*/i)[0]
+    .trim();
+  const cleanTitle = title
+    .replace(/\s*\((?:From|Audio|Lyrical|Official|Full\s+Song)[^)]*\)/gi, '')
+    .trim();
   const cacheKey = `${title.toLowerCase().trim()}__${(cleanArtist || '').toLowerCase().trim()}`;
   if (trackArtCache.has(cacheKey)) {
     return trackArtCache.get(cacheKey);
   }
 
-  const query = `${title} ${cleanArtist}`.trim();
+  const query = `${cleanTitle || title} ${cleanArtist}`.trim();
 
   // 1. Query iTunes API (Fast, public, provides crystal-clear 1000x1000 studio album covers)
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timeoutId = controller ? setTimeout(() => controller.abort(), 4000) : null;
-    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=4`, {
+    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=6`, {
       signal: controller ? controller.signal : undefined,
     });
     if (timeoutId) clearTimeout(timeoutId);
     if (res.ok) {
       const data = await res.json();
       if (data.results && data.results.length > 0) {
-        const item = data.results.find((r) => isStrictTrackMatch(r.trackName, r.artistName, title, artist)) || data.results[0];
-        if (isStrictTrackMatch(item.trackName, item.artistName, title, artist)) {
+        const item = data.results.find((r) => isStrictTrackMatch(r.trackName, r.artistName, cleanTitle || title, cleanArtist)) || data.results[0];
+        if (isStrictTrackMatch(item.trackName, item.artistName, cleanTitle || title, cleanArtist)) {
           const rawArt = item.artworkUrl100 || '';
           const hdArt = rawArt.replace(/\/\d+x\d+bb\./, '/1000x1000bb.');
           const result = {
@@ -167,9 +173,34 @@ export async function enrichTrackMetadata(title, artist = '') {
         }
       }
     }
-} catch (_err) {
-  // Network or abort error fallback
-}
+  } catch (_err) {
+    // Network or abort error fallback
+  }
+
+  // 1b. Deezer public search fallback (strong Bollywood / soundtrack 1000x1000 cover_xl)
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 3500) : null;
+    const res = await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=5`, {
+      signal: controller ? controller.signal : undefined,
+    });
+    if (timeoutId) clearTimeout(timeoutId);
+    if (res.ok) {
+      const data = await res.json();
+      const hit = (data?.data || []).find((d) => isStrictTrackMatch(d.title, d.artist?.name, cleanTitle || title, cleanArtist));
+      const cover = hit?.album?.cover_xl || hit?.album?.cover_big;
+      if (cover) {
+        const result = {
+          artwork: cover,
+          artist: hit.artist?.name || artist || null,
+          album: hit.album?.title || null,
+          artworkSource: 'deezer',
+        };
+        trackArtCache.set(cacheKey, result);
+        return result;
+      }
+    }
+  } catch {}
 
 // 2. Query YouTube resolution via Electron bridge if available
 if (typeof window !== 'undefined' && window.island?.media?.resolveYouTubeId) {
