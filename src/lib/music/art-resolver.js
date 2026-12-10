@@ -158,7 +158,10 @@ export async function enrichTrackMetadata(title, artist = '') {
     if (res.ok) {
       const data = await res.json();
       if (data.results && data.results.length > 0) {
-        const item = data.results.find((r) => isStrictTrackMatch(r.trackName, r.artistName, cleanTitle || title, cleanArtist)) || data.results[0];
+        const wantLive = /\blive\b/i.test(title);
+        const preferred = data.results.filter((r) => wantLive || !/\blive\b/i.test(r.collectionName || ''));
+        const pool = preferred.length > 0 ? preferred : data.results;
+        const item = pool.find((r) => isStrictTrackMatch(r.trackName, r.artistName, cleanTitle || title, cleanArtist)) || pool[0];
         if (isStrictTrackMatch(item.trackName, item.artistName, cleanTitle || title, cleanArtist)) {
           const rawArt = item.artworkUrl100 || '';
           const hdArt = rawArt.replace(/\/\d+x\d+bb\./, '/1000x1000bb.');

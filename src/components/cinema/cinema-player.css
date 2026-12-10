@@ -114,6 +114,16 @@
   pointer-events: none;
 }
 
+.cinema-atmosphere-row {
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.cinema-container.is-idle .cinema-atmosphere-row {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
 .cinema-brand {
   display: flex;
   align-items: center;
