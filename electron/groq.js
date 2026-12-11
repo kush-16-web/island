@@ -8,7 +8,7 @@ const https = require('https');
 const path = require('path');
 const { app, safeStorage } = require('electron');
 
-const GROQ_DEFAULT_CHAT_MODEL = 'openai/gpt-oss-20b';
+const GROQ_DEFAULT_CHAT_MODEL = 'openai/gpt-oss-120b';
 const GROQ_FAST_CHAT_MODEL = 'openai/gpt-oss-20b';
 const GROQ_REASONING_CHAT_MODEL = 'openai/gpt-oss-120b';
 const GROQ_TIERED_CHAT_MODEL = 'llama-3.3-70b-versatile';

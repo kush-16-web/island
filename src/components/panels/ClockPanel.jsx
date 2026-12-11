@@ -797,15 +797,6 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                         )}
                       </div>
                     </div>
-
-                    {/* Bottom Save Button */}
-                    <button
-                      type="button"
-                      className="ios-alarm-save-pill"
-                      onClick={handleSaveAlarm}
-                    >
-                      Save alarm
-                    </button>
                   </motion.div>
                 ) : (
                   /* ALARMS LIST (Image 1) */

@@ -13524,20 +13524,21 @@ button:hover .lucide-icon--bell {
 .ios-tasks-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   height: 100%;
 }
 
 .ios-tasks-progress-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 0 2px;
 }
 
 .ios-tasks-progress-track {
   flex: 1;
-  height: 6px;
-  border-radius: 3px;
+  height: 4px;
+  border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
@@ -13545,12 +13546,12 @@ button:hover .lucide-icon--bell {
 .ios-tasks-progress-fill {
   height: 100%;
   background: linear-gradient(90deg, #10b981, #34d399);
-  border-radius: 3px;
+  border-radius: 999px;
   transition: width 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .ios-tasks-progress-label {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: #34d399;
   white-space: nowrap;
@@ -13559,20 +13560,30 @@ button:hover .lucide-icon--bell {
 .ios-tasks-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  max-height: 165px;
+  gap: 6px;
+  max-height: 158px;
   overflow-y: auto;
-  padding-right: 4px;
+  scrollbar-width: none;
+  padding-right: 0;
+  padding-bottom: 10px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 84%, transparent 100%);
+}
+
+.ios-tasks-list::-webkit-scrollbar {
+  display: none;
 }
 
 .ios-task-item {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 5px 9px;
+  min-height: 30px;
+  box-sizing: border-box;
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: 8px;
+  border-radius: 7px;
   cursor: pointer;
   transition: background 0.15s ease;
 }
@@ -13589,6 +13600,77 @@ button:hover .lucide-icon--bell {
 .ios-task-item.is-completed .ios-task-text {
   text-decoration: line-through;
   color: rgba(244, 244, 246, 0.6);
+}
+
+.ios-task-item--swipe {
+  width: 100%;
+  height: 100%;
+  min-height: 29px;
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+  border-radius: 0 !important;
+  padding: 0 8px;
+}
+
+.ios-task-card-row {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.ios-task-card-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(244, 244, 246, 0.6);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.ios-task-card-icon.is-checked {
+  background:
+    linear-gradient(var(--music-accent, transparent), var(--music-accent, transparent)),
+    rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.ios-task-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ios-task-card-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #f4f4f6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ios-task-card-sub {
+  font-size: 10.5px;
+  color: rgba(244, 244, 246, 0.42);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ios-task-card-row.is-completed .ios-task-card-title {
+  opacity: 0.48;
 }
 
 .ios-task-checkbox {
@@ -13654,30 +13736,79 @@ button:hover .lucide-icon--bell {
   outline: none;
 }
 
-.ios-task-input:focus {
-  border-color: rgba(16, 185, 129, 0.5);
-  background: rgba(255, 255, 255, 0.09);
+.ios-task-composer--sleek {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.ios-task-add-btn {
-  background: rgba(16, 185, 129, 0.2);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  color: #34d399;
-  border-radius: 8px;
-  padding: 0 12px;
-  font-size: 12px;
+.ios-task-composer--sleek:focus-within {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.ios-task-ring-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding-right: 4px;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ios-task-ring-svg {
+  display: block;
+}
+
+.ios-task-ring-count {
+  font-size: 10.5px;
   font-weight: 600;
-  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  color: rgba(244, 244, 246, 0.65);
 }
 
-.ios-task-add-btn:hover:not(:disabled) {
-  background: #10b981;
+.ios-task-input--sleek {
+  flex: 1;
+  background: transparent;
+  border: none;
+  padding: 3px 2px;
+  font-size: 12px;
   color: #ffffff;
+  outline: none;
 }
 
-.ios-task-add-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.ios-task-input--sleek::placeholder {
+  color: rgba(244, 244, 246, 0.38);
+}
+
+.ios-task-plus-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: none;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.ios-task-plus-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.ios-task-plus-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
 }
 
 /* iOS Weather Surface Styles */

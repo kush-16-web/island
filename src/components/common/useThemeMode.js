@@ -117,6 +117,7 @@ export function useThemeMode() {
   // Determine active accent & surfaces
   const isDynamic = appearanceMode === 'dynamic_frosted' || appearanceMode === 'dynamic-frosted';
   const hasAlbumColor = Boolean(isDynamic && coverAccent);
+  const coverArtUrl = (isDynamic && activeMedia?.active && activeMedia?.art) ? activeMedia.art : null;
   const effectiveAccent = hasAlbumColor ? coverAccent : NEUTRAL_GRAPHITE_ACCENT;
   const albumColor = hasAlbumColor ? coverAccent : null;
 
@@ -124,10 +125,12 @@ export function useThemeMode() {
     '--qg-accent': effectiveAccent,
     ...(hasAlbumColor ? {
       '--qg-album-color': albumColor,
-      '--qg-bg-frosted': 'rgba(12, 13, 18, 0.86)',
+      '--qg-bg-frosted': 'rgba(12, 13, 18, 0.78)',
       '--qg-border': 'rgba(255, 255, 255, 0.09)',
       '--qg-surface': 'rgba(22, 24, 30, 0.56)',
-      background: `radial-gradient(ellipse 60% 42% at 88% 0%, color-mix(in srgb, ${albumColor} 18%, transparent), transparent 72%), rgba(12, 13, 18, 0.88)`,
+      background: coverArtUrl
+        ? 'rgba(10, 11, 16, 0.62)'
+        : `radial-gradient(ellipse 60% 42% at 88% 0%, color-mix(in srgb, ${albumColor} 18%, transparent), transparent 72%), rgba(12, 13, 18, 0.88)`,
       borderColor: 'rgba(255, 255, 255, 0.09)',
     } : {
       '--qg-album-color': 'transparent',
@@ -142,6 +145,7 @@ export function useThemeMode() {
     isDynamic,
     activeMedia,
     hasAlbumColor,
+    coverArtUrl,
     windowStyle,
   };
 }

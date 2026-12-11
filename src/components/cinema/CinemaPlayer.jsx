@@ -14,8 +14,7 @@ import './cinema-player.css';
 const ATMOSPHERE_OPTIONS = [
   { id: 'classic', name: 'Dynamic Cover' },
   { id: 'dynamic', name: 'Liquid Metaballs' },
-  { id: 'shards', name: 'Aero Shards' },
-  { id: 'gradient-waves', name: 'Gradient Waves' },
+  { id: 'crystal-ball', name: 'Crystal Ball' },
   { id: 'light-rays', name: 'Light Rays' },
 ];
 
@@ -60,9 +59,15 @@ export default function CinemaPlayer() {
       const hash = typeof window !== 'undefined' ? window.location.hash : '';
       const params = new URLSearchParams(hash.includes('?') ? hash.split('?')[1] : '');
       const queryMode = params.get('mode');
-      const validModes = ['classic', 'dynamic', 'shards', 'gradient-waves', 'light-rays'];
-      if (queryMode && validModes.includes(queryMode)) return queryMode;
-      const saved = localStorage.getItem('island_metaballs_mode');
+      const normalizeMode = (m) => {
+        if (m === 'shards' || m === 'aeroshards') return 'crystal-ball';
+        if (m === 'gradient-waves') return 'dynamic';
+        return m;
+      };
+      const validModes = ['classic', 'dynamic', 'crystal-ball', 'light-rays'];
+      const normalizedQuery = normalizeMode(queryMode);
+      if (normalizedQuery && validModes.includes(normalizedQuery)) return normalizedQuery;
+      const saved = normalizeMode(localStorage.getItem('island_metaballs_mode'));
       if (saved && validModes.includes(saved)) return saved;
       return 'dynamic';
     } catch {
@@ -556,7 +561,7 @@ export default function CinemaPlayer() {
       style={{ '--music-accent': accentColor }}
     >
       {/* 0. Fullscreen Ambient Album Art Blurred Background Layer (Omitted for 3D stage visualizers) */}
-      {displayArt && !['light-rays', 'gradient-waves', 'shards', 'aeroshards'].includes(selectedEffect) && (
+      {displayArt && !['light-rays', 'crystal-ball', 'shards', 'aeroshards'].includes(selectedEffect) && (
         <div className="cinema-ambient-art" aria-hidden="true">
           <img src={displayArt} alt="" className="cinema-ambient-art__img" />
           <div className="cinema-ambient-art__overlay" />
@@ -577,7 +582,7 @@ export default function CinemaPlayer() {
           preset={lightPreset}
         />
       </div>
-      {!['light-rays', 'gradient-waves', 'shards', 'aeroshards'].includes(selectedEffect) && (
+      {!['light-rays', 'crystal-ball', 'shards', 'aeroshards'].includes(selectedEffect) && (
         <div className="cinema-canvas-scrim" aria-hidden="true" />
       )}
 

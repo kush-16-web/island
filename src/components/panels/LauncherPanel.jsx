@@ -17,6 +17,7 @@ import TasksView from './TasksView';
 import ClipboardShelfView from './ClipboardShelfView';
 import WeatherCard from '../structured/WeatherCard';
 import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
+import ThoughtLine from '../micro/ThoughtLine';
 
 function renderFormattedText(text) {
   const lines = parseFormattedChatLines(text);
@@ -1068,15 +1069,19 @@ export default function LauncherPanel({
                                   </div>
                                 )}
                                 <div className="notch-chat__bubble notch-chat__bubble--assistant">
-                                  {msg.streaming && !msg.text ? (
-                                    <div className="ask-typing-dots" aria-label="Thinking">
-                                      <span />
-                                      <span />
-                                      <span />
+                                  {msg.streaming !== undefined && (
+                                    <div style={{ marginBottom: msg.text ? 4 : 0 }}>
+                                      <ThoughtLine
+                                        label="Thinking…"
+                                        doneLabel="Thought for"
+                                        working={Boolean(msg.streaming && !msg.text)}
+                                        fontSize={12}
+                                        color={msg.streaming && !msg.text ? 'rgba(244,244,246,0.82)' : 'rgba(244,244,246,0.5)'}
+                                        glyphColor="rgba(244,244,246,0.75)"
+                                      />
                                     </div>
-                                  ) : (
-                                    renderFormattedText(msg.text)
                                   )}
+                                  {msg.text ? renderFormattedText(msg.text) : null}
                                 </div>
                                 {!msg.streaming && msg.text && (
                                   <div className="ask-msg-actions">

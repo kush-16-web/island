@@ -1,5 +1,5 @@
 import { getCurrentWeather, getUserLocation } from './weather/weather';
-import { addTask, getTasks, toggleTask } from './tasks';
+import { addTask, getTasks, toggleTask, toggleFocusTask } from './tasks';
 
 /**
  * Shared client helpers for Island Chat AI (Notch Chat + AI Workspace):
@@ -198,9 +198,16 @@ async function runIslandAction(action) {
       window.dispatchEvent(new CustomEvent('island:tasks-updated'));
     } else if (type === 'complete_task' && action.title) {
       const needle = String(action.title).trim().toLowerCase();
-      const match = getTasks().find((t) => !t.done && t.title.toLowerCase().includes(needle));
+      const match = getTasks().find((t) => !t.completed && t.title.toLowerCase().includes(needle));
       if (match) {
         toggleTask(match.id);
+        window.dispatchEvent(new CustomEvent('island:tasks-updated'));
+      }
+    } else if (type === 'focus_task' && action.title) {
+      const needle = String(action.title).trim().toLowerCase();
+      const match = getTasks().find((t) => !t.completed && t.title.toLowerCase().includes(needle));
+      if (match && !match.focused) {
+        toggleFocusTask(match.id);
         window.dispatchEvent(new CustomEvent('island:tasks-updated'));
       }
     } else if (type === 'open_utility' && action.utility) {
@@ -222,9 +229,28 @@ function stripAndExtractActions(rawText = '') {
   return { cleanText: clean.trim(), actions };
 }
 
+function resolveChatModel() {
+  try {
+    const saved = localStorage.getItem('island_groq_chat_model');
+    if (!saved || saved === 'openai/gpt-oss-20b') {
+      localStorage.setItem('island_groq_chat_model', 'openai/gpt-oss-120b');
+      return 'openai/gpt-oss-120b';
+    }
+    return saved;
+  } catch {
+    return 'openai/gpt-oss-120b';
+  }
+}
+
+function shouldAutoWebSearch(text) {
+  const q = String(text || '').trim().toLowerCase();
+  if (!q || q.length < 6) return false;
+  return /\b(tell me about|who is|who was|who sang|which movie|which film|which song|is .+ live|still live|streaming|latest|news|price of|score|release date|cast of|director of|lyrics of|known as|aka)\b/i.test(q);
+}
+
 export async function sendChatMessage({ text, history = [], image = null, webSearch = false, _context = null }) {
   const preferredProvider = localStorage.getItem('island_chat_provider') || 'groq';
-  const groqModel = localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-20b';
+  const groqModel = resolveChatModel();
   const language = localStorage.getItem('island_speech_language') || 'en';
   const userName = localStorage.getItem('island_user_name') || 'Friend';
   const assistantName = localStorage.getItem('island_assistant_name') || 'Island';
@@ -236,7 +262,7 @@ export async function sendChatMessage({ text, history = [], image = null, webSea
     .slice(-8)
     .map((m) => ({ role: m.role, text: m.text }));
 
-  const tryGroq = async () => {
+  const tryGroq = async (extraCtx = null) => {
     if (!window.island?.groq?.chat) return { ok: false, error: 'Groq chat unavailable' };
     return window.island.groq.chat({
       text,
@@ -249,7 +275,7 @@ export async function sendChatMessage({ text, history = [], image = null, webSea
       imageMimeType: image?.mimeType || 'image/png',
       tools: [],
       chatMode: true,
-      islandContext,
+      islandContext: extraCtx || islandContext,
     });
   };
 
@@ -270,7 +296,6 @@ export async function sendChatMessage({ text, history = [], image = null, webSea
   // Only route to Gemini when Web Search is explicitly toggled ON (or user chose Gemini)
   const useGeminiFirst = webSearch || preferredProvider === 'gemini';
   const primary = useGeminiFirst ? tryGemini : tryGroq;
-  const fallback = useGeminiFirst ? tryGroq : tryGemini;
 
   const res = await primary();
   if (res?.ok && res.reply) {
@@ -279,11 +304,32 @@ export async function sendChatMessage({ text, history = [], image = null, webSea
     return { ...res, reply: cleanText || res.reply, weather: weatherCard };
   }
 
-  const fb = await fallback();
+  // If Web Search was requested and Gemini failed (e.g. 429 quota), run free DuckDuckGo search + Groq
+  let fallbackSources = null;
+  let fallbackContext = islandContext;
+  if (webSearch && window.island?.webSearch) {
+    try {
+      const ws = await window.island.webSearch(text);
+      if (ws?.ok && Array.isArray(ws.results) && ws.results.length > 0) {
+        fallbackSources = ws.results.map((r) => ({ title: r.title, url: r.url, domain: r.domain }));
+        const formattedResults = ws.results
+          .map((r, i) => `${i + 1}. ${r.title} (${r.domain || r.url})\nURL: ${r.url}\nSnippet: ${r.snippet || ''}`)
+          .join('\n\n');
+        fallbackContext = `${islandContext || ''}\n\nLive Web Search Results (use these to answer accurately with current info):\n${formattedResults}`;
+      }
+    } catch {}
+  }
+
+  const fb = useGeminiFirst ? await tryGroq(fallbackContext) : await tryGemini();
   if (fb?.ok && fb.reply) {
     const { cleanText, actions } = stripAndExtractActions(fb.reply);
     for (const act of actions) await runIslandAction(act);
-    return { ...fb, reply: cleanText || fb.reply, weather: weatherCard };
+    return {
+      ...fb,
+      reply: cleanText || fb.reply,
+      weather: weatherCard,
+      ...(fallbackSources ? { sources: fallbackSources } : {}),
+    };
   }
 
   return res?.error ? res : (fb || { ok: false, error: 'No AI provider responded. Check .env keys.' });
@@ -291,19 +337,35 @@ export async function sendChatMessage({ text, history = [], image = null, webSea
 
 export async function sendChatMessageStream({ text, history = [], image = null, webSearch = false, onToken = null }) {
   const preferredProvider = localStorage.getItem('island_chat_provider') || 'groq';
-  const groqModel = localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-20b';
+  const groqModel = resolveChatModel();
   const language = localStorage.getItem('island_speech_language') || 'en';
   const userName = localStorage.getItem('island_user_name') || 'Friend';
   const assistantName = localStorage.getItem('island_assistant_name') || 'Island';
 
   const ctx = await buildLiveIslandContext(text);
 
+  // Auto-ground factual / pop-culture / live queries using free web:search even if Globe isn't toggled
+  let liveSources = null;
+  let enrichedContext = ctx.islandContext;
+  if (!image && (webSearch || shouldAutoWebSearch(text)) && window.island?.webSearch) {
+    try {
+      const ws = await window.island.webSearch(text);
+      if (ws?.ok && Array.isArray(ws.results) && ws.results.length > 0) {
+        liveSources = ws.results.map((r) => ({ title: r.title, url: r.url, domain: r.domain }));
+        const formattedResults = ws.results
+          .map((r, i) => `${i + 1}. ${r.title} (${r.domain || r.url})\nURL: ${r.url}\nSnippet: ${r.snippet || ''}`)
+          .join('\n\n');
+        enrichedContext = `${ctx.islandContext || ''}\n\nLive Web Search Results (use these facts directly, do not guess):\n${formattedResults}`;
+      }
+    } catch {}
+  }
+
   const cleanHistory = history
     .filter((m) => m && m.text && (m.role === 'user' || m.role === 'assistant'))
     .slice(-8)
     .map((m) => ({ role: m.role, text: m.text }));
 
-  if (!image && !webSearch && preferredProvider !== 'gemini' && window.island?.groq?.chatStream && window.island?.on) {
+  if (!image && preferredProvider !== 'gemini' && window.island?.groq?.chatStream && window.island?.on && (!webSearch || liveSources)) {
     const streamId = `ask_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const unsub = window.island.on('groq:stream-token', (ev) => {
       if (ev?.streamId === streamId && typeof ev.fullText === 'string') {
@@ -322,19 +384,24 @@ export async function sendChatMessageStream({ text, history = [], image = null, 
         language,
         tools: [],
         chatMode: true,
-        islandContext: ctx.islandContext,
+        islandContext: enrichedContext,
       });
       if (res?.ok && (res.reply || res.text)) {
         const { cleanText, actions } = stripAndExtractActions(res.reply || res.text);
         for (const act of actions) await runIslandAction(act);
-        return { ...res, reply: cleanText || res.reply || res.text, weather: ctx.weatherCard };
+        return {
+          ...res,
+          reply: cleanText || res.reply || res.text,
+          weather: ctx.weatherCard,
+          ...(liveSources ? { sources: liveSources } : {}),
+        };
       }
     } finally {
       unsub?.();
     }
   }
 
-  return sendChatMessage({ text, history, image, webSearch, _context: ctx });
+  return sendChatMessage({ text, history, image, webSearch, _context: { ...ctx, islandContext: enrichedContext } });
 }
 
 export function openExternalUrl(url) {

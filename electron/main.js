@@ -1838,6 +1838,56 @@ function wireIpc() {
       return geminiVoiceService.chat(params || {});
     });
 
+    handle('web:search', async (rawQuery) => {
+      const q = String(rawQuery || '').trim();
+      if (!q) return { ok: false, results: [] };
+      const stripHtml = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+      const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+      const results = [];
+
+      // 1. Try DuckDuckGo HTML
+      try {
+        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': ua } });
+        if (res.ok) {
+          const html = await res.text();
+          const blockRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/gi;
+          let m;
+          while ((m = blockRe.exec(html)) !== null && results.length < 5) {
+            let href = m[1] || '';
+            const uddg = href.match(/[?&]uddg=([^&]+)/);
+            if (uddg) { try { href = decodeURIComponent(uddg[1]); } catch {} }
+            if (!href.startsWith('http')) continue;
+            let domain = '';
+            try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch {}
+            results.push({ title: stripHtml(m[2]), url: href, domain, snippet: stripHtml(m[3]) });
+          }
+        }
+      } catch {}
+
+      // 2. Fallback to DuckDuckGo Lite if HTML returned 0
+      if (results.length === 0) {
+        try {
+          const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': ua } });
+          if (res.ok) {
+            const html = await res.text();
+            const linkRe = /<a[^>]*class='result-link'[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+            let m;
+            while ((m = linkRe.exec(html)) !== null && results.length < 5) {
+              let href = m[1] || '';
+              const uddg = href.match(/[?&]uddg=([^&]+)/);
+              if (uddg) { try { href = decodeURIComponent(uddg[1]); } catch {} }
+              if (!href.startsWith('http')) continue;
+              let domain = '';
+              try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch {}
+              results.push({ title: stripHtml(m[2]), url: href, domain, snippet: '' });
+            }
+          }
+        } catch {}
+      }
+
+      return { ok: results.length > 0, results };
+    });
+
     // Kokoro Local TTS Service (Isolated prototype)
     handle('kokoro:get-status', () => {
       if (!kokoroLocalService) kokoroLocalService = new KokoroLocalService();

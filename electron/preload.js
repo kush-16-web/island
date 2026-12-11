@@ -113,6 +113,7 @@ contextBridge.exposeInMainWorld('island', {
     getStatus: () => ipcRenderer.invoke('gemini:get-status'),
     translateLyrics: (params) => ipcRenderer.invoke('lyrics:translate', params),
   },
+  webSearch: (query) => ipcRenderer.invoke('web:search', String(query || '')),
 
   // Groq Service (Conversational Llama & Whisper STT)
   groq: {

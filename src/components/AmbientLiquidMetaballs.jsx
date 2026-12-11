@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import MetaBalls from './animations/MetaBalls';
 import FluidAurora from './animations/FluidAurora';
-import AeroShards from './animations/AeroShards';
+import CrystalizedBall from './animations/CrystalizedBall';
 import Galaxy from './animations/Galaxy';
 import GhostFibers from './animations/GhostFibers';
-import GradientWaves from './animations/GradientWaves';
 import LightRays from './animations/LightRays';
 
 /**
@@ -383,8 +382,8 @@ export default function AmbientLiquidMetaballs({
   const effectiveMelody = isReactive ? melody : 0;
   const effectiveSpeed = isPlaying ? (mode === 'light-rays' ? 0.85 : 0.35) : 0;
 
-  const isShards = mode === 'shards' || mode === 'aeroshards';
-  const isUnblurred = isShards || mode === 'light-rays';
+  const isCrystalBall = mode === 'crystal-ball' || mode === 'shards' || mode === 'aeroshards';
+  const isUnblurred = isCrystalBall || mode === 'light-rays';
 
   // Apply custom blur via inline style or CSS variable
   const containerStyle = {
@@ -398,20 +397,30 @@ export default function AmbientLiquidMetaballs({
 
   return (
     <div
-      className={`island-liquid-metaballs${isShards ? ' island-liquid-metaballs--shards' : ''} ${className}`}
+      className={`island-liquid-metaballs${isCrystalBall ? ' island-liquid-metaballs--crystal' : ''} ${className}`}
       style={containerStyle}
       aria-hidden="true"
     >
-      {mode === 'shards' || mode === 'aeroshards' ? (
-        <AeroShards
+      {isCrystalBall ? (
+        <CrystalizedBall
+          preset="plasma"
           color={color}
-          speed={effectiveSpeed}
+          theme="dark"
+          size={0.72}
+          crackle={isPlaying ? 0.40 + effectivePulse * 0.55 + effectiveBloom * 0.35 : 0.35}
+          flares={isPlaying ? 0.25 + effectiveMelody * 0.65 + effectiveBloom * 0.35 : 0.20}
+          glow={isPlaying ? 0.65 + effectivePulse * 0.90 + effectiveBloom * 0.65 : 0.60}
+          sparks={isPlaying ? 0.25 + effectivePulse * 0.50 + effectiveBloom * 0.55 : 0.15}
+          haze={isPlaying ? 0.45 + effectiveBloom * 0.65 + effectivePulse * 0.45 : 0.45}
+          sway={0.5}
+          twinkle={isPlaying ? 0.30 + effectiveMelody * 0.70 : 0.25}
+          audioBeat={isPlaying ? Math.min(1, effectivePulse * 1.1 + effectiveBloom * 0.8) : 0}
+          audioSparkle={isPlaying ? Math.min(1, effectiveMelody * 1.2 + effectivePulse * 0.4) : 0}
           paused={!isPlaying}
-          beatPulse={effectivePulse}
-          bloomPulse={effectiveBloom}
-          melodyPulse={effectiveMelody}
-          markers="dots"
-          count={720}
+          interactive={true}
+          hoverStrength={0.45}
+          speed={isPlaying ? 0.75 + effectivePulse * 0.85 + effectiveBloom * 0.45 : 0.15}
+          dustSpeed={isPlaying ? 0.65 + effectiveMelody * 1.6 + effectivePulse * 1.1 : 0.20}
         />
       ) : mode === 'galaxy' ? (
         <Galaxy
@@ -428,15 +437,6 @@ export default function AmbientLiquidMetaballs({
           paused={!isPlaying}
           beatPulse={effectivePulse}
           bloomPulse={effectiveBloom}
-        />
-      ) : mode === 'gradient-waves' ? (
-        <GradientWaves
-          color={color}
-          speed={effectiveSpeed}
-          paused={!isPlaying}
-          beatPulse={effectivePulse}
-          bloomPulse={effectiveBloom}
-          melodyPulse={effectiveMelody}
         />
       ) : mode === 'light-rays' ? (
         <LightRays

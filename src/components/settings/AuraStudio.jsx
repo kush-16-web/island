@@ -15,15 +15,15 @@ const AURA_EFFECTS = [
     ),
   },
   {
-    id: 'shards',
-    name: 'Aero Shards',
-    desc: 'Floating 3D chiseled chrome ribbons fluttering in acoustic wind.',
-    tag: 'Prismatic',
+    id: 'crystal-ball',
+    name: 'Crystal Ball',
+    desc: 'Luminous 3D plasma orb with drifting starlight particles.',
+    tag: 'Orb',
     icon: (
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <polygon points="12 2 2 7 12 12 22 7 12 2" />
-        <polyline points="2 17 12 22 22 17" />
-        <polyline points="2 12 12 17 22 12" />
+        <circle cx="12" cy="12" r="9" />
+        <path d="M8.5 9.5a4.5 4.5 0 0 1 6-1" />
+        <circle cx="15" cy="14" r="1" fill="currentColor" />
       </svg>
     ),
   },
@@ -69,18 +69,6 @@ const AURA_EFFECTS = [
     ),
   },
   {
-    id: 'gradient-waves',
-    name: 'Gradient Waves',
-    desc: 'Multi-layered chromatic satin mesh with fluid sweeping hills.',
-    tag: 'Topography',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M2 20c4-6 8-2 12-6s6-2 8-6" />
-        <path d="M2 15c4-4 8 2 12-2s6-4 8-2" />
-      </svg>
-    ),
-  },
-  {
     id: 'light-rays',
     name: 'Light Rays',
     desc: 'Volumetric atmospheric light beams with drifting ember specks.',
@@ -106,6 +94,8 @@ export default function AuraStudio({ accentColor = '#38bdf8' }) {
     try {
       const saved = localStorage.getItem('island_metaballs_mode');
       if (saved === 'aurora') return 'classic';
+      if (saved === 'shards' || saved === 'aeroshards') return 'crystal-ball';
+      if (saved === 'gradient-waves') return 'dynamic';
       return saved || 'dynamic';
     } catch {
       return 'dynamic';

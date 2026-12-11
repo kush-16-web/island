@@ -203,6 +203,7 @@ export default function SettingsApp() {
     accentColor,
     isDynamic,
     hasAlbumColor,
+    coverArtUrl,
     windowStyle,
   } = useThemeMode();
 
@@ -329,6 +330,12 @@ export default function SettingsApp() {
       className={`quiet-glass-window settings-window${hasAlbumColor ? ' is-dynamic' : ''}${isMaximized ? ' is-maximized' : ''}${isTransitioning ? ' is-transitioning' : ''}`}
       style={windowStyle}
     >
+      {coverArtUrl && (
+        <div className="quiet-glass-ambient-art" aria-hidden="true">
+          <img src={coverArtUrl} alt="" className="quiet-glass-ambient-art__img" />
+          <div className="quiet-glass-ambient-art__overlay" />
+        </div>
+      )}
       <Titlebar
         title="Settings"
         subtitle={currentCat ? currentCat.label : ''}

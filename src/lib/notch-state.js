@@ -199,7 +199,7 @@ export function computeNotchDimensions({
       case 'launcher':
         hubW = 520;
         if (activeUtility === 'new_alarm') {
-          hubH = 315;
+          hubH = 262;
         } else if (activeUtility === 'clock' || activeUtility === 'timer') {
           // Content-adaptive height for Alarms (0: 154, 1: 186, 2: 246, 3+: 270 with scroll)
           const count = alarmCount !== null ? alarmCount : (scheduleCount || 0);
@@ -212,7 +212,7 @@ export function computeNotchDimensions({
         } else if (activeUtility === 'clipboard') {
           hubH = computeClipboardHubHeight(clipboardMeta);
         } else if (activeUtility === 'tasks') {
-          hubH = 320;
+          hubH = 270;
         } else {
           hubH = hasActiveMedia ? 276 : 240;
         }

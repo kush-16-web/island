@@ -60,9 +60,51 @@ export function addTask(title) {
 export function toggleTask(id) {
   const tasks = getTasks();
   const next = tasks.map((t) =>
-    t.id === id ? { ...t, completed: !t.completed, completedAt: !t.completed ? Date.now() : null } : t
+    t.id === id ? { ...t, completed: !t.completed, completedAt: !t.completed ? Date.now() : null, focused: !t.completed ? false : t.focused } : t
   );
   return saveTasks(next);
+}
+
+export function toggleFocusTask(id) {
+  const tasks = getTasks();
+  const next = tasks.map((t) => {
+    if (t.id !== id) return t.focused ? { ...t, focused: false } : t;
+    const willFocus = !t.focused;
+    return {
+      ...t,
+      focused: willFocus,
+      focusedAt: willFocus ? Date.now() : null,
+    };
+  });
+  return saveTasks(next);
+}
+
+export function formatTaskDuration(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return '0m';
+  const totalMin = Math.max(1, Math.round(ms / 60000));
+  if (totalMin < 60) return `${totalMin}m`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+export function addTaskFocusSeconds(id, seconds = 1) {
+  const tasks = getTasks();
+  const next = tasks.map((t) =>
+    t.id === id ? { ...t, focusSeconds: (Number(t.focusSeconds) || 0) + seconds } : t
+  );
+  return saveTasks(next);
+}
+
+export function formatFocusTime(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  if (s === 0) return '0m';
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
 }
 
 export function deleteTask(id) {

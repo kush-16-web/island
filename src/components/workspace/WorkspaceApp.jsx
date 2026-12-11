@@ -7,6 +7,8 @@ import islandIconHero from '../../assets/island-icon-64.png';
 import WeatherCard from '../structured/WeatherCard';
 import { getAssistantName } from '../../lib/assistant';
 import { copyTextReliable, generateChatTitle, openExternalUrl, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
+import WorkspaceToolPanel from './WorkspaceToolPanel';
+import ThoughtLine from '../micro/ThoughtLine';
 import '../common/quiet-glass.css';
 import './workspace.css';
 
@@ -56,6 +58,31 @@ function renderInlineSegments(text) {
   });
 }
 
+function CodeBlock({ lang, code }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="ws-md-codewrap">
+      <div className="ws-md-codehead">
+        <span className="ws-md-codelang">{lang || 'code'}</span>
+        <button
+          type="button"
+          className={`ws-md-codecopy${copied ? ' is-copied' : ''}`}
+          onClick={async () => {
+            const ok = await copyTextReliable(code);
+            if (ok) {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }
+          }}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+      <pre className="ws-md-codeblock">{code}</pre>
+    </div>
+  );
+}
+
 function renderRichMarkdown(text) {
   if (!text) return null;
   const blocks = String(text).split(/(```[\s\S]*?```)/g);
@@ -63,11 +90,12 @@ function renderRichMarkdown(text) {
 
   blocks.forEach((block, bIdx) => {
     if (block.startsWith('```') && block.endsWith('```')) {
-      const inner = block.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '');
+      const raw = block.slice(3, -3);
+      const langMatch = raw.match(/^([a-zA-Z0-9_+-]+)\n/);
+      const lang = langMatch ? langMatch[1] : '';
+      const inner = langMatch ? raw.slice(langMatch[0].length) : raw.replace(/^\n/, '');
       elements.push(
-        <pre key={`code-${bIdx}`} className="ws-md-codeblock">
-          {inner.trimEnd()}
-        </pre>
+        <CodeBlock key={`code-${bIdx}`} lang={lang} code={inner.trimEnd()} />
       );
       return;
     }
@@ -149,7 +177,7 @@ function renderRichMarkdown(text) {
  * - Fluid, restrained maximize/restore layout adaptation (180–220ms)
  */
 export default function WorkspaceApp() {
-  const { accentColor, isDynamic, hasAlbumColor, windowStyle } = useThemeMode();
+  const { accentColor, isDynamic, hasAlbumColor, coverArtUrl, windowStyle } = useThemeMode();
   const { isMaximized, isTransitioning, toggleMaximize } = useWindowState();
   const [assistantName, setAssistantName] = useState(() => getAssistantName());
   const [savedChats, setSavedChats] = useState(loadSavedChats);
@@ -160,6 +188,7 @@ export default function WorkspaceApp() {
   const [webSearchOn, setWebSearchOn] = useState(false);
   const [activeSources, setActiveSources] = useState(null);
   const [inputText, setInputText] = useState('');
+  const [activeTool, setActiveTool] = useState(null); // null | 'image' | 'media' | 'tasks'
   const [messages, setMessages] = useState(() => {
     try {
       const raw = localStorage.getItem('island_handoff_chat');
@@ -211,13 +240,26 @@ export default function WorkspaceApp() {
 
     setSavedChats((prev) => {
       const existing = prev.find((c) => c.id === activeChatId);
+      const prevLen = existing?.messages?.length || 0;
+      // Keep sidebar order stable when simply clicking/viewing an existing chat
+      if (existing && clean.length <= prevLen) {
+        return prev;
+      }
       const hasAiTitle = Boolean(existing?.aiTitled);
       shouldGenerateTitle = !hasAiTitle && Boolean(firstUser?.text && firstAssistant?.text);
       const title = hasAiTitle ? existing.title : fallbackTitle;
-      const without = prev.filter((c) => c.id !== activeChatId);
+      if (existing) {
+        const updated = prev.map((c) =>
+          c.id === activeChatId
+            ? { ...c, title, aiTitled: hasAiTitle, messages: clean.slice(-30), updatedAt: Date.now() }
+            : c
+        );
+        try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(updated)); } catch {}
+        return updated;
+      }
       const updated = [
         { id: activeChatId, title, aiTitled: hasAiTitle, messages: clean.slice(-30), updatedAt: Date.now() },
-        ...without,
+        ...prev,
       ].slice(0, 30);
       try { localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(updated)); } catch {}
       return updated;
@@ -292,6 +334,7 @@ export default function WorkspaceApp() {
   };
 
   const handleNewChat = () => {
+    setActiveTool(null);
     setActiveChatId(`chat_${Date.now()}`);
     setInputText('');
     setMessages([]);
@@ -470,6 +513,12 @@ export default function WorkspaceApp() {
       className={`quiet-glass-window workspace-layout${hasAlbumColor ? ' is-dynamic' : ''}${isMaximized ? ' is-maximized' : ''}${isTransitioning ? ' is-transitioning' : ''}`}
       style={windowStyle}
     >
+      {coverArtUrl && (
+        <div className="quiet-glass-ambient-art" aria-hidden="true">
+          <img src={coverArtUrl} alt="" className="quiet-glass-ambient-art__img" />
+          <div className="quiet-glass-ambient-art__overlay" />
+        </div>
+      )}
       <Titlebar
         title={assistantName}
         accentColor={accentColor}
@@ -517,8 +566,8 @@ export default function WorkspaceApp() {
 
             <button
               type="button"
-              className="workspace-nav-item"
-              onClick={() => handleSend('How do I remove a background or convert an image in Island?')}
+              className={`workspace-nav-item${activeTool === 'image' ? ' is-active' : ''}`}
+              onClick={() => setActiveTool((prev) => (prev === 'image' ? null : 'image'))}
               title="Image & BG Remover"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -531,8 +580,8 @@ export default function WorkspaceApp() {
 
             <button
               type="button"
-              className="workspace-nav-item"
-              onClick={() => handleSend('How do I convert video or audio files in Island?')}
+              className={`workspace-nav-item${activeTool === 'media' ? ' is-active' : ''}`}
+              onClick={() => setActiveTool((prev) => (prev === 'media' ? null : 'media'))}
               title="Video & Audio Convert"
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -544,8 +593,8 @@ export default function WorkspaceApp() {
 
             <button
               type="button"
-              className="workspace-nav-item"
-              onClick={() => handleSend('Show my current tasks')}
+              className={`workspace-nav-item${activeTool === 'tasks' ? ' is-active' : ''}`}
+              onClick={() => setActiveTool((prev) => (prev === 'tasks' ? null : 'tasks'))}
               title="Tasks"
             >
               <Icon.CheckSquare width={15} height={15} />
@@ -588,6 +637,7 @@ export default function WorkspaceApp() {
                         key={c.id}
                         className={`workspace-sidebar__item${c.id === activeChatId ? ' is-active' : ''}`}
                         onClick={() => {
+                          setActiveTool(null);
                           setActiveChatId(c.id);
                           setMessages(c.messages || []);
                           setActiveSources(null);
@@ -596,6 +646,7 @@ export default function WorkspaceApp() {
                         tabIndex={0}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
+                            setActiveTool(null);
                             setActiveChatId(c.id);
                             setMessages(c.messages || []);
                             setActiveSources(null);
@@ -639,7 +690,20 @@ export default function WorkspaceApp() {
             if (f) handleAttachImage(f);
           }}
         >
-          {messages.length === 0 ? (
+          {activeTool ? (
+            <WorkspaceToolPanel
+              tool={activeTool}
+              onBackToChat={() => setActiveTool(null)}
+              onSendImageToChat={(file) => {
+                setActiveTool(null);
+                handleAttachImage(file);
+              }}
+              onAskAiPrompt={(prompt) => {
+                setActiveTool(null);
+                handleSend(prompt);
+              }}
+            />
+          ) : messages.length === 0 ? (
             <div className="workspace-canvas__center">
               <div className="workspace-brand-hero" aria-hidden="true">
                 <img
@@ -681,11 +745,44 @@ export default function WorkspaceApp() {
                 {messages.map((msg) => {
                   if (msg.role === 'user') {
                     return (
-                      <div key={msg.id} className="workspace-msg-user">
-                        {msg.imageDataUrl && (
-                          <img src={msg.imageDataUrl} alt="Attached" className="workspace-msg-user__img" />
+                      <div key={msg.id} className="workspace-msg-user-wrap">
+                        <div className="workspace-msg-user">
+                          {msg.imageDataUrl && (
+                            <img src={msg.imageDataUrl} alt="Attached" className="workspace-msg-user__img" />
+                          )}
+                          {msg.text}
+                        </div>
+                        {msg.text && (
+                          <button
+                            type="button"
+                            className={`workspace-msg-user__copy${copiedMsgId === msg.id ? ' is-active' : ''}`}
+                            onClick={async () => {
+                              const ok = await copyTextReliable(msg.text);
+                              if (ok) {
+                                setCopiedMsgId(msg.id);
+                                setTimeout(() => setCopiedMsgId(null), 1500);
+                              }
+                            }}
+                            title="Copy prompt"
+                          >
+                            {copiedMsgId === msg.id ? (
+                              <>
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                </svg>
+                                Copy
+                              </>
+                            )}
+                          </button>
                         )}
-                        {msg.text}
                       </div>
                     );
                   }
@@ -697,15 +794,19 @@ export default function WorkspaceApp() {
                         </div>
                       )}
                       <div className="workspace-msg-ai__body">
-                        {msg.streaming && !msg.text ? (
-                          <div className="ask-typing-dots" aria-label="Thinking">
-                            <span />
-                            <span />
-                            <span />
+                        {msg.streaming !== undefined && (
+                          <div style={{ marginBottom: msg.text ? 6 : 0 }}>
+                            <ThoughtLine
+                              label="Thinking…"
+                              doneLabel="Thought for"
+                              working={Boolean(msg.streaming && !msg.text)}
+                              fontSize={13}
+                              color={msg.streaming && !msg.text ? 'rgba(244,244,246,0.78)' : 'rgba(244,244,246,0.48)'}
+                              glyphColor="rgba(244,244,246,0.72)"
+                            />
                           </div>
-                        ) : (
-                          renderRichMarkdown(msg.text)
                         )}
+                        {msg.text ? renderRichMarkdown(msg.text) : null}
                       </div>
                       {!msg.streaming && msg.text && (
                         <div className="workspace-msg-ai__actions">
@@ -781,6 +882,7 @@ export default function WorkspaceApp() {
           )}
 
           {/* Bottom Message Composer */}
+          {!activeTool && (
           <div className="workspace-composer-container">
             {chatError && (
               <div style={{ fontSize: 12, color: '#fca5a5', marginBottom: 6, paddingLeft: 6 }}>{chatError}</div>
@@ -883,6 +985,7 @@ export default function WorkspaceApp() {
               </div>
             </div>
           </div>
+          )}
         </main>
 
         {activeSources && activeSources.length > 0 && (
