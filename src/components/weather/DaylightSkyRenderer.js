@@ -52,6 +52,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
   uniform sampler2D tCumulus;
   uniform sampler2D tCirrus;
+  uniform sampler2D tMoon;
 
   // Pseudo-random hash for procedural stars and precipitation
   float hash21(vec2 p) {
@@ -293,94 +294,100 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec2 dSun = (uv - uSunPos) * vec2(aspect, 1.0);
       float distToSun = length(dSun);
 
-      // Core Solar Disc (soft luminous core blending smoothly without a hard cookie-cutter circle)
-      float solarDisc = smoothstep(0.042, 0.012, distToSun);
+      // Core Solar Disc (soft luminous core blending smoothly without harsh glare)
+      float solarDisc = smoothstep(0.044, 0.014, distToSun);
 
-      // Forward-scattering Mie Corona (intense near disc, softens outward into broad atmospheric halo)
-      mieCorona = exp(-distToSun * 4.2) * 0.65;
-      float outerGlow = exp(-distToSun * 1.6) * 0.28;
+      // Forward-scattering Mie Corona (gentle atmospheric bloom)
+      mieCorona = exp(-distToSun * 4.5) * 0.36;
+      float outerGlow = exp(-distToSun * 1.8) * 0.18;
 
-      // Subtle Directional Sun Rays / Sunbeams (drifting natural solar glow)
+      // Subtle Directional Sun Rays / Sunbeams (calm drifting solar warmth)
       float sunAngle = atan(dSun.y, dSun.x);
       float rayMod = sin(sunAngle * 12.0 + uTime * 0.00010) * 0.5 + 0.5;
       rayMod *= sin(sunAngle * 22.0 - uTime * 0.00008) * 0.5 + 0.5;
       rayMod = pow(rayMod, 2.0);
-      float sunRays = exp(-distToSun * 3.6) * rayMod * 0.35;
+      float sunRays = exp(-distToSun * 4.2) * rayMod * 0.09;
 
       // Authentic 22° Optical Ice Crystal Halo (active when cold/cirrus conditions support it)
       float halo = 0.0;
       vec3 haloCol = vec3(0.0);
       if (uHaloIntensity > 0.01) {
         float haloDist = abs(distToSun - 0.26);
-        halo = smoothstep(0.028, 0.0, haloDist) * 0.32 * uHaloIntensity;
+        halo = smoothstep(0.028, 0.0, haloDist) * 0.24 * uHaloIntensity;
         haloCol = mix(vec3(1.0, 0.90, 0.82), vec3(0.86, 0.94, 1.0), clamp((distToSun - 0.24) / 0.04, 0.0, 1.0));
       }
 
-      vec3 sunCoreCol = vec3(1.0, 1.0, 0.98);
+      vec3 sunCoreCol = vec3(1.0, 0.98, 0.92);
 
       // Sun dimming under dense clouds
       float sunOcclusion = (1.0 - smoothstep(0.35, 0.80, uCloudCover)) * uIsDay;
-      // Subtle horizontal anamorphic solar lens glint when sky is mostly clear
-      float anamorphicGlint = exp(-abs(dSun.y) * 48.0) * exp(-abs(dSun.x) * 3.8) * 0.18 * (1.0 - smoothstep(0.10, 0.45, uCloudCover));
-      vec3 sunLight = (solarDisc * sunCoreCol * 1.8 +
+      // Very subtle horizontal solar glint when sky is mostly clear
+      float anamorphicGlint = exp(-abs(dSun.y) * 56.0) * exp(-abs(dSun.x) * 4.2) * 0.03 * (1.0 - smoothstep(0.10, 0.45, uCloudCover));
+      vec3 sunLight = (solarDisc * sunCoreCol * 0.92 +
                        (mieCorona + outerGlow) * sunCoronaCol +
-                       sunRays * mix(sunCoronaCol, vec3(1.0), 0.5) +
+                       sunRays * mix(sunCoronaCol, vec3(1.0), 0.35) +
                        anamorphicGlint * sunCoronaCol +
                        halo * haloCol) * sunOcclusion;
       skyColor += sunLight;
     }
 
-    // 4. Real Moon (Nighttime)
+    // 4. Real Moon (Nighttime — textured 3D lunar sphere, real astronomical phase & seamless halo)
     if (uIsDay < 0.98 && uMoonVisible > 0.01) {
       vec2 dMoon = (uv - uMoonPos) * vec2(aspect, 1.0);
       float distToMoon = length(dMoon);
-      float moonRadius = 0.034;
+      float moonRadius = 0.095;
 
-      if (distToMoon < moonRadius * 2.2) {
+      // Seamless lunar halo outside the disc cutoff (prevents circular ring seam)
+      float lunarCloudClear = 1.0 - smoothstep(0.35, 0.85, uCloudCover);
+      float lunarHalo = exp(-distToMoon * 5.8) * 0.22 * (0.35 + 0.65 * uMoonPhase) * uMoonVisible * (1.0 - uIsDay);
+      float lunarOuter = exp(-distToMoon * 2.4) * 0.08 * (0.35 + 0.65 * uMoonPhase) * uMoonVisible * (1.0 - uIsDay);
+      skyColor += vec3(0.56, 0.68, 0.92) * (lunarHalo + lunarOuter) * lunarCloudClear;
+
+      if (distToMoon <= moonRadius * 1.04) {
         vec2 mUv = dMoon / moonRadius;
         float rM = length(mUv);
 
         if (rM <= 1.0) {
-          // Crater & maria shading on lunar surface
-          float crater = sin(mUv.x * 9.0 + 1.2) * cos(mUv.y * 8.0 - 0.5) * 0.12
-                       + sin(mUv.x * 19.0 - mUv.y * 14.0) * 0.06;
-          vec3 moonSurface = vec3(0.92, 0.94, 0.97) - vec3(0.14, 0.15, 0.18) * clamp(crater + 0.12, 0.0, 1.0);
+          // 3D sphere surface normal
+          float zN = sqrt(max(0.0, 1.0 - rM * rM));
+          vec3 moonNormal = normalize(vec3(mUv.x, mUv.y, zN));
 
-          // Real astronomical phase terminator
-          float xCoord = mUv.x;
-          float yBound = sqrt(max(0.0001, 1.0 - mUv.y * mUv.y));
-          float terminator = (2.0 * uMoonPhase - 1.0) * yBound;
+          // Spherical UV mapping onto the lunar surface texture
+          float lon = atan(moonNormal.x, moonNormal.z) / 6.2831853 + 0.5;
+          float lat = asin(clamp(moonNormal.y, -1.0, 1.0)) / 3.14159265 + 0.5;
+          vec2 sphereUv = vec2(lon, lat);
+          vec4 moonSample = texture2D(tMoon, sphereUv);
+          float albedo = moonSample.r;
+          float height = moonSample.g;
 
-          float lit = 0.0;
-          if (uMoonWaxing > 0.5) {
-            lit = (uMoonPhase >= 0.5)
-              ? ((xCoord >= terminator) ? 1.0 : 0.0)
-              : ((xCoord >= terminator && xCoord >= 0.0) ? 1.0 : 0.0);
-          } else {
-            lit = (uMoonPhase >= 0.5)
-              ? ((xCoord <= -terminator) ? 1.0 : 0.0)
-              : ((xCoord <= -terminator && xCoord <= 0.0) ? 1.0 : 0.0);
-          }
+          // Subtle relief normal perturbation along craters & maria rims
+          float hDx = texture2D(tMoon, sphereUv + vec2(0.004, 0.0)).g - height;
+          float hDy = texture2D(tMoon, sphereUv + vec2(0.0, 0.004)).g - height;
+          vec3 perturbedNormal = normalize(moonNormal + vec3(-hDx, -hDy, 0.0) * 1.6);
 
-          float phaseAlpha = smoothstep(-0.10, 0.10, lit - 0.5);
+          vec3 moonSurface = mix(vec3(0.46, 0.49, 0.55), vec3(0.96, 0.97, 0.99), albedo);
 
-          // Earthshine (unlit moon disc dimly visible against dark sky)
-          vec3 earthshine = vec3(0.06, 0.08, 0.12) * (1.0 - phaseAlpha);
-          vec3 litMoon = moonSurface * phaseAlpha;
+          // 3D astronomical phase direction (waxing lit from right, waning lit from left)
+          float phaseAngle = (1.0 - clamp(uMoonPhase, 0.0, 1.0)) * 3.14159265;
+          float sideSign = (uMoonWaxing > 0.5) ? 1.0 : -1.0;
+          vec3 sunDir = normalize(vec3(sideSign * sin(phaseAngle), 0.16, cos(phaseAngle)));
+
+          float ndotl = dot(perturbedNormal, sunDir);
+          float litFactor = smoothstep(-0.04, 0.15, ndotl);
+          float limbLift = pow(clamp(ndotl * 0.78 + 0.22, 0.0, 1.0), 0.38);
+          float litIntensity = litFactor * limbLift;
 
           // Smooth anti-aliased edge
-          float edgeAa = smoothstep(1.0, 0.93, rM);
-          vec3 moonPixel = (litMoon + earthshine) * edgeAa;
-
-          // Obscured by cloud cover
+          float edgeAa = smoothstep(1.0, 0.94, rM);
           float moonCloudOcclusion = 1.0 - smoothstep(0.25, 0.85, uCloudCover);
-          skyColor = mix(skyColor, moonPixel, edgeAa * moonCloudOcclusion * uMoonVisible * (1.0 - uIsDay));
-        }
+          float moonAlpha = edgeAa * moonCloudOcclusion * uMoonVisible * (1.0 - uIsDay);
 
-        // Restrained luminous lunar halo
-        float lunarHalo = exp(-distToMoon * 8.5) * 0.30 * uMoonPhase * uMoonVisible * (1.0 - uIsDay);
-        float lunarOuter = exp(-distToMoon * 3.2) * 0.11 * uMoonPhase * uMoonVisible * (1.0 - uIsDay);
-        skyColor += vec3(0.58, 0.68, 0.88) * (lunarHalo + lunarOuter) * (1.0 - smoothstep(0.35, 0.85, uCloudCover));
+          // Translucent sky-tinted earthshine (no dark black circle over the starry sky)
+          vec3 skyEarthshine = skyColor * 1.12 + vec3(0.03, 0.05, 0.09);
+          vec3 moonCol = mix(skyEarthshine, moonSurface, litIntensity);
+          float blendWeight = mix(0.18, 1.0, litIntensity) * moonAlpha;
+          skyColor = mix(skyColor, moonCol, blendWeight);
+        }
       }
     }
 
@@ -594,6 +601,7 @@ export class DaylightSkyRenderer {
 
     this.loadTexture(this.cumulusTexture, cumulusUrl);
     this.loadTexture(this.cirrusTexture, cirrusUrl);
+    this.moonTexture = this.createLunarTexture(gl);
 
     // Shader Program with full daylight, nighttime, and precipitation uniforms
     this.program = new Program(gl, {
@@ -605,7 +613,7 @@ export class DaylightSkyRenderer {
         uSolarElevation: { value: 25.0 },
         uSunPos: { value: [0.76, 0.65] },
         uIsDay: { value: 1.0 },
-        uMoonPos: { value: [0.76, 0.62] },
+        uMoonPos: { value: [0.80, 0.78] },
         uMoonVisible: { value: 1.0 },
         uMoonPhase: { value: 0.98 },
         uMoonWaxing: { value: 1.0 },
@@ -620,10 +628,112 @@ export class DaylightSkyRenderer {
         uHaloIntensity: { value: 0.0 },
         tCumulus: { value: this.cumulusTexture },
         tCirrus: { value: this.cirrusTexture },
+        tMoon: { value: this.moonTexture },
       },
     });
 
     this.mesh = new Mesh(gl, { geometry: this.geometry, program: this.program });
+  }
+
+  createLunarTexture(gl) {
+    const size = 256;
+    const data = new Uint8Array(size * size * 4);
+
+    // Deterministic pseudo-random helper
+    const hash2 = (x, y) => {
+      const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const smoothNoise = (x, y) => {
+      const ix = Math.floor(x);
+      const iy = Math.floor(y);
+      const fx = x - ix;
+      const fy = y - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const a = hash2(ix, iy);
+      const b = hash2(ix + 1, iy);
+      const c = hash2(ix, iy + 1);
+      const d = hash2(ix + 1, iy + 1);
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    };
+    const fbm = (x, y) => {
+      let val = 0;
+      let amp = 0.5;
+      let freq = 1;
+      for (let i = 0; i < 5; i += 1) {
+        val += amp * smoothNoise(x * freq, y * freq);
+        freq *= 2.05;
+        amp *= 0.5;
+      }
+      return val;
+    };
+
+    // Pre-generate deterministic lunar craters
+    const craters = [];
+    for (let i = 0; i < 110; i += 1) {
+      craters.push({
+        cx: hash2(i + 1.3, 9.7),
+        cy: hash2(i + 7.1, 3.3) * 0.72 + 0.14,
+        r: 0.012 + Math.pow(hash2(i * 2.1, 5.5), 2.4) * 0.065,
+        depth: 0.14 + hash2(i, 11.9) * 0.22,
+      });
+    }
+
+    for (let y = 0; y < size; y += 1) {
+      const v = y / size;
+      for (let x = 0; x < size; x += 1) {
+        const u = x / size;
+        // Large maria basins + fine highland regolith
+        const maria = fbm(u * 4.2 + 1.7, v * 3.8 + 0.4);
+        const detail = fbm(u * 18.0 + 4.2, v * 16.0 + 2.1);
+        let albedo = 0.34 + maria * 0.44 + detail * 0.24;
+        if (maria < 0.46) {
+          albedo -= (0.46 - maria) * 0.72; // Dark basaltic maria plains
+        }
+        let height = 0.5 + (detail - 0.5) * 0.35 + (maria - 0.5) * 0.25;
+
+        // Apply impact craters with bright rims and shadowed bowls
+        for (let i = 0; i < craters.length; i += 1) {
+          const c = craters[i];
+          let dx = Math.abs(u - c.cx);
+          if (dx > 0.5) dx = 1.0 - dx;
+          const dy = v - c.cy;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < c.r * 1.45) {
+            const rn = d / c.r;
+            if (rn < 0.85) {
+              const bowl = 1.0 - (rn / 0.85) * (rn / 0.85);
+              height -= bowl * c.depth;
+              albedo -= bowl * 0.08;
+            } else {
+              const rim = Math.sin(((rn - 0.85) / 0.60) * Math.PI);
+              height += rim * c.depth * 0.45;
+              albedo += rim * 0.14;
+            }
+          }
+        }
+
+        const idx = (y * size + x) * 4;
+        const aByte = Math.max(20, Math.min(255, Math.round(albedo * 255)));
+        const hByte = Math.max(0, Math.min(255, Math.round(height * 255)));
+        data[idx] = aByte;
+        data[idx + 1] = hByte;
+        data[idx + 2] = aByte;
+        data[idx + 3] = 255;
+      }
+    }
+
+    return new Texture(gl, {
+      image: data,
+      width: size,
+      height: size,
+      wrapS: gl.REPEAT,
+      wrapT: gl.CLAMP_TO_EDGE,
+      minFilter: gl.LINEAR,
+      magFilter: gl.LINEAR,
+      generateMipmaps: false,
+    });
   }
 
   loadTexture(targetTexture, url) {
@@ -849,9 +959,9 @@ export class DaylightSkyRenderer {
       const sunY = 0.46 + normElev * 0.36;
       const sunX = 0.76;
 
-      // Calculate Moon Screen Position
-      const moonY = 0.62;
-      const moonX = 0.76;
+      // Calculate Moon Screen Position (gracefully tucked in upper-right sky like iOS Weather)
+      const moonY = 0.78;
+      const moonX = 0.80;
 
       if (this.program?.uniforms) {
         const u = this.program.uniforms;

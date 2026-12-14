@@ -6,8 +6,9 @@ import { Icon } from '../icons';
 import islandIconHero from '../../assets/island-icon-64.png';
 import WeatherCard from '../structured/WeatherCard';
 import { getAssistantName } from '../../lib/assistant';
-import { copyTextReliable, generateChatTitle, openExternalUrl, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
+import { copyTextReliable, generateChatTitle, isAllowedDocumentFile, openExternalUrl, parseFormattedChatLines, readDocumentFileAsAttachment, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import WorkspaceToolPanel from './WorkspaceToolPanel';
+import VoiceChatOverlay from './VoiceChatOverlay';
 import ThoughtLine from '../micro/ThoughtLine';
 import '../common/quiet-glass.css';
 import './workspace.css';
@@ -56,6 +57,40 @@ function renderInlineSegments(text) {
       </span>
     ));
   });
+}
+
+const GHOST_PHRASES = [
+  ['who are', ' you'],
+  ['what is', ' the weather today?'],
+  ['what is the', ' current weather?'],
+  ['tell me', ' about '],
+  ['tell me about', ' the song '],
+  ['can you', ' help me '],
+  ['can u', ' search on web for '],
+  ['set a', ' timer for '],
+  ['set an', ' alarm for '],
+  ['mark ', 'my task as done'],
+  ['add a', ' task for today'],
+  ['show my', ' current tasks'],
+  ['find ', 'full stack jobs in India'],
+  ['search ', 'for '],
+  ['play ', 'some chill music'],
+  ['review my', ' resume'],
+  ['how do i', ' '],
+  ['write a', ' '],
+];
+
+function getGhostSuggestion(val) {
+  const s = String(val || '');
+  if (!s || s.length < 3 || s.includes('\n')) return '';
+  const low = s.toLowerCase();
+  for (const [prefix, rest] of GHOST_PHRASES) {
+    if (low === prefix || (low.startsWith(prefix) && rest.toLowerCase().startsWith(low.slice(prefix.length)) && low.length < prefix.length + rest.length)) {
+      const full = prefix + rest;
+      return full.slice(s.length);
+    }
+  }
+  return '';
 }
 
 function CodeBlock({ lang, code }) {
@@ -201,9 +236,11 @@ export default function WorkspaceApp() {
     return [];
   });
   const [attachedImage, setAttachedImage] = useState(null);
+  const [attachedDoc, setAttachedDoc] = useState(null);
   const [isBusy, setIsBusy] = useState(false);
   const [chatError, setChatError] = useState(null);
   const [isRecording, setIsRecording] = useState(false);
+  const [voiceChatOpen, setVoiceChatOpen] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
 
@@ -339,6 +376,7 @@ export default function WorkspaceApp() {
     setInputText('');
     setMessages([]);
     setAttachedImage(null);
+    setAttachedDoc(null);
     setActiveSources(null);
     setChatError(null);
     if (textareaRef.current) {
@@ -361,10 +399,15 @@ export default function WorkspaceApp() {
     if (!file) return;
     setChatError(null);
     try {
+      if (isAllowedDocumentFile(file)) {
+        const doc = await readDocumentFileAsAttachment(file);
+        setAttachedDoc(doc);
+        return;
+      }
       const att = await readImageFileAsAttachment(file);
       setAttachedImage(att);
     } catch (err) {
-      setChatError(err?.message || 'Only images are supported.');
+      setChatError(err?.message || 'Supported: images (PNG/JPG/WebP/GIF) or documents (PDF/TXT/MD/CSV/JSON).');
     }
   };
 
@@ -383,24 +426,27 @@ export default function WorkspaceApp() {
 
   const handleSend = async (overrideText = null) => {
     const textToSend = (overrideText !== null ? overrideText : inputText).trim();
-    if ((!textToSend && !attachedImage) || isBusy) return;
+    if ((!textToSend && !attachedImage && !attachedDoc) || isBusy) return;
 
     const pendingImg = attachedImage;
+    const pendingDoc = attachedDoc;
     const userMsg = {
       id: `u_${Date.now()}`,
       role: 'user',
-      text: textToSend || (pendingImg ? 'Analyze this image' : ''),
+      text: textToSend || (pendingDoc ? `Analyze ${pendingDoc.name}` : pendingImg ? 'Analyze this image' : ''),
       imageDataUrl: pendingImg?.dataUrl || null,
+      docName: pendingDoc?.name || null,
     };
     const streamMsgId = `a_${Date.now() + 1}`;
 
     setMessages((prev) => [
       ...prev,
       userMsg,
-      { id: streamMsgId, role: 'assistant', text: '', streaming: true },
+      { id: streamMsgId, role: 'assistant', text: '', streaming: true, steps: [] },
     ]);
     if (overrideText === null) setInputText('');
     setAttachedImage(null);
+    setAttachedDoc(null);
     setChatError(null);
     setIsBusy(true);
 
@@ -409,7 +455,18 @@ export default function WorkspaceApp() {
         text: userMsg.text,
         history: messages,
         image: pendingImg,
+        document: pendingDoc,
         webSearch: webSearchOn,
+        onStep: (label) => {
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== streamMsgId) return m;
+              const prevSteps = Array.isArray(m.steps) ? m.steps : [];
+              if (prevSteps[prevSteps.length - 1] === label) return m;
+              return { ...m, steps: [...prevSteps, String(label)] };
+            })
+          );
+        },
         onToken: (fullText) => {
           setMessages((prev) =>
             prev.map((m) => (m.id === streamMsgId ? { ...m, text: fullText } : m))
@@ -483,14 +540,21 @@ export default function WorkspaceApp() {
     }
   };
 
+  const ghostText = getGhostSuggestion(inputText);
+
   const handleKeyDown = (e) => {
+    if (e.key === 'Tab' && ghostText) {
+      e.preventDefault();
+      setInputText((prev) => prev + ghostText);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
     }
   };
 
-  const hasText = inputText.trim().length > 0 || Boolean(attachedImage);
+  const hasText = inputText.trim().length > 0 || Boolean(attachedImage) || Boolean(attachedDoc);
 
   // Sidebar toggle icon for titlebar
   const titlebarToggle = (
@@ -523,17 +587,21 @@ export default function WorkspaceApp() {
         title={assistantName}
         accentColor={accentColor}
         isDynamic={hasAlbumColor}
-        leftAction={titlebarToggle}
+        showBrand={false}
         isMaximized={isMaximized}
         onToggleMaximize={toggleMaximize}
       />
 
       <div className="workspace-main-row">
-        {/* ChatGPT-Style Sidebar (240px expanded, 52px icon rail collapsed) */}
+        {/* ChatGPT-Style Sidebar (260px expanded, 52px icon rail collapsed) */}
         <aside
           className={`workspace-sidebar${sidebarOpen ? ' is-open' : ' is-collapsed'}`}
           aria-label="Conversation history"
         >
+          <div className="workspace-sidebar__top-row">
+            {sidebarOpen && <span className="workspace-sidebar__brand-name">{assistantName}</span>}
+            {titlebarToggle}
+          </div>
           <div className="workspace-sidebar__nav">
             <button
               type="button"
@@ -635,7 +703,7 @@ export default function WorkspaceApp() {
                     {filtered.map((c) => (
                       <div
                         key={c.id}
-                        className={`workspace-sidebar__item${c.id === activeChatId ? ' is-active' : ''}`}
+                        className={`workspace-sidebar__item${!activeTool && c.id === activeChatId ? ' is-active' : ''}`}
                         onClick={() => {
                           setActiveTool(null);
                           setActiveChatId(c.id);
@@ -677,11 +745,46 @@ export default function WorkspaceApp() {
               })()}
             </div>
           )}
+
+          <div className="workspace-sidebar__footer">
+            <button
+              type="button"
+              className={`workspace-profile-btn${activeTool === 'settings' ? ' is-active' : ''}`}
+              onClick={() => setActiveTool((prev) => (prev === 'settings' ? null : 'settings'))}
+              title="AI Settings"
+            >
+              <img src={islandIconHero} alt="" width={24} height={24} className="workspace-profile-btn__avatar" />
+              {sidebarOpen && (
+                <>
+                  <div className="workspace-profile-btn__meta">
+                    <span className="workspace-profile-btn__name">{assistantName}</span>
+                    <span className="workspace-profile-btn__sub">
+                      {(() => {
+                        try {
+                          const m = localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-120b';
+                          if (m.includes('120b')) return 'GPT-OSS 120B';
+                          if (m.includes('70b')) return 'Llama 3.3 70B';
+                          if (m.includes('20b')) return 'GPT-OSS 20B';
+                          return m.split('/').pop();
+                        } catch {
+                          return 'GPT-OSS 120B';
+                        }
+                      })()}
+                    </span>
+                  </div>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="workspace-profile-btn__gear">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                </>
+              )}
+            </button>
+          </div>
         </aside>
 
         {/* Main Conversation Canvas */}
         <main
-          className="workspace-canvas"
+          className={`workspace-canvas${!activeTool && messages.length === 0 ? ' is-empty' : ''}`}
           role="main"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
@@ -750,6 +853,15 @@ export default function WorkspaceApp() {
                           {msg.imageDataUrl && (
                             <img src={msg.imageDataUrl} alt="Attached" className="workspace-msg-user__img" />
                           )}
+                          {msg.docName && (
+                            <div className="workspace-msg-user__doc">
+                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                                <polyline points="14 2 14 8 20 8" />
+                              </svg>
+                              <span>{msg.docName}</span>
+                            </div>
+                          )}
                           {msg.text}
                         </div>
                         {msg.text && (
@@ -797,13 +909,46 @@ export default function WorkspaceApp() {
                         {msg.streaming !== undefined && (
                           <div style={{ marginBottom: msg.text ? 6 : 0 }}>
                             <ThoughtLine
-                              label="Thinking…"
+                              label={msg.steps?.length ? (typeof msg.steps[msg.steps.length - 1] === 'string' ? msg.steps[msg.steps.length - 1] : msg.steps[msg.steps.length - 1]?.label || 'Thinking…') : 'Thinking…'}
                               doneLabel="Thought for"
+                              steps={msg.steps || []}
                               working={Boolean(msg.streaming && !msg.text)}
                               fontSize={13}
                               color={msg.streaming && !msg.text ? 'rgba(244,244,246,0.78)' : 'rgba(244,244,246,0.48)'}
                               glyphColor="rgba(244,244,246,0.72)"
                             />
+                          </div>
+                        )}
+                        {Array.isArray(msg.sources) && msg.sources.length > 0 && (
+                          <div className="ws-inline-sources">
+                            {msg.sources.slice(0, 3).map((src, i) => (
+                              <button
+                                key={`${src.url}-${i}`}
+                                type="button"
+                                className="ws-inline-source-pill"
+                                onClick={() => openExternalUrl(src.url)}
+                                title={src.title || src.url}
+                              >
+                                {src.domain && (
+                                  <img
+                                    src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(src.domain)}&sz=32`}
+                                    alt=""
+                                    className="ws-source-favicon"
+                                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                                  />
+                                )}
+                                <span>{src.domain || 'Web'}</span>
+                              </button>
+                            ))}
+                            {msg.sources.length > 3 && (
+                              <button
+                                type="button"
+                                className="ws-inline-source-pill ws-inline-source-pill--more"
+                                onClick={() => setActiveSources(msg.sources)}
+                              >
+                                +{msg.sources.length - 3} sources
+                              </button>
+                            )}
                           </div>
                         )}
                         {msg.text ? renderRichMarkdown(msg.text) : null}
@@ -903,11 +1048,30 @@ export default function WorkspaceApp() {
                 </div>
               )}
 
+              {attachedDoc && (
+                <div className="workspace-doc-chip">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                  <span className="workspace-doc-chip__name">{attachedDoc.name}</span>
+                  <button
+                    type="button"
+                    className="workspace-doc-chip__rm"
+                    onClick={() => setAttachedDoc(null)}
+                    title="Remove document"
+                    aria-label="Remove document"
+                  >
+                    <Icon.Close width={10} height={10} />
+                  </button>
+                </div>
+              )}
+
               <div className="workspace-composer__row">
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  accept="image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.csv,.json"
                   style={{ display: 'none' }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -919,35 +1083,41 @@ export default function WorkspaceApp() {
                   type="button"
                   className="workspace-composer__action-btn"
                   onClick={() => fileInputRef.current?.click()}
-                  title="Attach image (PNG, JPG, WebP)"
-                  aria-label="Attach image"
+                  title="Attach image or document (PDF, TXT, MD, CSV)"
+                  aria-label="Attach image or document"
                   style={{ marginRight: 4 }}
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                    <circle cx="8.5" cy="8.5" r="1.5" />
-                    <polyline points="21 15 16 10 5 21" />
+                    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
                   </svg>
                 </button>
 
-                <textarea
-                  ref={textareaRef}
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  onPaste={handlePaste}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Ask anything or paste an image (Ctrl+V)..."
-                  className="workspace-composer__input"
-                  rows={1}
-                  aria-label="Message Island AI"
-                  spellCheck={false}
-                />
+                <div className="workspace-composer__input-wrap">
+                  {ghostText && (
+                    <div className="workspace-composer__ghost" aria-hidden="true">
+                      <span className="workspace-composer__ghost-typed">{inputText}</span>
+                      <span className="workspace-composer__ghost-hint">{ghostText}</span>
+                    </div>
+                  )}
+                  <textarea
+                    ref={textareaRef}
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    onPaste={handlePaste}
+                    onKeyDown={handleKeyDown}
+                    placeholder={`Ask ${assistantName}`}
+                    className="workspace-composer__input"
+                    rows={1}
+                    aria-label="Message Island AI"
+                    spellCheck={true}
+                  />
+                </div>
 
                 <button
                   type="button"
                   className="workspace-composer__action-btn"
                   onClick={() => setWebSearchOn((w) => !w)}
-                  title={webSearchOn ? 'Web Sources ON (uses Gemini Search)' : 'Web Sources OFF (fast Groq chat)'}
+                  title={webSearchOn ? 'Web Search ON (Serper / Tavily)' : 'Web Search AUTO (click to force)'}
                   aria-label="Toggle Web Sources"
                   style={webSearchOn ? { color: '#93c5fd', background: 'rgba(147, 197, 253, 0.14)' } : undefined}
                 >
@@ -969,29 +1139,71 @@ export default function WorkspaceApp() {
                   <Icon.Mic width={15} height={15} />
                 </button>
 
-                <button
-                  type="button"
-                  className={`workspace-composer__action-btn workspace-composer__send-btn${hasText ? ' is-active' : ''}`}
-                  disabled={!hasText || isBusy}
-                  onClick={() => handleSend()}
-                  title={hasText ? 'Send message' : 'Type a message'}
-                  aria-label="Send message"
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <line x1="12" y1="19" x2="12" y2="5" />
-                    <polyline points="5 12 12 5 19 12" />
-                  </svg>
-                </button>
+                {hasText ? (
+                  <button
+                    type="button"
+                    className="workspace-composer__action-btn workspace-composer__send-btn is-active"
+                    disabled={isBusy}
+                    onClick={() => handleSend()}
+                    title="Send message"
+                    aria-label="Send message"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <line x1="12" y1="19" x2="12" y2="5" />
+                      <polyline points="5 12 12 5 19 12" />
+                    </svg>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="workspace-composer__action-btn workspace-composer__voice-btn"
+                    onClick={() => {
+                      stopSpeakingText();
+                      setSpeakingMsgId(null);
+                      setVoiceChatOpen(true);
+                    }}
+                    title={`Live voice chat with ${assistantName}`}
+                    aria-label={`Live voice chat with ${assistantName}`}
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                      <line x1="4" y1="10" x2="4" y2="14" />
+                      <line x1="8" y1="7" x2="8" y2="17" />
+                      <line x1="12" y1="4" x2="12" y2="20" />
+                      <line x1="16" y1="7" x2="16" y2="17" />
+                      <line x1="20" y1="10" x2="20" y2="14" />
+                    </svg>
+                  </button>
+                )}
               </div>
             </div>
           </div>
+          )}
+
+          {voiceChatOpen && (
+            <VoiceChatOverlay
+              assistantName={assistantName}
+              messages={messages}
+              webSearchOn={webSearchOn}
+              onAddTurn={({ userMsg, aiMsg, updateId, patch, removeId }) => {
+                if (userMsg && aiMsg) {
+                  setMessages((prev) => [...prev, userMsg, aiMsg]);
+                } else if (updateId && patch) {
+                  setMessages((prev) =>
+                    prev.map((m) => (m.id === updateId ? { ...m, ...patch } : m))
+                  );
+                } else if (removeId) {
+                  setMessages((prev) => prev.filter((m) => m.id !== removeId));
+                }
+              }}
+              onClose={() => setVoiceChatOpen(false)}
+            />
           )}
         </main>
 
         {activeSources && activeSources.length > 0 && (
           <aside className="workspace-sources-drawer" aria-label="Reference Sources">
             <div className="workspace-sources-drawer__head">
-              <span>Sources ({activeSources.length})</span>
+              <span>Citations ({activeSources.length})</span>
               <button
                 type="button"
                 className="workspace-composer__action-btn"
@@ -1001,18 +1213,33 @@ export default function WorkspaceApp() {
                 <Icon.Close width={13} height={13} />
               </button>
             </div>
-            {activeSources.map((src, i) => (
-              <button
-                key={`${src.url}-${i}`}
-                type="button"
-                className="workspace-source-card"
-                onClick={() => openExternalUrl(src.url)}
-                title={src.url}
-              >
-                <span className="workspace-source-card__domain">{src.domain || 'Web'}</span>
-                <span className="workspace-source-card__title">{src.title}</span>
-              </button>
-            ))}
+            <div className="workspace-sources-list">
+              {activeSources.map((src, i) => (
+                <button
+                  key={`${src.url}-${i}`}
+                  type="button"
+                  className="workspace-source-card"
+                  onClick={() => openExternalUrl(src.url)}
+                  title={src.url}
+                >
+                  <span className="workspace-source-card__domain">
+                    {src.domain && (
+                      <img
+                        src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(src.domain)}&sz=32`}
+                        alt=""
+                        className="ws-source-favicon"
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      />
+                    )}
+                    <span>{src.domain || 'Web'}</span>
+                  </span>
+                  <span className="workspace-source-card__title">{src.title}</span>
+                  {src.snippet && (
+                    <span className="workspace-source-card__snippet">{src.snippet}</span>
+                  )}
+                </button>
+              ))}
+            </div>
           </aside>
         )}
       </div>

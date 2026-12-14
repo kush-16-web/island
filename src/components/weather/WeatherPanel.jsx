@@ -124,7 +124,7 @@ export default function WeatherPanel({
   const globalRange = Math.max(1, globalWeekMax - globalWeekMin);
 
   return (
-    <div className="ios-weather-surface">
+    <div className={`ios-weather-surface ${activeIsDay ? 'is-day' : 'is-night'}`}>
       {/* 1. Dynamic Atmospheric Background (strictly isolated to this surface) */}
       <WeatherAtmosphere
         code={activeCode}
@@ -340,8 +340,37 @@ export default function WeatherPanel({
             </button>
           </div>
 
+          <div className="weather-surface__inline-metrics" aria-label="Current conditions">
+            <span className="weather-surface__inline-metric" title={`Feels like ${feelsLikeVal}°`}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />
+              </svg>
+              <span>{feelsLikeVal}°</span>
+            </span>
+            <span className="weather-surface__inline-metric" title={`Humidity ${humidityVal}%`}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
+              </svg>
+              <span>{humidityVal}%</span>
+            </span>
+            <span className="weather-surface__inline-metric" title={`Wind ${windVal}`}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M17.7 7.7A2.5 2.5 0 0 1 19 12H2" />
+                <path d="M19.7 15.3A2.5 2.5 0 0 1 18 19H2" />
+                <path d="M14 5a2 2 0 0 0-2 2h10" />
+              </svg>
+              <span>{String(windVal || '').replace(/\s*(North|South|East|West|NE|NW|SE|SW)$/i, (m) => ` ${m.trim().slice(0, 1).toUpperCase()}`)}</span>
+            </span>
+            <span className="weather-surface__inline-metric" title={`Rain ${rainVal}%`}>
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M23 12a11.05 11.05 0 0 0-22 0zm-5 7a3 3 0 0 1-6 0v-7" />
+              </svg>
+              <span>{rainVal}%</span>
+            </span>
+          </div>
+
           <span className="weather-surface__forecast-subtitle">
-            {activeTab === 'hourly' ? 'Next 6 hours' : 'Next 7 days'}
+            {activeTab === 'hourly' ? 'Next 6h' : 'Next 7d'}
           </span>
         </div>
 
@@ -407,56 +436,7 @@ export default function WeatherPanel({
         </div>
       </div>
 
-      {/* 5. Bottom Metrics Row (Single continuous line, no bulky 4-box layout) */}
-      <div className="weather-surface__metrics-row">
-        {/* Feels like */}
-        <div className="weather-surface__metric">
-          <div className="weather-surface__metric-header">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z" />
-            </svg>
-            <span className="weather-surface__metric-label">Feels like</span>
-          </div>
-          <span className="weather-surface__metric-val">{feelsLikeVal}°</span>
-        </div>
-
-        {/* Humidity */}
-        <div className="weather-surface__metric">
-          <div className="weather-surface__metric-header">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" />
-            </svg>
-            <span className="weather-surface__metric-label">Humidity</span>
-          </div>
-          <span className="weather-surface__metric-val">{humidityVal}%</span>
-        </div>
-
-        {/* Wind */}
-        <div className="weather-surface__metric">
-          <div className="weather-surface__metric-header">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M17.7 7.7A2.5 2.5 0 0 1 19 12H2" />
-              <path d="M19.7 15.3A2.5 2.5 0 0 1 18 19H2" />
-              <path d="M14 5a2 2 0 0 0-2 2h10" />
-            </svg>
-            <span className="weather-surface__metric-label">Wind</span>
-          </div>
-          <span className="weather-surface__metric-val">{windVal}</span>
-        </div>
-
-        {/* Rain */}
-        <div className="weather-surface__metric">
-          <div className="weather-surface__metric-header">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M23 12a11.05 11.05 0 0 0-22 0zm-5 7a3 3 0 0 1-6 0v-7" />
-            </svg>
-            <span className="weather-surface__metric-label">Rain</span>
-          </div>
-          <span className="weather-surface__metric-val">{rainVal}%</span>
-        </div>
-      </div>
-
-      {/* 6. Discreet Source Attribution & Status */}
+      {/* 5. Discreet Source Attribution & Status */}
       <div className="weather-surface__attribution-row">
         <span>{activeW.sourceAttribution || (activeW.provider === 'msn_foreca' ? 'Microsoft Weather / Foreca' : 'Open-Meteo')}</span>
         <span className="weather-surface__attribution-dot">·</span>

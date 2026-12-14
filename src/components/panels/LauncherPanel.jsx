@@ -149,6 +149,30 @@ export default function LauncherPanel({
     } catch {}
   };
   const [draftPrompt, setDraftPrompt] = useState('');
+  const [lastPlayed, setLastPlayed] = useState(() => {
+    try {
+      const saved = localStorage.getItem('island_last_played_track') || localStorage.getItem('island_media_cache');
+      const parsed = saved ? JSON.parse(saved) : null;
+      return parsed?.title ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    const m = s?.media;
+    if (!m?.active || !m?.title) return;
+    const entry = {
+      title: m.title,
+      artist: m.artist || '',
+      art: m.art || '',
+      source: m.source || '',
+    };
+    setLastPlayed(entry);
+    try {
+      localStorage.setItem('island_last_played_track', JSON.stringify(entry));
+    } catch {}
+  }, [s?.media?.active, s?.media?.title, s?.media?.artist, s?.media?.art, s?.media?.source]);
   const [askMessages, setAskMessages] = useState([]);
   const [askImage, setAskImage] = useState(null);
   const [askBusy, setAskBusy] = useState(false);
@@ -843,13 +867,47 @@ export default function LauncherPanel({
                   </>
                 ) : (
                   <div className="ios-music-card__idle">
-                    <div className="utilities-np__art-btn is-idle">
-                      <Icon.Music width={14} height={14} />
-                    </div>
-                    <div className="utilities-np__info is-idle">
-                      <span className="utilities-np__title">No Music Playing</span>
-                      <span className="utilities-np__artist">Play songs to control audio</span>
-                    </div>
+                    {lastPlayed?.title ? (
+                      <>
+                        {lastPlayed.art ? (
+                          <img src={lastPlayed.art} alt="" className="ios-music-card__last-art" />
+                        ) : (
+                          <div className="utilities-np__art-btn is-idle">
+                            <Icon.Music width={14} height={14} />
+                          </div>
+                        )}
+                        <div className="utilities-np__info is-idle">
+                          <span className="utilities-np__title">{lastPlayed.title}</span>
+                          <span className="utilities-np__artist">
+                            {lastPlayed.artist ? `Last played · ${lastPlayed.artist}` : 'Last played'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="ios-music-card__resume-btn"
+                          onClick={() => {
+                            const q = `${lastPlayed.title} ${lastPlayed.artist || ''}`.trim();
+                            window.island?.media?.openUrl?.(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`);
+                          }}
+                          title={`Play "${lastPlayed.title}" on YouTube Music`}
+                          aria-label={`Play ${lastPlayed.title}`}
+                        >
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path d="M8 5v14l11-7z" />
+                          </svg>
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="utilities-np__art-btn is-idle">
+                          <Icon.Music width={14} height={14} />
+                        </div>
+                        <div className="utilities-np__info is-idle">
+                          <span className="utilities-np__title">No Music Playing</span>
+                          <span className="utilities-np__artist">Play songs to control audio</span>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

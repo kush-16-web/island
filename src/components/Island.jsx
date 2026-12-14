@@ -1219,50 +1219,85 @@ export default function Island() {
   const ringing = Boolean(ring);
   const preDuckVolumeRef = useRef(null);
   const currentVolumeRef = useRef(volume);
+  const mediaActiveRef = useRef(Boolean(media?.active));
+  const volumeFadeTimerRef = useRef(null);
+  const handleVolumeChangeRef = useRef(handleVolumeChange);
+
   useEffect(() => {
     currentVolumeRef.current = volume;
   }, [volume]);
 
   useEffect(() => {
-    let fadeInterval = null;
+    mediaActiveRef.current = Boolean(media?.active);
+  }, [media?.active]);
+
+  useEffect(() => {
+    handleVolumeChangeRef.current = handleVolumeChange;
+  }, [handleVolumeChange]);
+
+  const stopVolumeFade = () => {
+    if (volumeFadeTimerRef.current) {
+      clearInterval(volumeFadeTimerRef.current);
+      volumeFadeTimerRef.current = null;
+    }
+  };
+
+  const runVolumeFade = (fromVol, toVol, durationMs, stepMs, easingFn) => {
+    stopVolumeFade();
+    const start = Math.max(0, Math.min(100, Math.round(fromVol)));
+    const end = Math.max(0, Math.min(100, Math.round(toVol)));
+    if (start === end) return;
+    const totalSteps = Math.max(2, Math.round(durationMs / stepMs));
+    let step = 0;
+    let lastSent = start;
+    volumeFadeTimerRef.current = setInterval(() => {
+      step += 1;
+      const t = Math.min(1, step / totalSteps);
+      const eased = easingFn(t);
+      const nextVol = Math.round(start + (end - start) * eased);
+      if (nextVol !== lastSent || step >= totalSteps) {
+        lastSent = nextVol;
+        handleVolumeChangeRef.current?.(nextVol);
+      }
+      if (step >= totalSteps) {
+        stopVolumeFade();
+      }
+    }, stepMs);
+  };
+
+  useEffect(() => {
     if (ringing) {
       const res = startChime();
       if (res && res.ok === false) {
         console.warn('[Island] Audio chime could not play:', res.error);
       }
-      // Audio Ducking: If media is active, smoothly duck volume down to 20%
+      // Smooth iOS-style audio ducking: ease down over ~720ms (avoiding overly fast PowerShell floods)
       const curVol = currentVolumeRef.current;
-      if (media?.active && curVol > 20) {
-        preDuckVolumeRef.current = curVol;
-        const ducked = Math.max(15, Math.round(curVol * 0.25));
-        handleVolumeChange(ducked);
+      if (mediaActiveRef.current && curVol > 20) {
+        if (preDuckVolumeRef.current == null) {
+          preDuckVolumeRef.current = curVol;
+        }
+        const ducked = Math.max(15, Math.round(preDuckVolumeRef.current * 0.25));
+        const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+        runVolumeFade(curVol, ducked, 720, 90, easeOutCubic);
       }
     } else {
       stopChime();
-      // Audio Unducking: Smoothly fade volume back up to original level
+      // Smooth iOS-style audio restore: ease back up over ~1400ms
       if (preDuckVolumeRef.current != null) {
         const targetVol = preDuckVolumeRef.current;
         preDuckVolumeRef.current = null;
         const startVol = currentVolumeRef.current;
-        let step = 0;
-        const totalSteps = 8;
-        fadeInterval = setInterval(() => {
-          step++;
-          const progress = step / totalSteps;
-          const nextVol = Math.round(startVol + (targetVol - startVol) * progress);
-          handleVolumeChange(nextVol);
-          if (step >= totalSteps) {
-            clearInterval(fadeInterval);
-            fadeInterval = null;
-          }
-        }, 40);
+        const easeInOutCubic = (t) =>
+          t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        runVolumeFade(startVol, targetVol, 1400, 100, easeInOutCubic);
       }
     }
     return () => {
       stopChime();
-      if (fadeInterval) clearInterval(fadeInterval);
+      stopVolumeFade();
     };
-  }, [ringing, media?.active, handleVolumeChange]);
+  }, [ringing]);
 
   const [dynamicColor, setDynamicColor] = useState(null);
   const colorArtRef = useRef(null);

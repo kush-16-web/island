@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import CompanionEyes from '../CompanionEyes';
 import WeatherCard from '../structured/WeatherCard';
+import ThoughtLine from '../micro/ThoughtLine';
 import { useThemeMode } from '../common/useThemeMode';
 import { Icon } from '../icons';
 import { getAssistantName } from '../../lib/assistant';
@@ -102,13 +103,14 @@ export default function CompanionApp() {
       const list = raw ? JSON.parse(raw) : [];
       const arr = Array.isArray(list) ? list : [];
       const existing = arr.find((c) => c.id === chatId);
+      const prevLen = existing?.messages?.length || 0;
+      if (existing && clean.length <= prevLen) return;
       const hasAiTitle = Boolean(existing?.aiTitled);
       shouldTitle = !hasAiTitle && Boolean(firstUser?.text && firstAssistant?.text);
       const title = hasAiTitle ? existing.title : fallbackTitle;
-      const updated = [
-        { id: chatId, title, aiTitled: hasAiTitle, messages: clean.slice(-30), updatedAt: Date.now() },
-        ...arr.filter((c) => c.id !== chatId),
-      ].slice(0, 30);
+      const updated = existing
+        ? arr.map((c) => (c.id === chatId ? { ...c, title, aiTitled: hasAiTitle, messages: clean.slice(-30), updatedAt: Date.now() } : c))
+        : [{ id: chatId, title, aiTitled: hasAiTitle, messages: clean.slice(-30), updatedAt: Date.now() }, ...arr].slice(0, 30);
       localStorage.setItem(WORKSPACE_CHATS_KEY, JSON.stringify(updated));
     } catch {}
 
@@ -381,13 +383,19 @@ export default function CompanionApp() {
                     </div>
                   )}
                   <div className="notch-chat__bubble notch-chat__bubble--assistant">
-                    {msg.streaming && !msg.text ? (
-                      <div className="ask-typing-dots" aria-label="Thinking">
-                        <span /><span /><span />
+                    {msg.streaming !== undefined && (
+                      <div style={{ marginBottom: msg.text ? 4 : 0 }}>
+                        <ThoughtLine
+                          label="Thinking…"
+                          doneLabel="Thought for"
+                          working={Boolean(msg.streaming && !msg.text)}
+                          fontSize={12}
+                          color={msg.streaming && !msg.text ? 'rgba(244,244,246,0.82)' : 'rgba(244,244,246,0.5)'}
+                          glyphColor="rgba(244,244,246,0.75)"
+                        />
                       </div>
-                    ) : (
-                      renderFormatted(msg.text)
                     )}
+                    {msg.text ? renderFormatted(msg.text) : null}
                   </div>
                   {!msg.streaming && msg.text && (
                     <div className="ask-msg-actions">
@@ -400,8 +408,19 @@ export default function CompanionApp() {
                             setTimeout(() => setCopiedId(null), 1500);
                           }
                         }}
+                        title="Copy answer"
                       >
-                        <span>{copiedId === msg.id ? '✓ Copied' : 'Copy'}</span>
+                        {copiedId === msg.id ? (
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="20 6 9 17 4 12" />
+                          </svg>
+                        ) : (
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                          </svg>
+                        )}
+                        <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
                       </button>
                       <button
                         type="button"
@@ -415,8 +434,20 @@ export default function CompanionApp() {
                             speakText(msg.text, { onEnd: () => setSpeakingId((c) => (c === msg.id ? null : c)) });
                           }
                         }}
+                        title={speakingId === msg.id ? 'Stop speaking' : 'Read aloud'}
                       >
-                        <span>{speakingId === msg.id ? '■ Stop' : 'Speak'}</span>
+                        {speakingId === msg.id ? (
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                            <rect x="6" y="6" width="12" height="12" rx="2" />
+                          </svg>
+                        ) : (
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                          </svg>
+                        )}
+                        <span>{speakingId === msg.id ? 'Stop' : 'Speak'}</span>
                       </button>
                     </div>
                   )}

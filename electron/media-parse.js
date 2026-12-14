@@ -22,6 +22,9 @@ const DEDICATED_MUSIC_APP_RE =
 const BROWSER_APP_RE =
   /chrome|msedge|edge|firefox|brave|opera|vivaldi|arc|waterfox|zen/i;
 
+const ISLAND_SELF_APP_RE =
+  /com\.island\.app|electron\.app\.island|^island(\.exe)?$/i;
+
 const NON_MUSIC_TITLES_RE =
   /^(instagram|reels?|tiktok|facebook|twitter|x|whatsapp|discord|netflix|prime video|hotstar|jiocinema|twitch|youtube shorts|shorts|google meet|zoom|microsoft teams)$/i;
 
@@ -58,6 +61,19 @@ function isKnownNonMusicClip(rawSession) {
   return false;
 }
 
+function isIslandSelfSession(rawSession) {
+  if (!rawSession) return false;
+  const appId = String(rawSession.app || '').trim();
+  const baseApp = appId.split('!')[0].trim();
+  if (ISLAND_SELF_APP_RE.test(appId) || ISLAND_SELF_APP_RE.test(baseApp)) return true;
+  if (/electron/i.test(appId) && !isDedicatedMusicApp(appId) && !isBrowserApp(appId)) {
+    const title = cleanText(rawSession.title, 200);
+    const artist = cleanText(rawSession.artist, 200);
+    if (!artist && (!title || /^island$/i.test(title))) return true;
+  }
+  return false;
+}
+
 function selectPreferredMediaSession(sessions, options = {}) {
   if (!Array.isArray(sessions) || sessions.length === 0) return null;
   const sourceMode = normalizeSourceMode(options.sourceMode);
@@ -66,6 +82,7 @@ function selectPreferredMediaSession(sessions, options = {}) {
 
   const active = sessions.filter((s) => {
     if (!s || s.ok !== true) return false;
+    if (isIslandSelfSession(s)) return false;
     const status = String(s.status || '').toLowerCase();
     if (status !== 'playing' && status !== 'paused') return false;
     return Boolean(cleanText(s.title, 200) || cleanText(s.artist, 200));

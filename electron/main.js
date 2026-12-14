@@ -1841,51 +1841,96 @@ function wireIpc() {
     handle('web:search', async (rawQuery) => {
       const q = String(rawQuery || '').trim();
       if (!q) return { ok: false, results: [] };
-      const stripHtml = (s) => String(s || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
-      const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
       const results = [];
 
-      // 1. Try DuckDuckGo HTML
-      try {
-        const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': ua } });
-        if (res.ok) {
-          const html = await res.text();
-          const blockRe = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?(?:<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>)?/gi;
-          let m;
-          while ((m = blockRe.exec(html)) !== null && results.length < 5) {
-            let href = m[1] || '';
-            const uddg = href.match(/[?&]uddg=([^&]+)/);
-            if (uddg) { try { href = decodeURIComponent(uddg[1]); } catch {} }
-            if (!href.startsWith('http')) continue;
-            let domain = '';
-            try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch {}
-            results.push({ title: stripHtml(m[2]), url: href, domain, snippet: stripHtml(m[3]) });
-          }
-        }
-      } catch {}
-
-      // 2. Fallback to DuckDuckGo Lite if HTML returned 0
-      if (results.length === 0) {
+      // Read keys lazily from process.env or .env file
+      const readEnvKey = (name) => {
+        if (process.env[name] && process.env[name].trim()) return process.env[name].trim();
         try {
-          const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': ua } });
+          const envPath = path.join(__dirname, '..', '.env');
+          if (fs.existsSync(envPath)) {
+            const raw = fs.readFileSync(envPath, 'utf8');
+            const m = raw.match(new RegExp(`^${name}\\s*=\\s*(.+)$`, 'm'));
+            if (m) return m[1].trim().replace(/^["']|["']$/g, '');
+          }
+        } catch {}
+        return '';
+      };
+
+      // 1. Serper.dev (real Google Search results)
+      const serperKey = readEnvKey('SERPER_API_KEY');
+      if (serperKey) {
+        try {
+          const res = await fetch('https://google.serper.dev/search', {
+            method: 'POST',
+            headers: { 'X-API-KEY': serperKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ q, num: 5 }),
+          });
           if (res.ok) {
-            const html = await res.text();
-            const linkRe = /<a[^>]*class='result-link'[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-            let m;
-            while ((m = linkRe.exec(html)) !== null && results.length < 5) {
-              let href = m[1] || '';
-              const uddg = href.match(/[?&]uddg=([^&]+)/);
-              if (uddg) { try { href = decodeURIComponent(uddg[1]); } catch {} }
-              if (!href.startsWith('http')) continue;
+            const data = await res.json();
+            const items = Array.isArray(data?.organic) ? data.organic : [];
+            for (const item of items.slice(0, 5)) {
               let domain = '';
-              try { domain = new URL(href).hostname.replace(/^www\./, ''); } catch {}
-              results.push({ title: stripHtml(m[2]), url: href, domain, snippet: '' });
+              try { domain = new URL(item.link).hostname.replace(/^www\./, ''); } catch {}
+              results.push({
+                title: String(item.title || '').trim(),
+                url: String(item.link || '').trim(),
+                domain,
+                snippet: String(item.snippet || '').trim(),
+              });
             }
+            if (results.length > 0) return { ok: true, provider: 'serper', results };
           }
         } catch {}
       }
 
-      return { ok: results.length > 0, results };
+      // 2. Tavily (AI-cleaned web snippets)
+      const tavilyKey = readEnvKey('TAVILY_API_KEY');
+      if (tavilyKey) {
+        try {
+          const res = await fetch('https://api.tavily.com/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ api_key: tavilyKey, query: q, max_results: 5, search_depth: 'basic' }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const items = Array.isArray(data?.results) ? data.results : [];
+            for (const item of items.slice(0, 5)) {
+              let domain = '';
+              try { domain = new URL(item.url).hostname.replace(/^www\./, ''); } catch {}
+              results.push({
+                title: String(item.title || '').trim(),
+                url: String(item.url || '').trim(),
+                domain,
+                snippet: String(item.content || '').trim(),
+              });
+            }
+            if (results.length > 0) return { ok: true, provider: 'tavily', results };
+          }
+        } catch {}
+      }
+
+      return { ok: false, provider: null, results: [], error: 'Add SERPER_API_KEY or TAVILY_API_KEY in .env to enable live web search.' };
+    });
+
+    handle('doc:extract-text', async (filePath) => {
+      try {
+        if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: 'File not found.' };
+        const ext = path.extname(filePath).toLowerCase();
+        if (ext === '.pdf') {
+          const pdfParse = require('pdf-parse');
+          const buf = fs.readFileSync(filePath);
+          const data = await pdfParse(buf);
+          const text = String(data?.text || '').replace(/\r/g, '').trim();
+          if (!text) return { ok: false, error: 'No readable text found in this PDF.' };
+          return { ok: true, text: text.slice(0, 8000) };
+        }
+        const text = fs.readFileSync(filePath, 'utf8').trim();
+        return { ok: true, text: text.slice(0, 8000) };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Could not read document.' };
+      }
     });
 
     // Kokoro Local TTS Service (Isolated prototype)
@@ -2025,6 +2070,15 @@ function wireFullscreen() {
         const autoHidePet = store ? store.get('autohide_pet_fullscreen') !== false : true;
 
         if (isFullscreen) {
+          // Do not treat Island's own maximized frameless windows (Jarvis / Settings / Companion) as fullscreen apps
+          const ownWindowFocused = windowManager && [
+            windowManager.workspaceWin,
+            windowManager.settingsWin,
+            windowManager.companionWin,
+          ].some((w) => w && !w.isDestroyed() && w.isFocused());
+          if (ownWindowFocused) {
+            return;
+          }
           if (autoHide && win && !win.isDestroyed()) {
             win.hide();
           }

@@ -88,11 +88,24 @@ export function formatTaskDuration(ms) {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
+export function getTodayKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function addTaskFocusSeconds(id, seconds = 1) {
   const tasks = getTasks();
-  const next = tasks.map((t) =>
-    t.id === id ? { ...t, focusSeconds: (Number(t.focusSeconds) || 0) + seconds } : t
-  );
+  const today = getTodayKey();
+  const next = tasks.map((t) => {
+    if (t.id !== id) return t;
+    const baseToday = t.focusDate === today ? (Number(t.focusSecondsToday) || 0) : 0;
+    return {
+      ...t,
+      focusSeconds: (Number(t.focusSeconds) || 0) + seconds,
+      focusDate: today,
+      focusSecondsToday: baseToday + seconds,
+    };
+  });
   return saveTasks(next);
 }
 

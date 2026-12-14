@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { Worker } = require('worker_threads');
 const { app } = require('electron');
 
 // Matches Hangul Syllables, Jamo, and Compatibility Jamo
@@ -18,6 +19,10 @@ const HANGUL_REGEX = /[\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uAC00-\uD7AF\uD7B
 class KokoroLocalService {
   constructor() {
     this.model = null;
+    this.worker = null;
+    this.workerSeq = 0;
+    this.workerPending = new Map();
+    this.workerLoaded = false;
     this.isLoading = false;
     this.isCancelling = false;
     this.dtype = 'q8'; // Lightweight 8-bit quantized model for CPU testing
@@ -63,7 +68,7 @@ class KokoroLocalService {
     const installed = this.isModelInstalled();
     return {
       installed,
-      isLoaded: Boolean(this.model),
+      isLoaded: Boolean(this.model || this.workerLoaded),
       isLoading: this.isLoading,
       currentVoice: this.currentVoice,
       modelDir: this.modelDir,
@@ -135,12 +140,62 @@ class KokoroLocalService {
     }
   }
 
+  _ensureWorker() {
+    if (this.worker) return this.worker;
+    const workerPath = path.join(__dirname, 'kokoro-worker.js');
+    const worker = new Worker(workerPath, {
+      workerData: {
+        modelDir: this.modelDir,
+        dtype: this.dtype,
+      },
+    });
+    worker.on('message', (msg) => {
+      if (!msg || !msg.id) return;
+      const pending = this.workerPending.get(msg.id);
+      if (!pending) return;
+      this.workerPending.delete(msg.id);
+      pending.resolve(msg);
+    });
+    worker.on('error', (err) => {
+      for (const pending of this.workerPending.values()) {
+        pending.resolve({ ok: false, error: err?.message || 'Kokoro worker error' });
+      }
+      this.workerPending.clear();
+      this.workerLoaded = false;
+      if (this.worker === worker) this.worker = null;
+    });
+    worker.on('exit', () => {
+      for (const pending of this.workerPending.values()) {
+        pending.resolve({ ok: false, error: 'Kokoro worker stopped' });
+      }
+      this.workerPending.clear();
+      this.workerLoaded = false;
+      if (this.worker === worker) this.worker = null;
+    });
+    this.worker = worker;
+    return worker;
+  }
+
+  _callWorker(type, payload = {}) {
+    const worker = this._ensureWorker();
+    const id = ++this.workerSeq;
+    return new Promise((resolve) => {
+      this.workerPending.set(id, { resolve });
+      try {
+        worker.postMessage({ id, type, payload });
+      } catch (err) {
+        this.workerPending.delete(id);
+        resolve({ ok: false, error: err?.message || 'Failed to message Kokoro worker' });
+      }
+    });
+  }
+
   /**
-   * Load local model into memory with cold-start timing.
+   * Load local model into memory inside the worker thread with cold-start timing.
    * Does NOT download weights if not installed.
    */
   async loadModel() {
-    if (this.model) {
+    if (this.workerLoaded || this.model) {
       return { ok: true, alreadyLoaded: true };
     }
 
@@ -152,40 +207,27 @@ class KokoroLocalService {
     }
 
     this.isLoading = true;
-    const startTime = performance.now();
+    const res = await this._callWorker('load');
+    this.isLoading = false;
 
-    try {
-      const { env } = require('@huggingface/transformers');
-      const { KokoroTTS } = require('kokoro-js');
-
-      // Strict restriction: no automatic remote downloads
-      env.allowRemoteModels = false;
-      env.localModelPath = this.modelDir;
-      env.cacheDir = this.modelDir;
-
-      this.model = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-ONNX', {
-        dtype: this.dtype,
-        local_files_only: true,
-      });
-
-      this.metrics.coldStartMs = Math.round(performance.now() - startTime);
-      this.isLoading = false;
+    if (res?.ok) {
+      this.workerLoaded = true;
+      if (res.coldStartMs) this.metrics.coldStartMs = res.coldStartMs;
       return {
         ok: true,
+        alreadyLoaded: Boolean(res.alreadyLoaded),
         coldStartMs: this.metrics.coldStartMs,
       };
-    } catch (err) {
-      this.isLoading = false;
-      this.model = null;
-      return {
-        ok: false,
-        error: `Could not load local Kokoro model: ${err.message}`,
-      };
     }
+
+    return {
+      ok: false,
+      error: `Could not load local Kokoro model: ${res?.error || 'Unknown error'}`,
+    };
   }
 
   /**
-   * Synthesize text to speech with comprehensive benchmark measurement.
+   * Synthesize text to speech off the main thread with benchmark measurement.
    */
   async synthesize({ text, voice = 'af_heart', speed = 1.0 }) {
     if (!text || !text.trim()) {
@@ -226,16 +268,28 @@ class KokoroLocalService {
       }
     }
 
-    this.isCancelling = false;
-    const isCold = !this.model;
-    const memBefore = process.memoryUsage().heapUsed;
+    if (!this.isModelInstalled()) {
+      return {
+        ok: false,
+        error: 'Kokoro model weights are not installed yet. Please run the setup step to install.',
+      };
+    }
 
-    // Ensure model is loaded
-    if (!this.model) {
-      const loadRes = await this.loadModel();
-      if (!loadRes.ok) {
-        return loadRes;
-      }
+    this.isCancelling = false;
+    this.currentVoice = voice;
+
+    const res = await this._callWorker('synthesize', {
+      text: cleanText,
+      voice,
+      speed: Math.max(0.5, Math.min(2.0, Number(speed) || 1.0)),
+    });
+
+    if (res?.suppressedWarnings > 0) {
+      this._logDiagnostic({
+        event: 'espeak_dictionary_warnings_suppressed',
+        count: res.suppressedWarnings,
+        reason: 'Missing non-English dictionary in bundled eSpeak-NG data directory',
+      });
     }
 
     if (this.isCancelling) {
@@ -243,89 +297,37 @@ class KokoroLocalService {
       return { ok: false, error: 'Synthesis cancelled by user' };
     }
 
-    const synthStartTime = performance.now();
-
-    try {
-      this.currentVoice = voice;
-
-      // Temporarily guard process.stderr to prevent eSpeak-NG /usr/share/espeak-ng-data flood
-      const origStderrWrite = process.stderr.write;
-      let suppressedWarnings = 0;
-      let result;
-
-      try {
-        process.stderr.write = function (chunk, ...args) {
-          const str = typeof chunk === 'string' ? chunk : chunk?.toString?.() || '';
-          if (str.includes('/usr/share/espeak-ng-data/')) {
-            suppressedWarnings++;
-            return true;
-          }
-          return origStderrWrite.apply(process.stderr, [chunk, ...args]);
-        };
-
-        result = await this.model.generate(cleanText, {
-          voice,
-          speed: Math.max(0.5, Math.min(2.0, Number(speed) || 1.0)),
-        });
-      } finally {
-        process.stderr.write = origStderrWrite;
-        if (suppressedWarnings > 0) {
-          this._logDiagnostic({
-            event: 'espeak_dictionary_warnings_suppressed',
-            count: suppressedWarnings,
-            reason: 'Missing non-English dictionary in bundled eSpeak-NG data directory',
-          });
-        }
-      }
-
-      if (this.isCancelling) {
-        this.isCancelling = false;
-        return { ok: false, error: 'Synthesis cancelled by user' };
-      }
-
-      const synthEndTime = performance.now();
-      const synthDurationMs = Math.round(synthEndTime - synthStartTime);
-
-      if (isCold) {
-        this.metrics.synthesisMs = synthDurationMs;
-      } else {
-        this.metrics.warmStartMs = synthDurationMs;
-        this.metrics.synthesisMs = synthDurationMs;
-      }
-
-      const memAfter = process.memoryUsage().heapUsed;
-      const memDiffMb = Math.round(((memAfter - memBefore) / (1024 * 1024)) * 100) / 100;
-      this.metrics.memoryUsedMb = Math.max(0, memDiffMb);
-
-      // Extract raw audio data
-      const rawAudio = result.audio; // Float32Array
-      const sampleRate = result.sampling_rate || 24000;
-      const durationSec = Math.round((rawAudio.length / sampleRate) * 100) / 100;
-      this.metrics.audioDurationSec = durationSec;
-
-      // Encode to 16-bit PCM WAV base64
-      const wavBuffer = this._encodeWav(rawAudio, sampleRate);
-      const audioBase64 = wavBuffer.toString('base64');
-
-      return {
-        ok: true,
-        audioBase64,
-        sampleRate,
-        voice,
-        metrics: {
-          coldStartMs: this.metrics.coldStartMs,
-          warmStartMs: this.metrics.warmStartMs,
-          synthesisMs: synthDurationMs,
-          audioDurationSec: durationSec,
-          memoryUsedMb: this.metrics.memoryUsedMb,
-        },
-      };
-    } catch (err) {
+    if (!res?.ok) {
       return {
         ok: false,
-        error: `Kokoro synthesis error: ${err.message}`,
+        error: `Kokoro synthesis error: ${res?.error || 'Unknown worker error'}`,
       };
     }
+
+    this.workerLoaded = true;
+    if (res.coldStartMs) this.metrics.coldStartMs = res.coldStartMs;
+    if (res.isCold) {
+      this.metrics.synthesisMs = res.synthMs;
+    } else {
+      this.metrics.warmStartMs = res.synthMs;
+      this.metrics.synthesisMs = res.synthMs;
+    }
+    this.metrics.memoryUsedMb = res.memDiffMb || 0;
+    this.metrics.audioDurationSec = res.audioDurationSec || 0;
+
+    return {
+      ok: true,
+      audioBase64: res.audioBase64,
+      sampleRate: res.sampleRate || 24000,
+      voice: res.voice || voice,
+      metrics: {
+        coldStartMs: this.metrics.coldStartMs,
+        warmStartMs: this.metrics.warmStartMs,
+        synthesisMs: res.synthMs,
+        audioDurationSec: res.audioDurationSec,
+        memoryUsedMb: this.metrics.memoryUsedMb,
+      },
+    };
   }
 
   /**
@@ -337,14 +339,24 @@ class KokoroLocalService {
   }
 
   /**
-   * Cleanly dispose of the loaded ONNX model to free system RAM.
+   * Cleanly dispose of the loaded ONNX model and terminate the worker thread to free RAM.
    */
   dispose() {
     this.model = null;
+    this.workerLoaded = false;
     this.isLoading = false;
     this.isCancelling = false;
 
-    // Hint garbage collection if node was run with --expose-gc
+    if (this.worker) {
+      const w = this.worker;
+      this.worker = null;
+      for (const pending of this.workerPending.values()) {
+        pending.resolve({ ok: false, error: 'Kokoro disposed' });
+      }
+      this.workerPending.clear();
+      try { w.terminate(); } catch {}
+    }
+
     if (typeof global.gc === 'function') {
       try {
         global.gc();

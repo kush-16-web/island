@@ -244,7 +244,8 @@ export default function ThoughtLine({
         <div className="thought-line__trace" data-open={open ? '' : undefined} aria-hidden={!open}>
           <div className="thought-line__fold">
             <div className="thought-line__steps">
-              {steps.map((text, i) => {
+              {steps.map((raw, i) => {
+                const text = typeof raw === 'string' ? raw : raw?.label || '';
                 const done = !isWorking || i < steps.length - 1;
                 return (
                   <div key={`${i}-${text}`} className="thought-line__step" data-done={done ? '' : undefined}>

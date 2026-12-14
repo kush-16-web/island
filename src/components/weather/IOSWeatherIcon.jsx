@@ -176,18 +176,9 @@ export function SFMoonIcon({ size = 24, monochrome = false, className = '', ...p
     >
       <defs>
         <linearGradient id={gradId} x1="2" y1="3" x2="18" y2="21" gradientUnits="userSpaceOnUse">
-          {monochrome ? (
-            <>
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="100%" stopColor="#D4D4D8" />
-            </>
-          ) : (
-            <>
-              <stop offset="0%" stopColor="#FFFBEB" />
-              <stop offset="35%" stopColor="#FDE68A" />
-              <stop offset="100%" stopColor="#F59E0B" />
-            </>
-          )}
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="65%" stopColor="#F1F5F9" />
+          <stop offset="100%" stopColor="#CBD5E1" />
         </linearGradient>
       </defs>
       {/* Centered Apple SF Symbols Moon Crescent */}
@@ -197,7 +188,7 @@ export function SFMoonIcon({ size = 24, monochrome = false, className = '', ...p
       />
       {/* 4-point sparkle stars */}
       <path d="M17.5 2.5L18.1 4L19.6 4.6L18.1 5.2L17.5 6.7L16.9 5.2L15.4 4.6L16.9 4L17.5 2.5Z" fill="#FFFFFF" />
-      <path d="M20.2 9L20.6 9.8L21.4 10.2L20.6 10.6L20.2 11.4L19.8 10.6L19 10.2L19.8 9.8L20.2 9Z" fill={monochrome ? '#FFFFFF' : '#FDE68A'} opacity="0.9" />
+      <path d="M20.2 9L20.6 9.8L21.4 10.2L20.6 10.6L20.2 11.4L19.8 10.6L19 10.2L19.8 9.8L20.2 9Z" fill="#E2E8F0" opacity="0.92" />
     </svg>
   );
 }
@@ -270,18 +261,9 @@ export function SFCloudMoonIcon({ size = 24, monochrome = false, className = '',
     >
       <defs>
         <linearGradient id={gradId} x1="12" y1="3" x2="21" y2="13" gradientUnits="userSpaceOnUse">
-          {monochrome ? (
-            <>
-              <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="100%" stopColor="#D4D4D8" />
-            </>
-          ) : (
-            <>
-              <stop offset="0%" stopColor="#FFFBEB" />
-              <stop offset="50%" stopColor="#FDE68A" />
-              <stop offset="100%" stopColor="#F59E0B" />
-            </>
-          )}
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="65%" stopColor="#E2E8F0" />
+          <stop offset="100%" stopColor="#CBD5E1" />
         </linearGradient>
       </defs>
       {/* Moon Background Peeking Over Cloud */}

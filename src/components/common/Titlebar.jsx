@@ -20,6 +20,7 @@ export default function Titlebar({
   showMinimize = true,
   showMaximize = true,
   showClose = true,
+  showBrand = true,
   onClose,
   leftAction = null,
   isMaximized: propIsMaximized,
@@ -76,17 +77,19 @@ export default function Titlebar({
         className="qg-titlebar__drag"
         onDoubleClick={showMaximize ? handleMaximize : undefined}
       >
-        <div className="qg-titlebar__identity">
-          <img
-            src={islandIconUrl}
-            className={`qg-titlebar__brand-icon${isDynamic ? ' is-dynamic' : ''}`}
-            alt=""
-            width={16}
-            height={16}
-          />
-          <span className="qg-titlebar__title">{title}</span>
-          {subtitle && <span className="qg-titlebar__tag">{subtitle}</span>}
-        </div>
+        {showBrand && (
+          <div className="qg-titlebar__identity">
+            <img
+              src={islandIconUrl}
+              className={`qg-titlebar__brand-icon${isDynamic ? ' is-dynamic' : ''}`}
+              alt=""
+              width={16}
+              height={16}
+            />
+            <span className="qg-titlebar__title">{title}</span>
+            {subtitle && <span className="qg-titlebar__tag">{subtitle}</span>}
+          </div>
+        )}
       </div>
 
       {/* Non-Draggable Window Controls */}

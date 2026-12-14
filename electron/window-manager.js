@@ -117,6 +117,9 @@ class WindowManager {
    * Single-instance: repeated open requests focus existing window.
    */
   openWorkspace() {
+    if (this.companionWin && !this.companionWin.isDestroyed() && this.companionWin.isVisible()) {
+      this.companionWin.hide();
+    }
     if (this.workspaceWin && !this.workspaceWin.isDestroyed()) {
       if (this.workspaceWin.isMinimized()) this.workspaceWin.restore();
       if (!this.workspaceWin.isVisible()) this.workspaceWin.show();

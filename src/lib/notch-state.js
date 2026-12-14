@@ -208,13 +208,13 @@ export function computeNotchDimensions({
           else if (count === 2) hubH = 246;
           else hubH = 270;
         } else if (activeUtility === 'weather') {
-          hubH = 352;
+          hubH = 290;
         } else if (activeUtility === 'clipboard') {
           hubH = computeClipboardHubHeight(clipboardMeta);
         } else if (activeUtility === 'tasks') {
           hubH = 270;
         } else {
-          hubH = hasActiveMedia ? 276 : 240;
+          hubH = 276;
         }
         break;
       case 'voice':

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { getTasks, addTask, toggleTask, toggleFocusTask, deleteTask, addTaskFocusSeconds, formatFocusTime } from '../../lib/tasks';
+import { getTasks, addTask, toggleTask, toggleFocusTask, deleteTask, addTaskFocusSeconds, formatFocusTime, getTodayKey } from '../../lib/tasks';
 import Shredder from '../micro/Shredder';
+import AppleDropdown from '../common/AppleDropdown';
 
 function resolveFilePath(file) {
   if (!file) return '';
@@ -19,6 +20,12 @@ export default function WorkspaceToolPanel({
   onSendImageToChat,
   onAskAiPrompt,
 }) {
+  // --- AI Settings state ---
+  const [chatProvider, setChatProvider] = useState(() => localStorage.getItem('island_chat_provider') || 'groq');
+  const [groqChatModel, setGroqChatModel] = useState(() => localStorage.getItem('island_groq_chat_model') || 'openai/gpt-oss-120b');
+  const [speechLang, setSpeechLang] = useState(() => localStorage.getItem('island_speech_language') || 'en');
+  const [kokoroVoice, setKokoroVoice] = useState(() => localStorage.getItem('island_kokoro_voice') || 'af_heart');
+
   // --- Image & Media converter state ---
   const fileInputRef = useRef(null);
   const [selectedFile, setSelectedFile] = useState(null); // { name, path, previewUrl }
@@ -33,6 +40,7 @@ export default function WorkspaceToolPanel({
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [taskFilter, setTaskFilter] = useState('all'); // 'all' | 'open' | 'done'
   const [focusRunning, setFocusRunning] = useState(false);
+  const [focusTargetMin, setFocusTargetMin] = useState(0); // 0 = stopwatch, 25/45 = Pomodoro target
   const [pulseDelta, setPulseDelta] = useState(null); // { id, text }
   const shredWrapRef = useRef(null);
   const [shredWidth, setShredWidth] = useState(480);
@@ -157,14 +165,18 @@ export default function WorkspaceToolPanel({
       ? 'Image & BG Tools'
       : tool === 'media'
         ? 'Video & Audio Converter'
-        : 'Tasks';
+        : tool === 'settings'
+          ? 'AI Settings'
+          : 'Tasks';
 
   const subtitle =
     tool === 'image'
       ? 'Remove backgrounds locally or convert images — and send them straight to chat.'
       : tool === 'media'
         ? 'Convert video and audio files locally using Island’s built-in FFmpeg pipeline.'
-        : 'Synced live with your Island notch checklist.';
+        : tool === 'settings'
+          ? 'Configure your assistant name, provider, model, and speech language.'
+          : 'Synced live with your Island notch checklist.';
 
   return (
     <div className={`ws-tool-panel${tool === 'tasks' ? ' ws-tool-panel--tasks' : ''}`}>
@@ -175,7 +187,120 @@ export default function WorkspaceToolPanel({
         </div>
       </div>
 
-      {tool === 'tasks' ? (
+      {tool === 'settings' ? (
+        <div className="ws-ai-settings">
+          <div className="ws-ai-setting-card">
+            <div className="ws-ai-setting-info">
+              <span className="ws-ai-setting-label">Assistant Name</span>
+              <span className="ws-ai-setting-desc">Shown in the titlebar, sidebar, and placeholder.</span>
+            </div>
+            <input
+              type="text"
+              className="ws-tool-input ws-ai-setting-input"
+              defaultValue={localStorage.getItem('island_assistant_name') || 'Jarvis'}
+              onChange={(e) => {
+                const v = e.target.value.trim() || 'Jarvis';
+                try {
+                  localStorage.setItem('island_assistant_name', v);
+                  window.dispatchEvent(new CustomEvent('island:assistant-name-changed', { detail: v }));
+                } catch {}
+              }}
+            />
+          </div>
+
+          <div className="ws-ai-setting-card">
+            <div className="ws-ai-setting-info">
+              <span className="ws-ai-setting-label">Chat Provider</span>
+              <span className="ws-ai-setting-desc">Groq is fastest; Gemini supports native vision &amp; search.</span>
+            </div>
+            <AppleDropdown
+              value={chatProvider}
+              width={215}
+              options={[
+                { id: 'groq', label: 'Groq (Fast)' },
+                { id: 'gemini', label: 'Gemini' },
+              ]}
+              onChange={(val) => {
+                setChatProvider(val);
+                try { localStorage.setItem('island_chat_provider', val); } catch {}
+              }}
+            />
+          </div>
+
+          <div className="ws-ai-setting-card">
+            <div className="ws-ai-setting-info">
+              <span className="ws-ai-setting-label">Groq Chat Model</span>
+              <span className="ws-ai-setting-desc">120B is smartest; 20B is ultra-fast.</span>
+            </div>
+            <AppleDropdown
+              value={groqChatModel}
+              width={215}
+              options={[
+                { id: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Smartest)' },
+                { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B' },
+                { id: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Fastest)' },
+              ]}
+              onChange={(val) => {
+                setGroqChatModel(val);
+                try { localStorage.setItem('island_groq_chat_model', val); } catch {}
+              }}
+            />
+          </div>
+
+          <div className="ws-ai-setting-card">
+            <div className="ws-ai-setting-info">
+              <span className="ws-ai-setting-label">Speech Language</span>
+              <span className="ws-ai-setting-desc">Used for voice input &amp; replies.</span>
+            </div>
+            <AppleDropdown
+              value={speechLang}
+              width={215}
+              options={[
+                { id: 'en', label: 'English' },
+                { id: 'hi', label: 'Hindi / Hinglish' },
+                { id: 'auto', label: 'Auto Detect' },
+              ]}
+              onChange={(val) => {
+                setSpeechLang(val);
+                try { localStorage.setItem('island_speech_language', val); } catch {}
+              }}
+            />
+          </div>
+
+          <div className="ws-ai-setting-card">
+            <div className="ws-ai-setting-info">
+              <span className="ws-ai-setting-label">Assistant Voice</span>
+              <span className="ws-ai-setting-desc">Uses Kokoro Neural TTS locally when installed, with natural browser fallback.</span>
+            </div>
+            <AppleDropdown
+              value={kokoroVoice}
+              width={215}
+              options={[
+                { id: 'af_heart', label: 'Heart (US Female)' },
+                { id: 'af_bella', label: 'Bella (US Female)' },
+                { id: 'am_adam', label: 'Adam (US Male)' },
+                { id: 'am_michael', label: 'Michael (US Male)' },
+                { id: 'bf_emma', label: 'Emma (UK Female)' },
+                { id: 'bm_george', label: 'George (UK Male)' },
+              ]}
+              onChange={(val) => {
+                setKokoroVoice(val);
+                try { localStorage.setItem('island_kokoro_voice', val); } catch {}
+              }}
+            />
+          </div>
+
+          <div className="ws-tool-footer-actions">
+            <button
+              type="button"
+              className="ws-tool-secondary-btn"
+              onClick={() => window.island?.openSettings?.()}
+            >
+              Open Full Island Settings
+            </button>
+          </div>
+        </div>
+      ) : tool === 'tasks' ? (
         <div className="ws-tasks-desktop-grid">
           {/* Left Column: Composer + Filters + Shredder List */}
           <div className="ws-tasks-col-main">
@@ -321,10 +446,16 @@ export default function WorkspaceToolPanel({
 
           {/* Right Column: Hero Stats + Live Focus Timer */}
           {(() => {
-            const totalFocusSec = tasks.reduce((acc, t) => acc + (Number(t.focusSeconds) || 0), 0);
+            const todayKey = getTodayKey();
+            const totalFocusSec = tasks.reduce(
+              (acc, t) => acc + (t.focusDate === todayKey ? (Number(t.focusSecondsToday) || 0) : 0),
+              0
+            );
             const activeSec = Number(focusedTask?.focusSeconds) || 0;
-            const mm = String(Math.floor(activeSec / 60)).padStart(2, '0');
-            const ss = String(activeSec % 60).padStart(2, '0');
+            const targetSec = focusTargetMin * 60;
+            const displaySec = targetSec > 0 ? Math.max(0, targetSec - (activeSec % Math.max(1, targetSec))) : activeSec;
+            const mm = String(Math.floor(displaySec / 60)).padStart(2, '0');
+            const ss = String(displaySec % 60).padStart(2, '0');
             return (
               <aside className="ws-tasks-col-side">
                 {pulseDelta && (
@@ -378,6 +509,18 @@ export default function WorkspaceToolPanel({
                   </div>
                   <div className="ws-task-hero-sub">
                     {focusedTask ? focusedTask.title : 'Tap Focus on any open task'}
+                  </div>
+                  <div className="ws-task-filters" style={{ marginTop: 2 }}>
+                    {[0, 25, 45].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`ws-task-filter-pill${focusTargetMin === m ? ' is-active' : ''}`}
+                        onClick={() => setFocusTargetMin(m)}
+                      >
+                        {m === 0 ? 'Free' : `${m}m`}
+                      </button>
+                    ))}
                   </div>
                   {focusedTask && (
                     <button
@@ -486,23 +629,19 @@ export default function WorkspaceToolPanel({
                 )}
 
                 <div className="ws-tool-format-row">
-                  <select
-                    className="ws-tool-select"
+                  <AppleDropdown
                     value={targetFormat}
-                    onChange={(e) => setTargetFormat(e.target.value)}
-                    disabled={processing}
-                  >
-                    {(inspectInfo?.targets?.length
+                    width={120}
+                    options={(inspectInfo?.targets?.length
                       ? inspectInfo.targets
                       : tool === 'image'
                         ? ['png', 'jpg', 'webp', 'avif']
                         : ['mp4', 'mp3', 'wav', 'webm', 'gif']
-                    ).map((fmt) => (
-                      <option key={fmt} value={fmt}>
-                        {fmt.toUpperCase()}
-                      </option>
-                    ))}
-                  </select>
+                    ).map((fmt) => ({ id: fmt, label: fmt.toUpperCase() }))}
+                    onChange={(val) => {
+                      if (!processing) setTargetFormat(val);
+                    }}
+                  />
                   <button
                     type="button"
                     className="ws-tool-secondary-btn"

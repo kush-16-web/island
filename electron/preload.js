@@ -114,6 +114,7 @@ contextBridge.exposeInMainWorld('island', {
     translateLyrics: (params) => ipcRenderer.invoke('lyrics:translate', params),
   },
   webSearch: (query) => ipcRenderer.invoke('web:search', String(query || '')),
+  extractDocumentText: (filePath) => ipcRenderer.invoke('doc:extract-text', String(filePath || '')),
 
   // Groq Service (Conversational Llama & Whisper STT)
   groq: {
