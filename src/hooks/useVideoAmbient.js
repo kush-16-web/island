@@ -7,29 +7,30 @@ const CANVAS_H = 18;
 /**
  * Checks if the current media session represents a video rather than dedicated music.
  */
-export function isVideoMedia(media) {
+export function isVideoMedia(media, hasLyrics = false) {
   if (!media || !media.active) return false;
   const app = (media.app || '').toLowerCase();
   const title = (media.title || '').toLowerCase();
   const provider = (media.provider || '').toLowerCase();
 
-  // Explicit music applications or tracks with artists are always treated as music
+  // Dedicated video / streaming apps are always video
+  if (/netflix|prime video|disney|hulu|crunchyroll|vlc|mpv|potplayer|mpc-hc|movies & tv/i.test(app)) {
+    return true;
+  }
+
+  // Dedicated music apps are always music
   if (
     /spotify|apple music|itunes|tidal|deezer|foobar|amazon music|pandora|qobuz|winamp|youtube music|yt music|music\.youtube/i.test(app) ||
-    /spotify|apple|youtube_music|ytmusic/i.test(provider) ||
-    Boolean(media.artist && media.artist.trim().length > 0)
+    /spotify|apple|youtube_music|ytmusic/i.test(provider)
   ) {
     return false;
   }
 
-  // Dedicated video apps
-  if (/netflix|vlc|mpv|potplayer/i.test(app)) {
-    return true;
-  }
-
-  // Browser sessions playing trailers, gameplay, or teasers without artist metadata
-  if (/chrome|edge|brave|firefox/i.test(app)) {
-    if (!media.artist && /^(official\s+)?(trailer|teaser)\b|clip|gameplay|teaser|doomsday/i.test(title)) {
+  // Browser sessions (Chrome, Brave, Edge, etc.): if lyrics actually matched, treat as music;
+  // otherwise trailers/episodes/podcasts/general YouTube videos are video.
+  if (/chrome|edge|brave|firefox|opera/i.test(app)) {
+    if (hasLyrics) return false;
+    if (!media.artist || /^(official\s+)?(trailer|teaser)\b|clip|gameplay|podcast|episode|ep\.?\s*\d+|review|vlog|livestream|stream/i.test(title)) {
       return true;
     }
   }

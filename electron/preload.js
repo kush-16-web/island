@@ -227,6 +227,7 @@ contextBridge.exposeInMainWorld('island', {
     toggleMute: () => ipcRenderer.invoke('sys:toggle-mute'),
     toggleWifi: () => ipcRenderer.invoke('sys:toggle-wifi'),
     toggleBluetooth: () => ipcRenderer.invoke('sys:toggle-bluetooth'),
+    openQuickSettings: () => ipcRenderer.invoke('sys:open-quick-settings'),
     openWindowsSettings: (page) => ipcRenderer.invoke('sys:open-settings', String(page || 'network-wifi')),
   },
 
@@ -246,6 +247,17 @@ contextBridge.exposeInMainWorld('island', {
     inspect: (url) => ipcRenderer.invoke('download:inspect', String(url)),
     start: (params) => ipcRenderer.invoke('download:start', params),
     cancel: () => ipcRenderer.invoke('download:cancel'),
+  },
+
+  ultron: {
+    runLocal: (text) => ipcRenderer.invoke('ultron:run-local', String(text || '')),
+    confirmAction: (action) => ipcRenderer.invoke('ultron:confirm-action', action),
+    runAction: (action) => ipcRenderer.invoke('ultron:run-action', action),
+  },
+
+  ollama: {
+    getStatus: () => ipcRenderer.invoke('ollama:get-status'),
+    chat: (params) => ipcRenderer.invoke('ollama:chat', params),
   },
 
   on: (channel, callback) => {

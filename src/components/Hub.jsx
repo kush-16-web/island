@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { EASE_OUT } from '../lib/motion';
+import { ENABLE_AI_V2 } from '../lib/featureFlags';
 import LauncherPanel from './LauncherPanel';
 import ClockPanel from './ClockPanel';
 import InboxPanel from './InboxPanel';
@@ -11,7 +12,9 @@ import VoicePanel from './VoicePanel';
 import CompanionEyes from './CompanionEyes';
 import { Icon } from './icons';
 
-const ALL_TABS = ['launcher', 'playing', 'clock', 'pet', 'inbox', 'settings', 'voice'];
+const ALL_TABS = ENABLE_AI_V2
+  ? ['launcher', 'playing', 'clock', 'pet', 'inbox', 'settings', 'voice']
+  : ['launcher', 'playing', 'clock', 'pet', 'inbox', 'settings'];
 
 const tabIndex = (id) => {
   const idx = ALL_TABS.indexOf(id);

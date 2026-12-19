@@ -129,6 +129,10 @@ class SystemControlsService {
   toggleBluetooth() {
     return this._sendDaemon('toggle-bluetooth', '', 5000);
   }
+
+  openQuickSettings() {
+    return this._sendDaemon('open-quick-settings', '', 1500);
+  }
 }
 
 module.exports = { SystemControlsService, clampPercent };

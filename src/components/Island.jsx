@@ -31,6 +31,7 @@ import AmbientLiquidMetaballs from './AmbientLiquidMetaballs';
 import { useVideoAmbient, isVideoMedia } from '../hooks/useVideoAmbient';
 import { useRealtimeVoice } from '../hooks/useRealtimeVoice';
 import { getAssistantName } from '../lib/assistant';
+import { ENABLE_AI_V2 } from '../lib/featureFlags';
 import {
   useShelfJobs,
   shelfActions,
@@ -353,20 +354,37 @@ function HoverPreviewView({
         <div className="hover-preview-ios__controls">
           <span className="hover-preview-ios__spacer" aria-hidden="true" />
           <div className="hover-preview-ios__transport">
-            <button
-              type="button"
-              className="hover-preview-ios__btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                actions.mediaControl('previous');
-              }}
-              aria-label="Previous track"
-              title="Previous"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
-              </svg>
-            </button>
+            {isVideoMedia(media, Boolean(activeLine || nextLine)) ? (
+              <button
+                type="button"
+                className="hover-preview-ios__btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextSec = Math.max(0, (effectivePosMs - 10000) / 1000);
+                  setOptimisticSeekMs(nextSec * 1000);
+                  window.island?.media?.seek?.(nextSec);
+                }}
+                aria-label="Rewind 10 seconds"
+                title="Rewind 10s"
+              >
+                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '-0.02em' }}>-10s</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="hover-preview-ios__btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  actions.mediaControl('previous');
+                }}
+                aria-label="Previous track"
+                title="Previous"
+              >
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               className="hover-preview-ios__btn hover-preview-ios__btn--play"
@@ -388,20 +406,38 @@ function HoverPreviewView({
                 </svg>
               )}
             </button>
-            <button
-              type="button"
-              className="hover-preview-ios__btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                actions.mediaControl('next');
-              }}
-              aria-label="Next track"
-              title="Next"
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
-              </svg>
-            </button>
+            {isVideoMedia(media, Boolean(activeLine || nextLine)) ? (
+              <button
+                type="button"
+                className="hover-preview-ios__btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const maxSec = durationMs > 0 ? durationMs / 1000 : Infinity;
+                  const nextSec = Math.min(maxSec, (effectivePosMs + 10000) / 1000);
+                  setOptimisticSeekMs(nextSec * 1000);
+                  window.island?.media?.seek?.(nextSec);
+                }}
+                aria-label="Forward 10 seconds"
+                title="Forward 10s"
+              >
+                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '-0.02em' }}>+10s</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="hover-preview-ios__btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  actions.mediaControl('next');
+                }}
+                aria-label="Next track"
+                title="Next"
+              >
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                </svg>
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -410,8 +446,12 @@ function HoverPreviewView({
               e.stopPropagation();
               onOpenHub('playing');
             }}
-            aria-label="Open expanded lyrics"
-            title={audioOutput.label ? `${audioOutput.label} · Open Lyrics` : 'Open Lyrics & Player'}
+            aria-label={isVideoMedia(media, Boolean(activeLine || nextLine)) ? 'Open Now Watching' : 'Open expanded lyrics'}
+            title={
+              isVideoMedia(media, Boolean(activeLine || nextLine))
+                ? `${audioOutput.label ? `${audioOutput.label} · ` : ''}Now Watching`
+                : (audioOutput.label ? `${audioOutput.label} · Open Lyrics` : 'Open Lyrics & Player')
+            }
           >
             <AudioOutputIcon kind={audioOutput.kind} size={20} />
           </button>
@@ -514,19 +554,21 @@ function HoverPreviewView({
           <span className="hover-preview__clock">{formatClock(now)}</span>
         </div>
         <div className="hover-preview__quick-actions">
-          <button
-            type="button"
-            className="hover-preview__pill-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              voice.startSession();
-              onOpenHub('voice');
-            }}
-            title="Talk to Island (Ctrl+Shift+Space)"
-          >
-            <Icon.Mic width={12} height={12} />
-            <span>Voice</span>
-          </button>
+          {ENABLE_AI_V2 && (
+            <button
+              type="button"
+              className="hover-preview__pill-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                voice.startSession();
+                onOpenHub('voice');
+              }}
+              title="Talk to Island (Ctrl+Shift+Space)"
+            >
+              <Icon.Mic width={12} height={12} />
+              <span>Voice</span>
+            </button>
+          )}
           <button
             type="button"
             className="hover-preview__pill-btn"
@@ -534,10 +576,10 @@ function HoverPreviewView({
               e.stopPropagation();
               window.island?.openWorkspace?.();
             }}
-            title="Open AI Workspace"
+            title={ENABLE_AI_V2 ? 'Open AI Workspace' : 'Open Island Studio'}
           >
             <Icon.Sparkles width={12} height={12} />
-            <span>AI</span>
+            <span>{ENABLE_AI_V2 ? 'AI' : 'Studio'}</span>
           </button>
           <button
             type="button"
@@ -910,7 +952,7 @@ export default function Island() {
   let mode = 'idle';
   if (ring) mode = 'ring';
   else if (hubOpen) mode = 'hub';
-  else if (voice.status !== 'idle') mode = 'voice';
+  else if (ENABLE_AI_V2 && voice.status !== 'idle') mode = 'voice';
   else if (toast) mode = 'toast';
   else if (liveActivity && (liveActivity.kind === 'download' || liveActivity.kind === 'convert' || liveActivity.kind === 'p2p' || liveActivity.kind === 'done')) mode = 'activity';
   else if (nextTimer && media.active) mode = 'both';

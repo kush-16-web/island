@@ -234,6 +234,16 @@ function Invoke-ControlAction([string]$Act, [string]$Val) {
       }
       return @{ ok = $false; error = 'Bluetooth radio unavailable' }
     }
+    'open-quick-settings' {
+      Add-Type -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+'@ -Name Win32QuickSettings -Namespace IslandSysQuick -ErrorAction SilentlyContinue
+      [IslandSysQuick.Win32QuickSettings]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero)
+      [IslandSysQuick.Win32QuickSettings]::keybd_event(0x41, 0, 0, [UIntPtr]::Zero)
+      [IslandSysQuick.Win32QuickSettings]::keybd_event(0x41, 0, 2, [UIntPtr]::Zero)
+      [IslandSysQuick.Win32QuickSettings]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
+      return @{ ok = $true }
+    }
     default {
       return @{ ok = $false; error = "Unknown action: $Act" }
     }

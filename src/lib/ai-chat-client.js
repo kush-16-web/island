@@ -103,7 +103,7 @@ async function buildLiveIslandContext(userText = '', onStep = null) {
     } catch {}
   }
 
-  lines.push('Island Actions: You can emit [[ACTION:{"type":"add_task","title":"..."}]], [[ACTION:{"type":"complete_task","title":"..."}]], [[ACTION:{"type":"focus_task","title":"..."}]], [[ACTION:{"type":"set_timer","durationMs":600000,"label":"..."}]], or [[ACTION:{"type":"set_alarm","time":"HH:MM","label":"..."}]] (24-hour HH:MM) when the user explicitly asks to add/complete/focus a task or set a timer/alarm.');
+  lines.push('Island Actions: You can emit [[ACTION:{"type":"play_music","query":"song name artist"}]], [[ACTION:{"type":"media_control","action":"play|pause|next|prev"}]], [[ACTION:{"type":"add_task","title":"..."}]], [[ACTION:{"type":"complete_task","title":"..."}]], [[ACTION:{"type":"focus_task","title":"..."}]], [[ACTION:{"type":"set_timer","durationMs":600000,"label":"..."}]], [[ACTION:{"type":"set_alarm","time":"HH:MM","label":"..."}]], [[ACTION:{"type":"youtube_search","query":"..."}]], or [[ACTION:{"type":"open_app","app":"spotify|chrome|vscode|notepad|calculator|explorer|settings"}]] when the user asks to perform those actions.');
 
   try {
     const urlMatch = userText.match(/https?:\/\/[^\s)]+/i);
@@ -245,6 +245,10 @@ async function runIslandAction(action) {
         toggleFocusTask(match.id);
         window.dispatchEvent(new CustomEvent('island:tasks-updated'));
       }
+    } else if (type === 'youtube_search' && action.query) {
+      await window.island?.ultron?.runAction?.({ type: 'youtube_search', query: String(action.query).trim() });
+    } else if (type === 'open_app' && action.app) {
+      await window.island?.ultron?.runAction?.({ type: 'open_app', app: String(action.app).trim() });
     } else if (type === 'set_timer' && (action.durationMs || action.seconds || action.minutes)) {
       const ms = Number(action.durationMs) || (Number(action.minutes) * 60000) || (Number(action.seconds) * 1000);
       if (Number.isFinite(ms) && ms >= 1000) {
@@ -423,17 +427,77 @@ async function rewriteSearchQueryWithLlm(text, history = []) {
   return fallback;
 }
 
-export async function sendChatMessageStream({ text, history = [], image = null, document = null, webSearch = false, onToken = null, onStep = null }) {
+function redactClientSecrets(text) {
+  let out = String(text || '');
+  out = out.replace(/\b(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{20,}|tvly-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,})\b/g, '[REDACTED_KEY]');
+  out = out.replace(/\b(?:\d[ -]*?){13,16}\b/g, '[REDACTED_CARD]');
+  out = out.replace(/\b(otp|verification code|pin)\s*(?:is|:)?\s*\d{4,8}\b/gi, '$1 [REDACTED]');
+  return out;
+}
+
+export async function sendChatMessageStream({ text, history = [], image = null, document = null, webSearch = false, voiceMode = false, onToken = null, onStep = null }) {
+  const safeText = redactClientSecrets(text);
   const preferredProvider = localStorage.getItem('island_chat_provider') || 'groq';
-  const groqModel = resolveChatModel();
+  const groqModel = voiceMode ? 'llama-3.1-8b-instant' : resolveChatModel();
   const language = localStorage.getItem('island_speech_language') || 'en';
   const userName = localStorage.getItem('island_user_name') || 'Friend';
   const assistantName = localStorage.getItem('island_assistant_name') || 'Island';
 
+  // 1. 0ms Local Command Router (runs before any LLM, 0 tokens)
+  if (!image && !document && window.island?.ultron?.runLocal) {
+    try {
+      const localRes = await window.island.ultron.runLocal(text);
+      if (localRes?.handled) {
+        onStep?.('Executed locally (0 tokens)');
+        onToken?.(localRes.reply);
+        return {
+          ok: true,
+          reply: localRes.reply,
+          model: 'local-ultron',
+          confirmAction: localRes.needsConfirm ? localRes.action : null,
+          confirmLabel: localRes.confirmLabel || null,
+        };
+      }
+    } catch {}
+  }
+
+  // 1b. Direct music playback/transport short-circuit (0 LLM wait!)
+  if (!image && !document) {
+    try {
+      const musicReply = await executeMusicIntent(text);
+      if (musicReply) {
+        const cleanMusic = musicReply.replace(/^Action Executed:\s*/i, '');
+        onStep?.('Executed locally (0 tokens)');
+        onToken?.(cleanMusic);
+        return { ok: true, reply: cleanMusic, model: 'local-ultron' };
+      }
+    } catch {}
+  }
+
+  // 2. Local Ollama provider when selected
+  if (preferredProvider === 'ollama' && !image && window.island?.ollama?.chat) {
+    onStep?.('Thinking locally with Ollama…');
+    const ollamaMessages = history
+      .filter((m) => m && m.text && (m.role === 'user' || m.role === 'assistant'))
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.text }));
+    ollamaMessages.push({ role: 'user', content: safeText });
+    const oRes = await window.island.ollama.chat({
+      messages: ollamaMessages,
+      model: localStorage.getItem('island_ollama_model') || '',
+      systemPrompt: `You are ${assistantName}, a concise, helpful desktop AI assistant for ${userName}.`,
+    });
+    if (oRes?.ok && oRes.reply) {
+      onToken?.(oRes.reply);
+      return { ok: true, reply: oRes.reply, model: `ollama/${oRes.model}` };
+    }
+    return oRes;
+  }
+
   if (document?.name) onStep?.(`Reading ${document.name}…`);
   if (image) onStep?.('Analyzing attached image…');
 
-  const ctx = await buildLiveIslandContext(text, onStep);
+  const ctx = await buildLiveIslandContext(safeText, onStep);
 
   // Auto-ground factual / pop-culture / live queries using web:search even if Globe isn't toggled
   let liveSources = null;
@@ -441,7 +505,7 @@ export async function sendChatMessageStream({ text, history = [], image = null, 
   if (document?.text) {
     enrichedContext = `${enrichedContext || ''}\n\nAttached Document (${document.name}):\n${document.text}`;
   }
-  if (!image && (webSearch || shouldAutoWebSearch(text)) && window.island?.webSearch) {
+  if (!image && (webSearch || (!voiceMode && shouldAutoWebSearch(text))) && window.island?.webSearch) {
     onStep?.('Crafting search query…');
     const searchQuery = await rewriteSearchQueryWithLlm(text, history);
     onStep?.(`Searching the web for “${searchQuery.slice(0, 42)}${searchQuery.length > 42 ? '…' : ''}”`);
@@ -455,6 +519,10 @@ export async function sendChatMessageStream({ text, history = [], image = null, 
         enrichedContext = `${enrichedContext || ''}\n\nCRITICAL: You DO have live web search results below. Answer directly using these facts and include relevant markdown links—never say "I cannot browse the web" or "I cannot pull live data".\nLive Web Search Results (${ws.provider || 'web'}):\n${formattedResults}`;
       }
     } catch {}
+  }
+
+  if (voiceMode) {
+    enrichedContext = `${enrichedContext || ''}\n\nVoice Mode: Reply naturally like a helpful friend in 1–2 short spoken sentences. No markdown links, no bullet lists, no tables. If the user asks to open YouTube, search YouTube, or open an app, emit the [[ACTION:...]] tag and confirm briefly.`;
   }
 
   onStep?.('Writing response…');
@@ -700,7 +768,11 @@ export function speakText(text, { onEnd, voice } = {}) {
     try { return localStorage.getItem('island_kokoro_voice') || 'af_heart'; } catch { return 'af_heart'; }
   })();
 
-  if (window.island?.kokoro?.getStatus && window.island?.kokoro?.synthesize) {
+  const voiceEngine = (() => {
+    try { return localStorage.getItem('island_voice_engine') || 'kokoro'; } catch { return 'kokoro'; }
+  })();
+
+  if (voiceEngine !== 'browser' && window.island?.kokoro?.getStatus && window.island?.kokoro?.synthesize) {
     window.island.kokoro.getStatus()
       .then(async (status) => {
         if (myReqId !== speakRequestId) return;
@@ -816,7 +888,7 @@ export async function transcribeAudioBlob(blob) {
 
   if (window.island?.groq?.transcribe) {
     return window.island.groq.transcribe({
-      base64Audio,
+      audioBase64: base64Audio,
       mimeType: blob.type || 'audio/webm',
       model: whisperModel,
       language,

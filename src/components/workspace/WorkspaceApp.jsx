@@ -6,6 +6,7 @@ import { Icon } from '../icons';
 import islandIconHero from '../../assets/island-icon-64.png';
 import WeatherCard from '../structured/WeatherCard';
 import { getAssistantName } from '../../lib/assistant';
+import { ENABLE_AI_V2 } from '../../lib/featureFlags';
 import { copyTextReliable, generateChatTitle, isAllowedDocumentFile, openExternalUrl, parseFormattedChatLines, readDocumentFileAsAttachment, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import WorkspaceToolPanel from './WorkspaceToolPanel';
 import VoiceChatOverlay from './VoiceChatOverlay';
@@ -223,7 +224,7 @@ export default function WorkspaceApp() {
   const [webSearchOn, setWebSearchOn] = useState(false);
   const [activeSources, setActiveSources] = useState(null);
   const [inputText, setInputText] = useState('');
-  const [activeTool, setActiveTool] = useState(null); // null | 'image' | 'media' | 'tasks'
+  const [activeTool, setActiveTool] = useState(ENABLE_AI_V2 ? null : 'media'); // null | 'image' | 'media' | 'tasks'
   const [messages, setMessages] = useState(() => {
     try {
       const raw = localStorage.getItem('island_handoff_chat');
@@ -478,7 +479,16 @@ export default function WorkspaceApp() {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === streamMsgId
-              ? { ...m, text: res.reply, model: res.model, weather: res.weather || null, sources: msgSources, streaming: false }
+              ? {
+                  ...m,
+                  text: res.reply,
+                  model: res.model,
+                  weather: res.weather || null,
+                  sources: msgSources,
+                  confirmAction: res.confirmAction || null,
+                  confirmLabel: res.confirmLabel || null,
+                  streaming: false,
+                }
               : m
           )
         );
@@ -599,38 +609,42 @@ export default function WorkspaceApp() {
           aria-label="Conversation history"
         >
           <div className="workspace-sidebar__top-row">
-            {sidebarOpen && <span className="workspace-sidebar__brand-name">{assistantName}</span>}
+            {sidebarOpen && <span className="workspace-sidebar__brand-name">{ENABLE_AI_V2 ? assistantName : 'Island Studio'}</span>}
             {titlebarToggle}
           </div>
           <div className="workspace-sidebar__nav">
-            <button
-              type="button"
-              className="workspace-nav-item"
-              onClick={handleNewChat}
-              title="New chat"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-              </svg>
-              {sidebarOpen && <span>New chat</span>}
-            </button>
+            {ENABLE_AI_V2 && (
+              <>
+                <button
+                  type="button"
+                  className="workspace-nav-item"
+                  onClick={handleNewChat}
+                  title="New chat"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                  </svg>
+                  {sidebarOpen && <span>New chat</span>}
+                </button>
 
-            <button
-              type="button"
-              className="workspace-nav-item"
-              onClick={() => {
-                if (!sidebarOpen) toggleSidebar();
-                setShowSearch((s) => !s);
-              }}
-              title="Search chats"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="11" cy="11" r="8" />
-                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-              </svg>
-              {sidebarOpen && <span>Search chats</span>}
-            </button>
+                <button
+                  type="button"
+                  className="workspace-nav-item"
+                  onClick={() => {
+                    if (!sidebarOpen) toggleSidebar();
+                    setShowSearch((s) => !s);
+                  }}
+                  title="Search chats"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  {sidebarOpen && <span>Search chats</span>}
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -670,7 +684,7 @@ export default function WorkspaceApp() {
             </button>
           </div>
 
-          {sidebarOpen && showSearch && (
+          {ENABLE_AI_V2 && sidebarOpen && showSearch && (
             <div className="workspace-sidebar__search-wrap">
               <input
                 type="text"
@@ -683,7 +697,7 @@ export default function WorkspaceApp() {
             </div>
           )}
 
-          {sidebarOpen && (
+          {ENABLE_AI_V2 && sidebarOpen && (
             <div className="workspace-sidebar__content">
               <div className="workspace-sidebar__section-label">Recents</div>
               {(() => {
@@ -1006,6 +1020,44 @@ export default function WorkspaceApp() {
                             )}
                             <span>{speakingMsgId === msg.id ? 'Stop' : 'Speak'}</span>
                           </button>
+                          {msg.confirmAction && (
+                            <>
+                              <button
+                                type="button"
+                                className="workspace-sources-pill is-active"
+                                onClick={async () => {
+                                  const act = msg.confirmAction;
+                                  const res = await window.island?.ultron?.confirmAction?.(act);
+                                  setMessages((prev) =>
+                                    prev.map((m) =>
+                                      m.id === msg.id
+                                        ? {
+                                            ...m,
+                                            confirmAction: null,
+                                            text: res?.ok ? (res.reply || 'Done.') : (res?.error || 'Action failed.'),
+                                          }
+                                        : m
+                                    )
+                                  );
+                                }}
+                              >
+                                <span>Confirm</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="workspace-msg-ai__action-btn"
+                                onClick={() => {
+                                  setMessages((prev) =>
+                                    prev.map((m) =>
+                                      m.id === msg.id ? { ...m, confirmAction: null, text: 'Cancelled.' } : m
+                                    )
+                                  );
+                                }}
+                              >
+                                <span>Cancel</span>
+                              </button>
+                            </>
+                          )}
                           {msg.sources && msg.sources.length > 0 && (
                             <button
                               type="button"
@@ -1184,6 +1236,8 @@ export default function WorkspaceApp() {
               assistantName={assistantName}
               messages={messages}
               webSearchOn={webSearchOn}
+              accentColor={accentColor}
+              hasAlbumColor={hasAlbumColor}
               onAddTurn={({ userMsg, aiMsg, updateId, patch, removeId }) => {
                 if (userMsg && aiMsg) {
                   setMessages((prev) => [...prev, userMsg, aiMsg]);

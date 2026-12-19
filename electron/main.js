@@ -66,10 +66,13 @@ const { LanShareServer } = require('./share-lan');
 const { SystemControlsService } = require('./system-controls');
 const { VideoDownloaderService } = require('./downloader');
 const { OriginalsVault } = require('./originals');
+const { matchAndRunLocalIntent, executeConfirmedAction } = require('./local-intent');
+const { OllamaService } = require('./ollama');
 
 let geminiVoiceService = null;
 let kokoroLocalService = null;
 let groqService = null;
+let ollamaService = null;
 let windowManager = null;
 let appVolumeController = null;
 let clipboardShelf = null;
@@ -535,24 +538,44 @@ function resolveYouTubeId(query) {
   if (ytCache.has(clean)) return Promise.resolve(ytCache.get(clean));
 
   return new Promise((resolve) => {
-    const req = https.get(`https://www.youtube.com/results?search_query=${encodeURIComponent(clean)}`, (res) => {
-      let data = '';
-      res.on('data', (chunk) => {
-        data += chunk;
-        const m = data.match(/\/watch\?v=([a-zA-Z0-9_-]{11})/);
-        if (m) {
-          req.destroy();
-          ytCache.set(clean, m[1]);
-          resolve(m[1]);
-        }
-      });
-      res.on('end', () => {
-        const m = data.match(/\/watch\?v=([a-zA-Z0-9_-]{11})/);
-        const id = m ? m[1] : null;
-        if (id) ytCache.set(clean, id);
-        resolve(id);
-      });
-    });
+    const req = https.get(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(clean)}`,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept-Language': 'en-US,en;q=0.9',
+          Cookie: 'SOCS=CAI',
+        },
+      },
+      (res) => {
+        let data = '';
+        let settled = false;
+        const tryExtract = () => {
+          const m =
+            data.match(/"videoId"\s*:\s*"([a-zA-Z0-9_-]{11})"/) ||
+            data.match(/\/watch\?v=([a-zA-Z0-9_-]{11})/);
+          if (m && !settled) {
+            settled = true;
+            req.destroy();
+            ytCache.set(clean, m[1]);
+            resolve(m[1]);
+            return true;
+          }
+          return false;
+        };
+        res.on('data', (chunk) => {
+          data += chunk;
+          tryExtract();
+        });
+        res.on('end', () => {
+          if (!settled && !tryExtract()) {
+            settled = true;
+            resolve(null);
+          }
+        });
+      },
+    );
     req.on('error', () => resolve(null));
     req.setTimeout(3500, () => {
       req.destroy();
@@ -1552,6 +1575,7 @@ function wireIpc() {
     });
     handle('sys:toggle-wifi', () => systemControls.toggleWifi());
     handle('sys:toggle-bluetooth', () => systemControls.toggleBluetooth());
+    handle('sys:open-quick-settings', () => systemControls.openQuickSettings());
     handle('sys:open-settings', (page) => {
       const ALLOWED = new Set(['network-wifi', 'bluetooth', 'sound', 'display']);
       const target = ALLOWED.has(String(page)) ? String(page) : 'network-wifi';
@@ -2013,6 +2037,29 @@ function wireIpc() {
     handle('groq:get-status', () => {
       if (!groqService) groqService = new GroqService({ store });
       return groqService.getStatus();
+    });
+
+    // Ultron Local-First Intent Router & Ollama LLM
+    handle('ultron:run-local', async (text) => {
+      const sys = new SystemControlsService();
+      return matchAndRunLocalIntent(String(text || ''), {
+        setVolume: (lvl) => appVolumeController?.setVolume?.('', lvl, companionBridge) ?? sys.setVolume(lvl),
+        setMute: (m) => appVolumeController?.setMute?.('', m, companionBridge) ?? sys.toggleMute(),
+        setBrightness: (lvl) => sys.setBrightness(lvl),
+      });
+    });
+
+    handle('ultron:confirm-action', (action) => executeConfirmedAction(action));
+    handle('ultron:run-action', (action) => executeConfirmedAction(action));
+
+    handle('ollama:get-status', () => {
+      if (!ollamaService) ollamaService = new OllamaService();
+      return ollamaService.getStatus();
+    });
+
+    handle('ollama:chat', (params) => {
+      if (!ollamaService) ollamaService = new OllamaService();
+      return ollamaService.chat(params || {});
     });
 
     handle('groq:set-key', (params) => {

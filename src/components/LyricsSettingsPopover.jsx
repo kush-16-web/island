@@ -263,13 +263,13 @@ export default function LyricsSettingsPopover({
           </div>
         </div>
 
-        {/* 3. Liquid Metaballs, Crystal Ball & Classic Aura Backdrop Selector */}
+        {/* 3. Liquid Metaballs, Particle Rays & Classic Aura Backdrop Selector */}
         <div className="lsp__group">
           <span className="lsp__group-label" id="lsp-metaballs-label">Liquid aura</span>
           <div className="lsp__pill-row" role="radiogroup" aria-labelledby="lsp-metaballs-label">
             {[
               { id: 'dynamic', label: 'Metaballs' },
-              { id: 'crystal-ball', label: 'Crystal ball' },
+              { id: 'particle-rays', label: 'Particle Rays' },
               { id: 'classic', label: 'Classic' },
             ].map((opt) => (
               <button

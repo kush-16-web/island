@@ -59,8 +59,8 @@ export default function NowPlaying({
     Boolean(media.artist && media.artist.trim().length > 0)
   );
 
-  // Video sessions: dedicated local video players (Netflix, VLC, MPV) or explicit trailers without music metadata
-  const isDedicatedVideoApp = Boolean(media.app && /netflix|vlc|mpv|potplayer/i.test(media.app));
+  // Video sessions: dedicated local/streaming video players (Netflix, VLC, MPV) or explicit trailers without music metadata
+  const isDedicatedVideoApp = Boolean(media.app && /netflix|prime video|disney|hulu|crunchyroll|vlc|mpv|potplayer|mpc-hc|movies & tv/i.test(media.app));
   const isTrailer = Boolean(media.title && /^(official\s+)?(trailer|teaser)\b/i.test((media.title || '').trim()));
 
   const isVideoSource = !isMusicApp && (isDedicatedVideoApp || isTrailer);
@@ -779,18 +779,38 @@ export default function NowPlaying({
                       </button>
                     </div>
 
-                    <MiniLyrics
-                      lyricsData={displayLyricsData}
-                      loading={loading}
-                      activeLineIndex={activeLineIndex}
-                      currentPositionMs={displayPosition}
-                      playing={playing}
-                      accentColor={accentColor}
-                      onClick={openFullLyricsWithGlide}
-                      lyricsStyle={lyricsStyle}
-                      trackSeed={seed}
-                      activeLineOffset={44}
-                    />
+                    {isVideoSource || (!isMusicApp && !loading && !(displayLyricsData?.lines?.length > 0)) ? (
+                      <div className="np__watching-badge" style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        alignSelf: 'flex-start',
+                        padding: '5px 11px',
+                        borderRadius: 999,
+                        background: 'rgba(255, 255, 255, 0.07)',
+                        border: '1px solid rgba(255, 255, 255, 0.1)',
+                        fontSize: 11.5,
+                        fontWeight: 500,
+                        color: 'rgba(255, 255, 255, 0.72)',
+                        marginTop: 6,
+                      }}>
+                        <span style={{ width: 6, height: 6, borderRadius: '50%', background: accentColor || '#38bdf8' }} />
+                        <span>Now Watching{media.app ? ` · ${media.app}` : ''}</span>
+                      </div>
+                    ) : (
+                      <MiniLyrics
+                        lyricsData={displayLyricsData}
+                        loading={loading}
+                        activeLineIndex={activeLineIndex}
+                        currentPositionMs={displayPosition}
+                        playing={playing}
+                        accentColor={accentColor}
+                        onClick={openFullLyricsWithGlide}
+                        lyricsStyle={lyricsStyle}
+                        trackSeed={seed}
+                        activeLineOffset={44}
+                      />
+                    )}
 
                     {/* Compact Control Deck: Full-width scrubber + Playback controls + Dynamic volume & lyrics pills */}
                     <div className="np__control-deck np__right-footer">
@@ -817,26 +837,28 @@ export default function NowPlaying({
                         {/* UNIFIED CENTERED CLUSTER: Cinema/Translate on left, Transport in center, Settings on right */}
                         <div className="np__controls-cluster">
                           <div className="np__left-actions">
-                            {/* Fullscreen Cinema View Button */}
-                            <button
-                              type="button"
-                              className="np__tab-pill np__tab-pill--cinema"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (window.island?.openCinema) {
-                                  window.island.openCinema();
-                                }
-                              }}
-                              title="Fullscreen Cinema View (F11)"
-                              aria-label="Fullscreen Cinema View"
-                            >
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-                              </svg>
-                            </button>
+                            {/* Fullscreen Cinema View Button (Music / Lyrics only — hidden for Netflix/VLC video-only sessions) */}
+                            {!isVideoSource && (isMusicApp || loading || (displayLyricsData?.lines?.length > 0)) && (
+                              <button
+                                type="button"
+                                className="np__tab-pill np__tab-pill--cinema"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (window.island?.openCinema) {
+                                    window.island.openCinema();
+                                  }
+                                }}
+                                title="Fullscreen Cinema View (F11)"
+                                aria-label="Fullscreen Cinema View"
+                              >
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                                </svg>
+                              </button>
+                            )}
 
                             {/* On-Demand Lyrics Translate Toggle */}
-                            {canTranslate && (
+                            {!isVideoSource && canTranslate && (
                               <button
                                 type="button"
                                 className={`np__tab-pill np__tab-pill--translate${isTranslated ? ' is-active' : ''}${isTranslating ? ' is-loading' : ''}`}

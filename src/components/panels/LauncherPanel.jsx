@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { getAssistantName } from '../../lib/assistant';
+import { ENABLE_AI_V2 } from '../../lib/featureFlags';
 import { formatRemaining } from '../../lib/format';
 import { MOTION, getMotionTransition } from '../../lib/motion';
 import { Icon } from '../icons';
@@ -38,7 +39,7 @@ function renderFormattedText(text) {
 const UTILITIES = [
   { id: 'clock', title: 'Clock', sub: 'Alarms & timers', Glyph: Icon.Clock },
   { id: 'weather', title: 'Weather', sub: 'Local conditions', Glyph: Icon.Sun },
-  { id: 'assistant', title: 'Ask Island', sub: 'Text & voice chat', Glyph: Icon.Waveform },
+  ...(ENABLE_AI_V2 ? [{ id: 'assistant', title: 'Ask Island', sub: 'Text & voice chat', Glyph: Icon.Waveform }] : []),
   { id: 'clipboard', title: 'Clipboard', sub: 'Shelf, Convert & Share', Glyph: Icon.Clipboard },
   { id: 'tasks', title: 'Tasks', sub: 'To-Do checklist', Glyph: Icon.CheckSquare },
   { id: 'controls', title: 'Controls', sub: 'Notch & audio', Glyph: Icon.Sliders },
@@ -54,11 +55,39 @@ const ASK_PROMPTS = [
 
 const QUICK_ACTIONS = [
   { id: 'clock', title: 'Clock', Glyph: Icon.Clock },
-  { id: 'assistant', title: 'Ask Island', Glyph: Icon.Waveform },
+  ...(ENABLE_AI_V2 ? [{ id: 'assistant', title: 'Ask Island', Glyph: Icon.Waveform }] : []),
   { id: 'clipboard', title: 'Clipboard', Glyph: Icon.Clipboard },
   { id: 'tasks', title: 'Tasks', Glyph: Icon.CheckSquare },
+  { id: 'studio', title: 'Studio', Glyph: Icon.Sparkles },
   { id: 'controls', title: 'Controls', Glyph: Icon.Sliders },
 ];
+
+const CC_PREFS_KEY = 'island_cc_prefs_v1';
+const CC_TINT_SWATCHES = [
+  { id: 'clear', color: '#ffffff', label: 'Clear' },
+  { id: 'blue', color: '#3b82f6', label: 'Blue' },
+  { id: 'cyan', color: '#06b6d4', label: 'Cyan' },
+  { id: 'purple', color: '#a855f7', label: 'Purple' },
+  { id: 'orange', color: '#f97316', label: 'Orange' },
+  { id: 'green', color: '#22c55e', label: 'Green' },
+  { id: 'pink', color: '#ec4899', label: 'Pink' },
+];
+
+function loadCcPrefs() {
+  try {
+    const raw = localStorage.getItem(CC_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        opacity: typeof parsed.opacity === 'number' ? Math.max(0.2, Math.min(0.95, parsed.opacity)) : 0.55,
+        tint: typeof parsed.tint === 'string' ? parsed.tint : '#ffffff',
+        hidden: Array.isArray(parsed.hidden) ? parsed.hidden : [],
+        order: Array.isArray(parsed.order) ? parsed.order : [],
+      };
+    }
+  } catch {}
+  return { opacity: 0.55, tint: '#ffffff', hidden: [], order: [] };
+}
 
 /**
  * LauncherPanel — Utilities 2×2 Grid & Connected Morphing Experience (Phase 1B.3 Gate B)
@@ -323,6 +352,38 @@ export default function LauncherPanel({
       setAskError('Microphone permission denied.');
     }
   };
+  const [ccEditMode, setCcEditMode] = useState(false);
+  const [ccPrefs, setCcPrefs] = useState(loadCcPrefs);
+  const [dragTileId, setDragTileId] = useState(null);
+
+  const updateCcPrefs = useCallback((updater) => {
+    setCcPrefs((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+      try { localStorage.setItem(CC_PREFS_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }, []);
+
+  const toggleHideTile = useCallback((tileId) => {
+    updateCcPrefs((prev) => ({
+      ...prev,
+      hidden: prev.hidden.includes(tileId) ? prev.hidden : [...prev.hidden, tileId],
+    }));
+  }, [updateCcPrefs]);
+
+  const orderedQuickActions = (() => {
+    const base = QUICK_ACTIONS.filter((a) => !ccPrefs.hidden.includes(a.id));
+    if (!ccPrefs.order.length) return base;
+    return [...base].sort((a, b) => {
+      const ia = ccPrefs.order.indexOf(a.id);
+      const ib = ccPrefs.order.indexOf(b.id);
+      if (ia === -1 && ib === -1) return 0;
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+  })();
+
   const [tasks, setTasksState] = useState(getTasks);
   const [sysStatus, setSysStatus] = useState(() => {
     try {
@@ -922,9 +983,13 @@ export default function LauncherPanel({
                       onClick={handleToggleWifi}
                       onContextMenu={(e) => {
                         e.preventDefault();
-                        window.island?.systemControls?.openWindowsSettings?.('network-wifi');
+                        if (window.island?.systemControls?.openQuickSettings) {
+                          window.island.systemControls.openQuickSettings();
+                        } else {
+                          window.island?.systemControls?.openWindowsSettings?.('network-wifi');
+                        }
                       }}
-                      title={sysStatus.wifiOn ? `Wi-Fi: ${sysStatus.wifiSsid || 'On'} (Right-click for settings)` : 'Wi-Fi: Off (Right-click for settings)'}
+                      title={sysStatus.wifiOn ? `Wi-Fi: ${sysStatus.wifiSsid || 'On'} (Right-click for Quick Settings)` : 'Wi-Fi: Off (Right-click for Quick Settings)'}
                       aria-label="Toggle Wi-Fi"
                     >
                       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -943,9 +1008,13 @@ export default function LauncherPanel({
                       onClick={handleToggleBluetooth}
                       onContextMenu={(e) => {
                         e.preventDefault();
-                        window.island?.systemControls?.openWindowsSettings?.('bluetooth');
+                        if (window.island?.systemControls?.openQuickSettings) {
+                          window.island.systemControls.openQuickSettings();
+                        } else {
+                          window.island?.systemControls?.openWindowsSettings?.('bluetooth');
+                        }
                       }}
-                      title={sysStatus.btOn ? 'Bluetooth: On (Right-click for settings)' : 'Bluetooth: Off (Right-click for settings)'}
+                      title={sysStatus.btOn ? 'Bluetooth: On (Right-click for Quick Settings)' : 'Bluetooth: Off (Right-click for Quick Settings)'}
                       aria-label="Toggle Bluetooth"
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1025,20 +1094,62 @@ export default function LauncherPanel({
               </div>
             </div>
 
-            {/* Bottom Section: 4 Action Squircles with tight, precise hitboxes */}
+            {/* Bottom Section: Customizable Liquid Glass Action Squircles */}
             <div className="ios-launcher-squircles">
-              {QUICK_ACTIONS.map(({ id, title, Glyph }) => (
-                <div key={id} className="ios-squircle-item">
+              {orderedQuickActions.map(({ id, title, Glyph }) => (
+                <div
+                  key={id}
+                  className={`ios-squircle-item${ccEditMode ? ' is-editing' : ''}`}
+                  draggable={ccEditMode}
+                  onDragStart={() => setDragTileId(id)}
+                  onDragOver={(e) => {
+                    if (ccEditMode && dragTileId && dragTileId !== id) e.preventDefault();
+                  }}
+                  onDrop={() => {
+                    if (!ccEditMode || !dragTileId || dragTileId === id) return;
+                    const ids = orderedQuickActions.map((x) => x.id);
+                    const from = ids.indexOf(dragTileId);
+                    const to = ids.indexOf(id);
+                    if (from !== -1 && to !== -1) {
+                      ids.splice(from, 1);
+                      ids.splice(to, 0, dragTileId);
+                      updateCcPrefs({ order: ids });
+                    }
+                    setDragTileId(null);
+                  }}
+                >
+                  {ccEditMode && (
+                    <button
+                      type="button"
+                      className="ios-cc-remove-badge"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleHideTile(id);
+                      }}
+                      title={`Hide ${title}`}
+                      aria-label={`Hide ${title}`}
+                    >
+                      −
+                    </button>
+                  )}
                   <motion.button
                     type="button"
                     layoutId={`utility-surface-${id}`}
                     className="ios-squircle-tile ios-glass-card"
-                    onClick={() => selectUtility(id)}
+                    onClick={() => {
+                      if (ccEditMode) return;
+                      if (id === 'studio') {
+                        window.island?.openWorkspace?.();
+                        onClose?.();
+                        return;
+                      }
+                      selectUtility(id);
+                    }}
                     transition={morphTransition}
                     style={{
                       visibility: activeUtility === id ? 'hidden' : 'visible',
                     }}
-                    title={`Open ${title}`}
+                    title={ccEditMode ? `Drag to reorder ${title}` : `Open ${title}`}
                     aria-label={`Open ${title}`}
                   >
                     <Glyph width={20} height={20} className="ios-squircle-icon" />
@@ -1047,6 +1158,55 @@ export default function LauncherPanel({
                 </div>
               ))}
             </div>
+
+            {ccEditMode && (
+              <div className="ios-cc-edit-bar ios-glass-card">
+                <div className="ios-cc-edit-row">
+                  <span className="ios-cc-edit-label">Glass</span>
+                  <input
+                    type="range"
+                    min={20}
+                    max={95}
+                    value={Math.round(ccPrefs.opacity * 100)}
+                    onChange={(e) => updateCcPrefs({ opacity: Number(e.target.value) / 100 })}
+                    className="ios-cc-edit-slider"
+                    aria-label="Liquid glass opacity"
+                  />
+                  <span className="ios-cc-edit-val">{Math.round(ccPrefs.opacity * 100)}%</span>
+                </div>
+                <div className="ios-cc-edit-row">
+                  <div className="ios-cc-swatches">
+                    {CC_TINT_SWATCHES.map((sw) => (
+                      <button
+                        key={sw.id}
+                        type="button"
+                        className={`ios-cc-swatch${ccPrefs.tint === sw.color ? ' is-selected' : ''}`}
+                        style={{ background: sw.color }}
+                        onClick={() => updateCcPrefs({ tint: sw.color })}
+                        title={sw.label}
+                        aria-label={`Tint ${sw.label}`}
+                      />
+                    ))}
+                  </div>
+                  <div className="ios-cc-edit-actions">
+                    <button
+                      type="button"
+                      className="ios-cc-edit-btn"
+                      onClick={() => updateCcPrefs({ opacity: 0.55, tint: '#ffffff', hidden: [], order: [] })}
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="ios-cc-edit-btn is-primary"
+                      onClick={() => setCcEditMode(false)}
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </motion.div>
 
           {/* Morphed Detail Surface */}
@@ -1418,7 +1578,7 @@ export default function LauncherPanel({
                           className="utility-ctrl-link"
                           onClick={() => window.island?.openWorkspace?.()}
                         >
-                          AI Workspace
+                          {ENABLE_AI_V2 ? 'AI Workspace' : 'Media Studio'}
                         </button>
                       </div>
                     </div>

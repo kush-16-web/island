@@ -1,10 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
 import MetaBalls from './animations/MetaBalls';
 import FluidAurora from './animations/FluidAurora';
-import CrystalizedBall from './animations/CrystalizedBall';
+import ParticleRays from './animations/ParticleRays';
 import Galaxy from './animations/Galaxy';
 import GhostFibers from './animations/GhostFibers';
 import LightRays from './animations/LightRays';
+
+function brightenParticleColor(hex, mix = 0.48) {
+  if (!hex || typeof hex !== 'string') return '#ff9270';
+  let r = 255, g = 146, b = 112;
+  const rgbMatch = hex.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgbMatch) {
+    r = Number(rgbMatch[1]);
+    g = Number(rgbMatch[2]);
+    b = Number(rgbMatch[3]);
+  } else {
+    const raw = hex.replace(/^#/, '');
+    if (/^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(raw)) {
+      const full = raw.length === 3 ? raw.replace(/./g, '$&$&') : raw;
+      const val = parseInt(full, 16);
+      r = (val >> 16) & 255;
+      g = (val >> 8) & 255;
+      b = val & 255;
+    }
+  }
+  const nr = Math.round(r + (255 - r) * mix);
+  const ng = Math.round(g + (255 - g) * mix);
+  const nb = Math.round(b + (255 - b) * mix);
+  return `#${((1 << 24) + (nr << 16) + (ng << 8) + nb).toString(16).slice(1)}`;
+}
 
 /**
  * AmbientLiquidMetaballs — Official ReactBits WebGL2 Engine for Island.
@@ -382,8 +406,8 @@ export default function AmbientLiquidMetaballs({
   const effectiveMelody = isReactive ? melody : 0;
   const effectiveSpeed = isPlaying ? (mode === 'light-rays' ? 0.85 : 0.35) : 0;
 
-  const isCrystalBall = mode === 'crystal-ball' || mode === 'shards' || mode === 'aeroshards';
-  const isUnblurred = isCrystalBall || mode === 'light-rays';
+  const isParticleRays = mode === 'particle-rays' || mode === 'crystal-ball' || mode === 'shards' || mode === 'aeroshards';
+  const isUnblurred = isParticleRays || mode === 'light-rays';
 
   // Apply custom blur via inline style or CSS variable
   const containerStyle = {
@@ -397,30 +421,27 @@ export default function AmbientLiquidMetaballs({
 
   return (
     <div
-      className={`island-liquid-metaballs${isCrystalBall ? ' island-liquid-metaballs--crystal' : ''} ${className}`}
+      className={`island-liquid-metaballs${isParticleRays ? ' island-liquid-metaballs--particle-rays' : ''} ${className}`}
       style={containerStyle}
       aria-hidden="true"
     >
-      {isCrystalBall ? (
-        <CrystalizedBall
-          preset="plasma"
+      {isParticleRays ? (
+        <ParticleRays
           color={color}
-          theme="dark"
-          size={0.72}
-          crackle={isPlaying ? 0.40 + effectivePulse * 0.55 + effectiveBloom * 0.35 : 0.35}
-          flares={isPlaying ? 0.25 + effectiveMelody * 0.65 + effectiveBloom * 0.35 : 0.20}
-          glow={isPlaying ? 0.65 + effectivePulse * 0.90 + effectiveBloom * 0.65 : 0.60}
-          sparks={isPlaying ? 0.25 + effectivePulse * 0.50 + effectiveBloom * 0.55 : 0.15}
-          haze={isPlaying ? 0.45 + effectiveBloom * 0.65 + effectivePulse * 0.45 : 0.45}
-          sway={0.5}
-          twinkle={isPlaying ? 0.30 + effectiveMelody * 0.70 : 0.25}
-          audioBeat={isPlaying ? Math.min(1, effectivePulse * 1.1 + effectiveBloom * 0.8) : 0}
-          audioSparkle={isPlaying ? Math.min(1, effectiveMelody * 1.2 + effectivePulse * 0.4) : 0}
+          particleColor={brightenParticleColor(color, 0.48)}
+          intensity={1.08}
+          spread={1.0}
+          length={1.05}
+          speed={isPlaying ? 1.05 : 0}
+          sparkle={1.1}
+          particleCount={16500}
+          particleSize={1.05}
           paused={!isPlaying}
-          interactive={true}
-          hoverStrength={0.45}
-          speed={isPlaying ? 0.75 + effectivePulse * 0.85 + effectiveBloom * 0.45 : 0.15}
-          dustSpeed={isPlaying ? 0.65 + effectiveMelody * 1.6 + effectivePulse * 1.1 : 0.20}
+          bands={isReactive ? audioBands : [0.25, 0.25, 0.28, 0.1]}
+          beatPulse={effectivePulse}
+          bloomPulse={effectiveBloom}
+          melodyPulse={effectiveMelody}
+          intro={false}
         />
       ) : mode === 'galaxy' ? (
         <Galaxy
