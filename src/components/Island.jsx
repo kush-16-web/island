@@ -973,7 +973,7 @@ export default function Island() {
   const getDynamicHubHeight = () => {
     switch (tab) {
       case 'launcher':
-        return 388;
+        return 178;
       case 'voice':
         return 340;
       case 'playing':

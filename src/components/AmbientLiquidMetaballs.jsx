@@ -406,8 +406,8 @@ export default function AmbientLiquidMetaballs({
   const effectiveMelody = isReactive ? melody : 0;
   const effectiveSpeed = isPlaying ? (mode === 'light-rays' ? 0.85 : 0.35) : 0;
 
-  const isParticleRays = mode === 'particle-rays' || mode === 'crystal-ball' || mode === 'shards' || mode === 'aeroshards';
-  const isUnblurred = isParticleRays || mode === 'light-rays';
+  const isParticleRays = false;
+  const isUnblurred = mode === 'light-rays';
 
   // Apply custom blur via inline style or CSS variable
   const containerStyle = {

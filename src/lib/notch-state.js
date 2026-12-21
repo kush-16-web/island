@@ -197,7 +197,7 @@ export function computeNotchDimensions({
     let hubH = 280;
     switch (tab) {
       case 'launcher':
-        hubW = 520;
+        hubW = 490;
         if (activeUtility === 'new_alarm') {
           hubH = 262;
         } else if (activeUtility === 'clock' || activeUtility === 'timer') {
@@ -213,8 +213,12 @@ export function computeNotchDimensions({
           hubH = computeClipboardHubHeight(clipboardMeta);
         } else if (activeUtility === 'tasks') {
           hubH = 270;
+        } else if (activeUtility === 'translate') {
+          hubH = 250;
+        } else if (activeUtility === 'controls') {
+          hubH = 240;
         } else {
-          hubH = 276;
+          hubH = 178;
         }
         break;
       case 'voice':

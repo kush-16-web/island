@@ -231,6 +231,24 @@ contextBridge.exposeInMainWorld('island', {
     openWindowsSettings: (page) => ipcRenderer.invoke('sys:open-settings', String(page || 'network-wifi')),
   },
 
+  taskbar: {
+    getState: () => ipcRenderer.invoke('taskbar:get-state'),
+    setEnabled: (enabled) => ipcRenderer.invoke('taskbar:set-enabled', Boolean(enabled)),
+    setHideNative: (hide) => ipcRenderer.invoke('taskbar:set-hide-native', Boolean(hide)),
+    setControlCenterOpen: (open) => ipcRenderer.invoke('taskbar:set-cc-open', Boolean(open)),
+    launchApp: (target) => ipcRenderer.invoke('taskbar:launch-app', String(target || '')),
+    getDockItems: () => ipcRenderer.invoke('taskbar:get-dock-items'),
+    focusOrLaunch: (item) => ipcRenderer.invoke('taskbar:focus-or-launch', item),
+  },
+
+  cleaner: {
+    run: (actionId) => ipcRenderer.invoke('cleaner:run', String(actionId || '')),
+  },
+
+  translator: {
+    translate: (payload) => ipcRenderer.invoke('translate:text', payload || {}),
+  },
+
   share: {
     startLan: (filePath) => ipcRenderer.invoke('share:lan-start', String(filePath)),
     stopLan: () => ipcRenderer.invoke('share:lan-stop'),

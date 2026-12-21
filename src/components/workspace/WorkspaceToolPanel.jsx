@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react';
+import { motion } from 'framer-motion';
 import { getTasks, addTask, toggleTask, toggleFocusTask, deleteTask, addTaskFocusSeconds, formatFocusTime, getTodayKey } from '../../lib/tasks';
 import { createSnippet, loadNotesState, saveNotesState } from '../../lib/notes';
 import CropZoomStage from '../panels/CropZoomStage';
+import { TranslatorPanel, QuickToolsPanel, SystemCleanerPanel } from './StudioUtilities';
 import Shredder from '../micro/Shredder';
 import AppleDropdown from '../common/AppleDropdown';
 
@@ -49,14 +51,18 @@ function sampleElementAmbientColor(el) {
   }
 }
 
-function drawAmbientMediaFrame(sourceEl, canvasEl) {
+function drawAmbientMediaFrame(sourceEl, canvasEl, blendAlpha = 1) {
   if (!sourceEl || !canvasEl) return;
   const isVideo = sourceEl.tagName === 'VIDEO';
   if (isVideo && (sourceEl.readyState < 2 || !sourceEl.videoWidth || !sourceEl.videoHeight)) return;
   if (!isVideo && (!sourceEl.complete || !sourceEl.naturalWidth)) return;
   try {
     const ctx = canvasEl.getContext('2d');
-    if (ctx) ctx.drawImage(sourceEl, 0, 0, canvasEl.width, canvasEl.height);
+    if (!ctx) return;
+    ctx.save();
+    ctx.globalAlpha = blendAlpha;
+    ctx.drawImage(sourceEl, 0, 0, canvasEl.width, canvasEl.height);
+    ctx.restore();
   } catch {}
 }
 
@@ -104,12 +110,63 @@ export default function WorkspaceToolPanel({
   const [cropOpen, setCropOpen] = useState(false);
   const [cropRect, setCropRect] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isTheaterFs, setIsTheaterFs] = useState(false);
+  const [playerHudVisible, setPlayerHudVisible] = useState(true);
+  const playerHudTimerRef = useRef(null);
+
+  const bumpPlayerHud = () => {
+    setPlayerHudVisible(true);
+    if (playerHudTimerRef.current) clearTimeout(playerHudTimerRef.current);
+    playerHudTimerRef.current = setTimeout(() => {
+      setPlayerHudVisible(false);
+    }, 2400);
+  };
+
+  useEffect(() => () => {
+    if (playerHudTimerRef.current) clearTimeout(playerHudTimerRef.current);
+  }, []);
   const videoPreviewRef = useRef(null);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoMuted, setVideoMuted] = useState(false);
   const [videoVolume, setVideoVolume] = useState(0.9);
   const [videoTime, setVideoTime] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
+  const [videoDims, setVideoDims] = useState(null);
+
+  // Smooth temporal-blended ambient glow while video is playing (no 250ms onTimeUpdate choppiness)
+  useEffect(() => {
+    if (!videoPlaying) return undefined;
+    let rafId = 0;
+    let lastDraw = 0;
+    const tick = (now) => {
+      if (now - lastDraw >= 45) {
+        lastDraw = now;
+        drawAmbientMediaFrame(videoPreviewRef.current, ambientCanvasRef.current, 0.14);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [videoPlaying]);
+
+  // Sync video player mute/volume with Windows Master Audio so muted Windows stays muted here
+  useEffect(() => {
+    window.island?.systemControls?.getStatus?.().then((res) => {
+      if (res?.ok) {
+        if (typeof res.muted === 'boolean') setVideoMuted(res.muted);
+        if (Number.isFinite(res.volume)) setVideoVolume(Math.max(0, Math.min(1, res.volume / 100)));
+      }
+    }).catch(() => {});
+    const unsub = window.island?.on?.('media:volume-changed', (d) => {
+      if (typeof d?.muted === 'boolean') setVideoMuted(d.muted);
+      if (Number.isFinite(d?.volume)) {
+        const nextVol = Math.max(0, Math.min(1, d.volume / 100));
+        setVideoVolume(nextVol);
+        if (videoPreviewRef.current) videoPreviewRef.current.volume = nextVol;
+      }
+    });
+    return () => unsub?.();
+  }, []);
   const [processing, setProcessing] = useState(false);
   const [progress, setProgress] = useState(null);
   const [result, setResult] = useState(null); // { ok, outputPath, previewDataUrl, error }
@@ -187,7 +244,7 @@ export default function WorkspaceToolPanel({
     setResult(null);
     setProgress(null);
     setProcessing(false);
-    setStudioTab('convert');
+    setStudioTab(tool === 'shelf' ? 'shelf' : 'convert');
     setCropOpen(false);
     setCropRect(null);
     setVideoPlaying(false);
@@ -200,13 +257,23 @@ export default function WorkspaceToolPanel({
 
   useEffect(() => {
     const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onKey = (e) => {
+      if (e.key === 'Escape' && isTheaterFs) {
+        setIsTheaterFs(false);
+        window.island?.windowControl?.('exit-fullscreen');
+      }
+    };
     document.addEventListener('fullscreenchange', onFs);
-    return () => document.removeEventListener('fullscreenchange', onFs);
-  }, []);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [isTheaterFs]);
 
   // Sync Shelf + Notes + LAN Share when Studio is active
   useEffect(() => {
-    if (tool !== 'image' && tool !== 'media') return undefined;
+    if (tool !== 'image' && tool !== 'media' && tool !== 'shelf') return undefined;
     const loadShelf = () => {
       window.island?.shelf?.list?.().then((items) => {
         if (Array.isArray(items)) setShelfItems(items);
@@ -314,25 +381,41 @@ export default function WorkspaceToolPanel({
 
   const title =
     tool === 'image'
-      ? 'Image & BG Tools'
+      ? 'Image Studio'
       : tool === 'media'
-        ? 'Video & Audio Converter'
-        : tool === 'settings'
-          ? 'AI Settings'
-          : 'Tasks';
+        ? 'Media Lab'
+        : tool === 'translate'
+          ? 'Live Translator'
+          : tool === 'tools'
+            ? 'Quick Tools'
+            : tool === 'shelf'
+              ? 'Shelf & Notes'
+              : tool === 'cleaner'
+                ? 'System Cleaner'
+                : tool === 'settings'
+                  ? 'AI Settings'
+                  : 'Tasks';
 
   const subtitle =
     tool === 'image'
-      ? 'Remove backgrounds locally or convert images — and send them straight to chat.'
+      ? 'Remove backgrounds locally, crop, and convert images.'
       : tool === 'media'
-        ? 'Convert video and audio files locally using Island’s built-in FFmpeg pipeline.'
-        : tool === 'settings'
-          ? 'Configure your assistant name, provider, model, and speech language.'
-          : 'Synced live with your Island notch checklist.';
+        ? 'Preview, convert video/audio locally with FFmpeg, or download media.'
+        : tool === 'translate'
+          ? 'Translate any language to any language with instant voice playback.'
+          : tool === 'tools'
+            ? 'Live currency exchange & everyday unit conversions.'
+            : tool === 'shelf'
+              ? 'Connected clipboard shelf, quick notes, and local LAN share.'
+              : tool === 'cleaner'
+                ? 'Safe Windows cache & temp cleanup commands with 1-click execution.'
+                : tool === 'settings'
+                  ? 'Configure your assistant name, provider, model, and speech language.'
+                  : 'Synced live with your Island notch checklist.';
 
   return (
     <div
-      className={`ws-tool-panel${tool === 'tasks' ? ' ws-tool-panel--tasks' : ''}${(tool === 'image' || tool === 'media') ? ' ws-tool-panel--studio' : ''}`}
+      className={`ws-tool-panel${tool === 'tasks' ? ' ws-tool-panel--tasks' : ''}${(tool === 'image' || tool === 'media' || tool === 'shelf') ? ' ws-tool-panel--studio' : ''}`}
     >
       {(tool === 'image' || tool === 'media') && (
         <canvas
@@ -350,7 +433,13 @@ export default function WorkspaceToolPanel({
         </div>
       </div>
 
-      {tool === 'settings' ? (
+      {tool === 'translate' ? (
+        <TranslatorPanel />
+      ) : tool === 'tools' ? (
+        <QuickToolsPanel />
+      ) : tool === 'cleaner' ? (
+        <SystemCleanerPanel />
+      ) : tool === 'settings' ? (
         <div className="ws-ai-settings">
           <div className="ws-ai-setting-card">
             <div className="ws-ai-setting-info">
@@ -812,16 +901,26 @@ export default function WorkspaceToolPanel({
               }}
             />
 
-            {/* Connected Island Studio Tabs (Matches Notch Shelf/Notes/Convert/Share/Download) */}
+            {/* Contextual Studio Tabs (distinct per view) */}
             <div className="ws-studio-nav-row">
               <div className="ws-studio-tabs" role="tablist" aria-label="Studio tools">
-                {[
-                  { id: 'shelf', label: `Shelf (${shelfItems.length})` },
-                  { id: 'notes', label: 'Notes' },
-                  { id: 'convert', label: 'Convert' },
-                  { id: 'share', label: 'Share' },
-                  { id: 'download', label: 'Download' },
-                ].map((tab) => (
+                {(tool === 'shelf'
+                  ? [
+                      { id: 'shelf', label: `Shelf (${shelfItems.length})` },
+                      { id: 'notes', label: 'Notes' },
+                      { id: 'share', label: 'Share' },
+                    ]
+                  : tool === 'image'
+                    ? [
+                        { id: 'convert', label: 'Image Studio' },
+                        { id: 'shelf', label: `From Shelf (${shelfItems.length})` },
+                      ]
+                    : [
+                        { id: 'convert', label: 'Converter' },
+                        { id: 'download', label: 'Download' },
+                        { id: 'shelf', label: `From Shelf (${shelfItems.length})` },
+                      ]
+                ).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
@@ -830,7 +929,14 @@ export default function WorkspaceToolPanel({
                     className={`ws-studio-tab${studioTab === tab.id ? ' is-active' : ''}`}
                     onClick={() => setStudioTab(tab.id)}
                   >
-                    {tab.label}
+                    {studioTab === tab.id && (
+                      <motion.div
+                        layoutId="ws-studio-tab-glider"
+                        className="ws-studio-tab__glider"
+                        transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      />
+                    )}
+                    <span className="ws-studio-tab__label">{tab.label}</span>
                   </button>
                 ))}
               </div>
@@ -1246,9 +1352,17 @@ export default function WorkspaceToolPanel({
                 </div>
               </div>
             ) : (
-              /* VIDEO & AUDIO STUDIO: Shrink-wrapped Top Stage + Fullscreen + Sleek Scrubber & Volume + Bottom Deck */
-              <div className="ws-studio-vertical">
-                <div ref={stageBoxRef} className={`ws-studio-stage ws-studio-stage--media${isFullscreen ? ' is-fullscreen' : ''}`}>
+              /* MEDIA LAB: Zero-Remount YouTube-Style Widescreen Split + True OS Fullscreen */
+              <div className="ws-media-split">
+                <div
+                  ref={stageBoxRef}
+                  className={`ws-media-video-frame${isTheaterFs ? ' is-fullscreen' : ''}${videoPlaying ? ' is-playing' : ''}${(!videoPlaying || playerHudVisible) ? ' is-hud-visible' : ' is-hud-idle'}`}
+                  onMouseMove={bumpPlayerHud}
+                  onMouseEnter={bumpPlayerHud}
+                  onMouseLeave={() => {
+                    if (videoPlaying) setPlayerHudVisible(false);
+                  }}
+                >
                   {cropOpen && selectedFile.mediaKind === 'video' && selectedFile.previewUrl ? (
                     <CropZoomStage
                       kind="video"
@@ -1259,6 +1373,13 @@ export default function WorkspaceToolPanel({
                     />
                   ) : selectedFile.mediaKind === 'video' && selectedFile.previewUrl ? (
                     <>
+                      {/* YouTube-Style Top Title Gradient (No 1280x720 pill) */}
+                      <div className="ws-media-top-bar">
+                        <span className="ws-media-top-title" title={selectedFile.name}>
+                          {selectedFile.name}
+                        </span>
+                      </div>
+
                       <video
                         ref={videoPreviewRef}
                         src={selectedFile.previewUrl}
@@ -1272,42 +1393,30 @@ export default function WorkspaceToolPanel({
                           if (v.paused) v.play().catch(() => {});
                           else v.pause();
                         }}
+                        onDoubleClick={() => {
+                          const next = !isTheaterFs;
+                          setIsTheaterFs(next);
+                          window.island?.windowControl?.(next ? 'enter-fullscreen' : 'exit-fullscreen');
+                        }}
                         onPlay={() => setVideoPlaying(true)}
                         onPause={() => setVideoPlaying(false)}
                         onLoadedMetadata={(e) => {
-                          setVideoDuration(e.currentTarget.duration || 0);
-                          e.currentTarget.volume = videoVolume;
-                        }}
-                        onLoadedData={(e) => drawAmbientMediaFrame(e.currentTarget, ambientCanvasRef.current)}
-                        onTimeUpdate={(e) => {
                           const v = e.currentTarget;
-                          setVideoTime(v.currentTime || 0);
-                          drawAmbientMediaFrame(v, ambientCanvasRef.current);
+                          setVideoDuration(v.duration || 0);
+                          v.volume = videoVolume;
+                          if (v.videoWidth && v.videoHeight) setVideoDims({ w: v.videoWidth, h: v.videoHeight });
+                        }}
+                        onLoadedData={(e) => drawAmbientMediaFrame(e.currentTarget, ambientCanvasRef.current, 1)}
+                        onTimeUpdate={(e) => {
+                          setVideoTime(e.currentTarget.currentTime || 0);
                         }}
                       />
 
-                      <div className="ws-pro-transport">
-                        <button
-                          type="button"
-                          className="ws-pro-transport__btn"
-                          onClick={() => {
-                            const v = videoPreviewRef.current;
-                            if (!v) return;
-                            if (v.paused) v.play().catch(() => {});
-                            else v.pause();
-                          }}
-                          aria-label={videoPlaying ? 'Pause' : 'Play'}
-                        >
-                          {videoPlaying ? (
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
-                          ) : (
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4" /></svg>
-                          )}
-                        </button>
-
+                      {/* Thick, Tactile YouTube/iOS Bottom Overlay Transport */}
+                      <div className="ws-media-overlay-bar">
                         <div
                           ref={scrubTrackRef}
-                          className="ws-pro-scrub"
+                          className="ws-pro-scrub ws-pro-scrub--overlay"
                           onPointerDown={(e) => {
                             handleScrubPointer(e.clientX);
                             const onMove = (ev) => handleScrubPointer(ev.clientX);
@@ -1322,55 +1431,101 @@ export default function WorkspaceToolPanel({
                           <div
                             className="ws-pro-scrub__fill"
                             style={{ width: `${videoDuration > 0 ? (videoTime / videoDuration) * 100 : 0}%` }}
-                          />
-                        </div>
-
-                        <span className="ws-pro-transport__time">
-                          {formatMediaTime(videoTime)} / {formatMediaTime(videoDuration)}
-                        </span>
-
-                        <div className="ws-pro-vol-wrap">
-                          <button
-                            type="button"
-                            className="ws-pro-transport__btn"
-                            onClick={() => setVideoMuted((m) => !m)}
-                            aria-label={videoMuted ? 'Unmute' : 'Mute'}
                           >
-                            {videoMuted || videoVolume === 0 ? (
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" /></svg>
-                            ) : (
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /></svg>
-                            )}
-                          </button>
-                          <div
-                            className="ws-pro-vol-bar"
-                            onClick={(e) => {
-                              const rect = e.currentTarget.getBoundingClientRect();
-                              const next = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                              setVideoVolume(next);
-                              setVideoMuted(next === 0);
-                              if (videoPreviewRef.current) videoPreviewRef.current.volume = next;
-                            }}
-                          >
-                            <div className="ws-pro-vol-bar__fill" style={{ width: `${(videoMuted ? 0 : videoVolume) * 100}%` }} />
+                            <span className="ws-pro-scrub__thumb" />
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          className="ws-pro-transport__btn"
-                          title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-                          onClick={() => {
-                            if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-                            else stageBoxRef.current?.requestFullscreen?.().catch(() => {});
-                          }}
-                        >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
-                            <line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
-                          </svg>
-                        </button>
+                        <div className="ws-media-overlay-row">
+                          <div className="ws-media-overlay-left">
+                            <button
+                              type="button"
+                              className="ws-yt-icon-btn"
+                              onClick={() => {
+                                const v = videoPreviewRef.current;
+                                if (!v) return;
+                                if (v.paused) v.play().catch(() => {});
+                                else v.pause();
+                              }}
+                              aria-label={videoPlaying ? 'Pause' : 'Play'}
+                            >
+                              {videoPlaying ? (
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg>
+                              ) : (
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                              )}
+                            </button>
+                            <span className="ws-pro-transport__time">
+                              {formatMediaTime(videoTime)} / {formatMediaTime(videoDuration)}
+                            </span>
+                          </div>
+
+                          <div className="ws-media-overlay-right">
+                            <div className="ws-yt-vol-wrap">
+                              <button
+                                type="button"
+                                className="ws-yt-icon-btn"
+                                onClick={() => setVideoMuted((m) => !m)}
+                                aria-label={videoMuted ? 'Unmute' : 'Mute'}
+                              >
+                                {videoMuted || videoVolume === 0 ? (
+                                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" /></svg>
+                                ) : (
+                                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /></svg>
+                                )}
+                              </button>
+                              <div
+                                className="ws-yt-vol-slider"
+                                onPointerDown={(e) => {
+                                  const track = e.currentTarget;
+                                  const applyVol = (clientX) => {
+                                    const rect = track.getBoundingClientRect();
+                                    const next = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+                                    setVideoVolume(next);
+                                    setVideoMuted(next === 0);
+                                    if (videoPreviewRef.current) videoPreviewRef.current.volume = next;
+                                  };
+                                  applyVol(e.clientX);
+                                  const onMove = (ev) => applyVol(ev.clientX);
+                                  const onUp = () => {
+                                    window.removeEventListener('pointermove', onMove);
+                                    window.removeEventListener('pointerup', onUp);
+                                  };
+                                  window.addEventListener('pointermove', onMove);
+                                  window.addEventListener('pointerup', onUp);
+                                }}
+                              >
+                                <div className="ws-yt-vol-slider__fill" style={{ width: `${(videoMuted ? 0 : videoVolume) * 100}%` }}>
+                                  <span className="ws-yt-vol-slider__thumb" />
+                                </div>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              className="ws-yt-icon-btn"
+                              title={isTheaterFs ? 'Exit Fullscreen (Esc)' : 'Fullscreen'}
+                              aria-label={isTheaterFs ? 'Exit Fullscreen' : 'Fullscreen'}
+                              onClick={() => {
+                                const next = !isTheaterFs;
+                                setIsTheaterFs(next);
+                                window.island?.windowControl?.(next ? 'enter-fullscreen' : 'exit-fullscreen');
+                              }}
+                            >
+                              {isTheaterFs ? (
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" />
+                                  <line x1="14" y1="10" x2="21" y2="3" /><line x1="3" y1="21" x2="10" y2="14" />
+                                </svg>
+                              ) : (
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" />
+                                  <line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />
+                                </svg>
+                              )}
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </>
                   ) : (
@@ -1378,90 +1533,115 @@ export default function WorkspaceToolPanel({
                       <div className="ws-studio-audio-badge">Audio File</div>
                       <div className="ws-studio-audio-title">{selectedFile.name}</div>
                       {selectedFile.previewUrl && (
-                        <audio src={selectedFile.previewUrl} controls className="ws-studio-audio-el" />
+                        <audio src={selectedFile.previewUrl} muted={videoMuted} controls className="ws-studio-audio-el" />
                       )}
                     </div>
                   )}
                 </div>
 
-                <div className="ws-studio-controls-deck ws-studio-controls-deck--bottom">
-                  <div className="ws-studio-deck-grid">
-                    <div className="ws-studio-block">
-                      <span className="ws-studio-section-label">Format</span>
-                      <div className="ws-studio-pill-grid">
-                        {videoFormats.map((fmt) => (
-                          <button
-                            key={fmt}
-                            type="button"
-                            disabled={processing}
-                            className={`ws-studio-format-pill${targetFormat === fmt ? ' is-active' : ''}`}
-                            onClick={() => setTargetFormat(fmt)}
-                          >
-                            {fmt.toUpperCase()}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="ws-studio-block">
-                      <span className="ws-studio-section-label">Audio</span>
-                      <div className="ws-studio-pill-grid">
-                        {audioFormats.map((fmt) => (
-                          <button
-                            key={fmt}
-                            type="button"
-                            disabled={processing}
-                            className={`ws-studio-format-pill${targetFormat === fmt ? ' is-active' : ''}`}
-                            onClick={() => setTargetFormat(fmt)}
-                          >
-                            {fmt.toUpperCase()}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="ws-studio-block">
-                      <span className="ws-studio-section-label">Quality · {qualityHint}</span>
-                      <div className="ws-studio-seg-row">
-                        {['low', 'med', 'high'].map((q) => (
-                          <button
-                            key={q}
-                            type="button"
-                            disabled={processing}
-                            className={`ws-studio-format-pill${qualityTier === q ? ' is-active' : ''}`}
-                            onClick={() => setQualityTier(q)}
-                          >
-                            {q === 'low' ? 'Low' : q === 'med' ? 'Med' : 'High'}
-                          </button>
-                        ))}
-                      </div>
+                {/* Right Structured Export Glass Card with Gliding Active Pills */}
+                <div className="ws-media-export-card">
+                  <div className="ws-media-tray-group">
+                    <span className="ws-media-tray-label">Video Format</span>
+                    <div className="ws-media-seg-tray">
+                      {videoFormats.map((fmt) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          disabled={processing}
+                          className={`ws-media-seg-btn${targetFormat === fmt ? ' is-active' : ''}`}
+                          onClick={() => setTargetFormat(fmt)}
+                        >
+                          {targetFormat === fmt && (
+                            <motion.div
+                              layoutId="ws-export-fmt-glider"
+                              className="ws-media-seg-glider"
+                              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                            />
+                          )}
+                          <span className="ws-media-seg-label">{fmt.toUpperCase()}</span>
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  <div className="ws-studio-bottom-bar">
-                    <span className="ws-studio-stage__name" title={selectedFile.name}>{selectedFile.name}</span>
-                    <div className="ws-studio-save-row">
-                      <button
-                        type="button"
-                        className="ws-studio-ghost-btn"
-                        disabled={processing}
-                        onClick={() => handleRunConvert({ removeBg: false, saveMode: 'overwrite' })}
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        className="ws-tool-primary-btn"
-                        disabled={processing}
-                        onClick={() => handleRunConvert({ removeBg: false, saveMode: 'copy' })}
-                      >
-                        {processing
-                          ? progress !== null
-                            ? `Converting ${progress}%…`
-                            : 'Converting…'
-                          : `Save Copy (${targetFormat.toUpperCase()})`}
-                      </button>
+                  <div className="ws-media-tray-group">
+                    <span className="ws-media-tray-label">Extract Audio</span>
+                    <div className="ws-media-seg-tray">
+                      {audioFormats.map((fmt) => (
+                        <button
+                          key={fmt}
+                          type="button"
+                          disabled={processing}
+                          className={`ws-media-seg-btn${targetFormat === fmt ? ' is-active' : ''}`}
+                          onClick={() => setTargetFormat(fmt)}
+                        >
+                          {targetFormat === fmt && (
+                            <motion.div
+                              layoutId="ws-export-fmt-glider"
+                              className="ws-media-seg-glider"
+                              transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                            />
+                          )}
+                          <span className="ws-media-seg-label">{fmt.toUpperCase()}</span>
+                        </button>
+                      ))}
                     </div>
+                  </div>
+
+                  <div className="ws-media-tray-group">
+                    <span className="ws-media-tray-label">Quality</span>
+                    <div className="ws-media-seg-tray">
+                    {['low', 'med', 'high'].map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        disabled={processing}
+                        className={`ws-media-seg-btn${qualityTier === q ? ' is-active' : ''}`}
+                        onClick={() => setQualityTier(q)}
+                      >
+                        {qualityTier === q && (
+                          <motion.div
+                            layoutId="ws-export-qual-glider"
+                            className="ws-media-seg-glider"
+                            transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                          />
+                        )}
+                        <span className="ws-media-seg-label">{q === 'low' ? 'Low' : q === 'med' ? 'Med' : 'High'}</span>
+                      </button>
+                    ))}
+                    </div>
+                  </div>
+
+                  <div className="ws-media-meta-line">
+                    <span title={selectedFile.name}>{selectedFile.name}</span>
+                    <small>
+                      {videoDims ? `${videoDims.w}×${videoDims.h} · ` : ''}
+                      Target: {targetFormat.toUpperCase()} · {qualityHint}
+                    </small>
+                  </div>
+
+                  <div className="ws-media-export-actions">
+                    <button
+                      type="button"
+                      className="ws-tool-primary-btn ws-studio-full-btn"
+                      disabled={processing}
+                      onClick={() => handleRunConvert({ removeBg: false, saveMode: 'copy' })}
+                    >
+                      {processing
+                        ? progress !== null
+                          ? `Exporting ${progress}%…`
+                          : 'Exporting…'
+                        : `Export Media (${targetFormat.toUpperCase()})`}
+                    </button>
+                    <button
+                      type="button"
+                      className="ws-studio-ghost-btn ws-studio-full-btn"
+                      disabled={processing}
+                      onClick={() => handleRunConvert({ removeBg: false, saveMode: 'overwrite' })}
+                    >
+                      Overwrite Original
+                    </button>
                   </div>
 
                   {processing && progress !== null && (

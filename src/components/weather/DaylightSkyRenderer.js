@@ -135,6 +135,46 @@ const FRAGMENT_SHADER = /* glsl */ `
     return base;
   }
 
+  // Seamless 2D Procedural Cloud Noise & Domain-Warped fBm (Apple iOS Weather style — zero circle stamps or tile seams)
+  float cloudHash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+
+  float cloudNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = cloudHash(i);
+    float b = cloudHash(i + vec2(1.0, 0.0));
+    float c = cloudHash(i + vec2(0.0, 1.0));
+    float d = cloudHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float cloudFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 5; i++) {
+      v += a * cloudNoise(p);
+      p = rot * p * 2.03 + vec2(17.1, 31.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  float sampleCumulusField(vec2 p, float drift) {
+    vec2 q = vec2(
+      cloudFbm(p + vec2(0.0, 0.0) + drift * 0.18),
+      cloudFbm(p + vec2(5.2, 1.3) - drift * 0.12)
+    );
+    float base = cloudFbm(p + q * 1.15);
+    float detail = cloudFbm(p * 2.35 - q * 0.65 + drift * 0.25);
+    return clamp(base * 0.72 + detail * 0.28, 0.0, 1.0);
+  }
+
   // 3. Natural Sparse Jittered Starfield (varied size, brightness, warm/cool color tint)
   vec3 getStars(vec2 uv, float aspect) {
     vec3 stars = vec3(0.0);
@@ -391,44 +431,40 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
-    // 5. High-Altitude Cirrus Cloud Layer (delicate moving feather wisps)
+    // 5. High-Altitude Cirrus Cloud Layer (seamless procedural feather wisps)
     float windSpeedFactor = clamp(uWindSpeed / 30.0, 0.2, 1.8);
-    vec2 cirrusOffset = uWindDir * (uTime * 0.000035 * windSpeedFactor);
-    vec2 cirrusUv = uv * vec2(1.1, 0.9) + cirrusOffset;
-    vec4 cirrusTex = texture2D(tCirrus, cirrusUv);
-
-    // Procedural delicate micro-fibrils
+    float driftTime = uTime * 0.00012 * windSpeedFactor;
+    vec2 cirrusUv = vec2(uv.x * aspect, uv.y) * vec2(1.8, 3.2) + uWindDir * (driftTime * 0.55);
+    float cirrusRaw = cloudFbm(cirrusUv + vec2(cloudFbm(cirrusUv * 0.7) * 1.2, 0.0));
     float coverMask = smoothstep(0.06, 0.26, uCloudCover);
-    float fibratus = sin(cirrusUv.x * 28.0 + sin(cirrusUv.y * 20.0)) * 0.5 + 0.5;
-    float cirrusThreshold = mix(0.78, 0.25, clamp(uCloudCover * 1.2, 0.0, 1.0));
-    float cirrusAlpha = smoothstep(cirrusThreshold, cirrusThreshold + 0.35, cirrusTex.a * (0.86 + 0.14 * fibratus)) * 0.42 * coverMask;
+    float cirrusThreshold = mix(0.76, 0.34, clamp(uCloudCover * 1.1, 0.0, 1.0));
+    float cirrusAlpha = smoothstep(cirrusThreshold, cirrusThreshold + 0.32, cirrusRaw) * 0.38 * coverMask;
     vec3 cirrusDay = mix(vec3(0.96, 0.97, 1.0), sunCoronaCol, mieCorona * 0.4);
     vec3 cirrusNight = vec3(0.14, 0.18, 0.28);
     vec3 cirrusColor = mix(cirrusNight, cirrusDay, uIsDay);
     skyColor = mix(skyColor, cirrusColor, cirrusAlpha * (1.0 - overcastMix * 0.5));
 
-    // 6. Low-to-Mid Volumetric Cumulus Cloud Layer (multi-octave blend, zero repeating blobs)
-    vec2 cumulusOffset = uWindDir * (uTime * 0.000075 * windSpeedFactor);
-    vec2 cumulusUv = uv * vec2(1.35, 1.05) + cumulusOffset;
-    vec4 cumulusTex = texture2D(tCumulus, cumulusUv);
-    vec4 cumulusDetail = texture2D(tCumulus, cumulusUv * 1.73 + vec2(0.37, 0.61) + cumulusOffset * 0.4);
-    float cumulusAlpha = cumulusTex.a * 0.65 + cumulusDetail.a * 0.35;
+    // 6. Low-to-Mid Volumetric Cumulus Cloud Layer (seamless domain-warped fBm, zero circles/seams)
+    vec2 cloudPos = vec2(uv.x * aspect, uv.y) * vec2(2.15, 2.55) + uWindDir * (driftTime * 1.1);
+    float cumulusAlpha = sampleCumulusField(cloudPos, driftTime);
 
-    float coverageThreshold = mix(0.92, 0.14, clamp(uCloudCover, 0.0, 1.0));
-    float cloudDensity = smoothstep(coverageThreshold, coverageThreshold + 0.34, cumulusAlpha) * coverMask;
+    float coverageThreshold = mix(0.84, 0.26, clamp(uCloudCover, 0.0, 1.0));
+    float cloudDensity = smoothstep(coverageThreshold - 0.08, coverageThreshold + 0.26, cumulusAlpha) * coverMask;
+    // Soften near bottom edge so cards & hourly forecast remain readable
+    cloudDensity *= mix(0.55, 1.0, smoothstep(0.0, 0.45, uv.y));
 
     // Directional light-scattering & Beer-Lambert self-shadowing (1 offset sample toward light source)
     vec2 lightPos = mix(uMoonPos, uSunPos, uIsDay);
-    vec2 toLight = normalize(lightPos - uv + vec2(0.001));
-    float lightSample = texture2D(tCumulus, cumulusUv + toLight * 0.032).a;
+    vec2 toLight = normalize((lightPos - uv) * vec2(aspect, 1.0) + vec2(0.001));
+    float lightSample = sampleCumulusField(cloudPos + toLight * 0.14, driftTime);
     // Where density drops toward the sun/moon, clouds get a bright silver lining; thick interiors darken
-    float silverLining = clamp((cumulusAlpha - lightSample) * 2.2 + 0.35, 0.0, 1.0) * cloudDensity;
-    float selfShadow = exp(-cumulusAlpha * 1.15);
+    float silverLining = clamp((cumulusAlpha - lightSample) * 2.6 + 0.32, 0.0, 1.0) * cloudDensity;
+    float selfShadow = exp(-max(0.0, cumulusAlpha - 0.22) * 1.35);
 
-    float sunRim = silverLining * (0.28 + mieCorona * 1.35) * uIsDay;
+    float sunRim = silverLining * (0.26 + mieCorona * 1.15) * uIsDay;
     float moonRim = silverLining * exp(-length((uv - uMoonPos) * vec2(aspect, 1.0)) * 4.8) * 0.55 * (1.0 - uIsDay) * uMoonVisible;
 
-    float verticalShading = mix(0.64, 1.06, smoothstep(0.12, 0.88, uv.y)) * mix(0.78, 1.08, selfShadow);
+    float verticalShading = mix(0.68, 1.06, smoothstep(0.10, 0.88, uv.y)) * mix(0.74, 1.08, selfShadow);
     vec3 cloudDayBase = mix(vec3(0.72, 0.77, 0.84), vec3(0.98, 0.99, 1.0), verticalShading);
     cloudDayBase = mix(cloudDayBase, sunCoronaCol * 0.95, clamp((18.0 - uSolarElevation) / 20.0, 0.0, 0.45));
 
@@ -446,7 +482,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     // 7. Thunderstorm Lightning (soft illumination of cloud deck)
     if (uLightning > 0.01) {
       vec3 lightningColor = vec3(0.70, 0.80, 1.0);
-      skyColor += lightningColor * uLightning * (0.35 + 0.65 * cumulusTex.a);
+      skyColor += lightningColor * uLightning * (0.35 + 0.65 * cumulusAlpha);
     }
 
     // 8. Precipitation Streaks (Rain / Snow)

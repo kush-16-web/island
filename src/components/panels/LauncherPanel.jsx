@@ -53,13 +53,31 @@ const ASK_PROMPTS = [
   'Ask anything — or paste an image.',
 ];
 
+const TranslateGlyph = ({ width = 15, height = 15, className = '' }) => (
+  <svg width={width} height={height} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    <path d="M5 8l6 6" />
+    <path d="M4 14l6-6 2-3" />
+    <path d="M2 5h12" />
+    <path d="M7 2h1" />
+    <path d="M22 22l-5-10-5 10" />
+    <path d="M14 18h6" />
+  </svg>
+);
+
+const HUB_PAGES = [
+  { id: null, label: 'Home' },
+  { id: 'clipboard', label: 'Shelf' },
+  { id: 'tasks', label: 'Tasks' },
+  { id: 'translate', label: 'Translate' },
+];
+
 const QUICK_ACTIONS = [
   { id: 'clock', title: 'Clock', Glyph: Icon.Clock },
-  ...(ENABLE_AI_V2 ? [{ id: 'assistant', title: 'Ask Island', Glyph: Icon.Waveform }] : []),
-  { id: 'clipboard', title: 'Clipboard', Glyph: Icon.Clipboard },
+  { id: 'clipboard', title: 'Shelf', Glyph: Icon.Clipboard },
   { id: 'tasks', title: 'Tasks', Glyph: Icon.CheckSquare },
-  { id: 'studio', title: 'Studio', Glyph: Icon.Sparkles },
+  { id: 'translate', title: 'Translate', Glyph: TranslateGlyph },
   { id: 'controls', title: 'Controls', Glyph: Icon.Sliders },
+  { id: 'studio', title: 'Studio', Glyph: Icon.Sparkles },
 ];
 
 const CC_PREFS_KEY = 'island_cc_prefs_v1';
@@ -170,6 +188,70 @@ export default function LauncherPanel({
       return 'lyrics';
     }
   });
+
+  // Compact Notch Live Translator state
+  const [trSourceLang, setTrSourceLang] = useState('auto');
+  const [trTargetLang, setTrTargetLang] = useState('hi');
+  const [trInput, setTrInput] = useState('');
+  const [trOutput, setTrOutput] = useState('');
+  const [trBusy, setTrBusy] = useState(false);
+  const [trError, setTrError] = useState('');
+  const [trCopied, setTrCopied] = useState(false);
+
+  // Keyboard Left/Right page switching across Home · Shelf · Tasks · Translate
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const curIdx = HUB_PAGES.findIndex((p) => p.id === activeUtility);
+      if (curIdx === -1 && activeUtility !== null) return;
+      e.preventDefault();
+      const idx = curIdx === -1 ? 0 : curIdx;
+      const nextIdx = e.key === 'ArrowRight'
+        ? (idx + 1) % HUB_PAGES.length
+        : (idx - 1 + HUB_PAGES.length) % HUB_PAGES.length;
+      selectUtility(HUB_PAGES[nextIdx].id);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeUtility]);
+
+  useEffect(() => {
+    if (activeUtility !== 'translate') return;
+    const text = trInput.trim();
+    if (!text) {
+      setTrOutput('');
+      setTrError('');
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setTrBusy(true);
+      setTrError('');
+      try {
+        const res = await window.island?.translator?.translate?.({
+          text,
+          sourceLang: trSourceLang,
+          targetLang: trTargetLang,
+        });
+        if (cancelled) return;
+        if (res?.ok) {
+          setTrOutput(res.translatedText || '');
+        } else {
+          setTrError(res?.error || 'Translation failed');
+        }
+      } catch (err) {
+        if (!cancelled) setTrError(err?.message || 'Translation failed');
+      } finally {
+        if (!cancelled) setTrBusy(false);
+      }
+    }, 320);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeUtility, trInput, trSourceLang, trTargetLang]);
 
   const handleSetMusicCenterMode = (mode) => {
     setMusicCenterMode(mode);
@@ -693,7 +775,16 @@ export default function LauncherPanel({
 
   const dateObj = new Date(now || Date.now());
   const dateStr = dateObj.toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' });
+  const shortDay = dateObj.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+  const shortDateNum = dateObj.getDate();
+  const shortMonth = dateObj.toLocaleDateString('en-US', { month: 'short' });
   const timeStr = dateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const pendingTasks = Array.isArray(tasks) ? tasks.filter((t) => !t.done && !t.completed) : [];
+  const topTask = pendingTasks[0] || null;
+  const nextAlarm = Array.isArray(schedule)
+    ? schedule.find((item) => item.kind === 'alarm' && item.enabled !== false)
+    : null;
+  const shelfCount = Array.isArray(shelfJobs?.items) ? shelfJobs.items.length : 0;
   const hourNum = dateObj.getHours();
   const greetingStr = hourNum >= 5 && hourNum < 12 ? 'Good morning' : hourNum >= 12 && hourNum < 17 ? 'Good afternoon' : hourNum >= 17 && hourNum < 22 ? 'Good evening' : 'Good night';
 
@@ -774,437 +865,272 @@ export default function LauncherPanel({
               gap: 8,
             }}
           >
-            {/* Top iOS Header: Left (Date/Time/Greeting), Center (Eyes), Right (Dots & Weather) */}
-            <div className="ios-launcher-header">
-              <div className="ios-launcher-header__left">
-                <span className="ios-launcher-date">{dateStr}</span>
-                <span className="ios-launcher-time">{timeStr}</span>
-                <span className="ios-launcher-greeting">{greetingStr}</span>
+            {/* Minimal Top Bar: Time & Date (Left) · Eyes (Center) · Controls & Studio (Right) */}
+            <div className="np-top-bar">
+              <div className="np-top-bar__left">
+                <span className="np-top-bar__time">{timeStr}</span>
+                <span className="np-top-bar__date">{shortDay}, {shortMonth} {shortDateNum}</span>
               </div>
 
-              <div className="ios-launcher-header__center">
+              <div className="np-top-bar__eyes">
                 <CompanionEyes size="sm" mood={companionMood} animationsEnabled={companionAnimations} />
               </div>
 
-              <div className="ios-launcher-header__right">
+              <div className="np-top-bar__right">
                 <button
                   type="button"
-                  className="ios-launcher-dots-btn"
-                  onClick={() => window.island?.openSettings?.()}
-                  title="Island Settings"
-                  aria-label="Island Settings"
+                  className="np-top-icon-btn"
+                  onClick={() => selectUtility('controls')}
+                  title="Controls & Settings"
+                  aria-label="Controls"
                 >
-                  <Icon.Dots width={14} height={14} />
+                  <Icon.Sliders width={13} height={13} />
                 </button>
-
-                <motion.button
+                <button
                   type="button"
-                  layoutId="utility-surface-weather"
-                  className="ios-launcher-weather utility-tile utility-tile--weather"
-                  onClick={() => selectUtility('weather')}
-                  transition={morphTransition}
-                  title="Open Weather"
-                  aria-label="Open Weather"
+                  className="np-top-icon-btn"
+                  onClick={() => {
+                    window.island?.openWorkspace?.();
+                    onClose?.();
+                  }}
+                  title="Open Island Studio"
+                  aria-label="Open Studio"
                 >
-                  <div className="ios-launcher-weather__icon-row">
-                    <IOSWeatherIcon code={displayCode} isDay={isDay} size={24} animated />
-                    <span className="ios-launcher-weather__temp utility-tile-weather__temp">{displayTemp}°</span>
-                  </div>
-                  <span className="ios-launcher-weather__sub">{displayCity} · {displayCond}</span>
-                </motion.button>
+                  <Icon.Sparkles width={13} height={13} />
+                </button>
               </div>
             </div>
 
-            {/* Middle Section: Image 2 Music Card (Left) + Image 1 Bento Controls (Right) */}
-            <div className={`ios-hub-split ios-hub-split--cc${!media.active ? ' is-idle' : ''}`}>
-              <div className={`utilities-now-playing ios-music-card ios-music-card--ca ios-music-card--neutral ios-glass-card${media.active ? ' has-media' : ''}`}>
+            {/* Page 1 (Home): Left Image-2 Music Player · Right Clean Today Glance */}
+            <div className="np-home-split">
+              {/* Left: Exact Image-2 Now Playing */}
+              <div className="np-player">
                 {media.active ? (
                   <>
-                    <div className="ios-music-ca__header">
-                      <button
-                        type="button"
-                        className="ios-music-ca__top"
-                        onClick={() => setTab?.('playing')}
-                        title="Open Expanded Player"
-                        aria-label="Open Expanded Player"
-                      >
-                        <div className="ios-music-ca__art">
-                          {media.art ? (
-                            <img src={media.art} alt="" />
-                          ) : (
-                            <Icon.Music width={15} height={15} />
-                          )}
+                    <button
+                      type="button"
+                      className="np-player__art-btn"
+                      onClick={() => setTab?.('playing')}
+                      title="Open Expanded Player"
+                      aria-label="Open Expanded Player"
+                    >
+                      {media.art ? (
+                        <img src={media.art} alt="" className="np-player__art-img" />
+                      ) : (
+                        <div className="np-player__art-fallback">
+                          <Icon.Music width={26} height={26} />
                         </div>
-                        <div className="ios-music-ca__meta">
-                          <span className="ios-music-ca__title">{media.title || 'Unknown Track'}</span>
-                          <span className="ios-music-ca__artist">{media.artist || 'Unknown Artist'}</span>
-                        </div>
-                      </button>
-                      <div className="ios-music-card__eq" onClick={() => setTab?.('playing')}>
-                        <Equalizer color={accentColor || 'rgba(255, 255, 255, 0.65)'} playing={isPlaying} />
-                      </div>
-                    </div>
+                      )}
+                    </button>
 
-                    {media.durationMs > 0 && (
-                      <div className="ios-music-ca__inline-prog">
-                        <span>{formatRemaining(effectivePosMs)}</span>
-                        <div
-                          ref={musicSeekRef}
-                          className={`ios-music-ca__track${draggingBar === 'seek' ? ' is-dragging' : ''}`}
-                          role="slider"
-                          aria-label="Seek track"
-                          aria-valuemin={0}
-                          aria-valuemax={media.durationMs}
-                          aria-valuenow={effectivePosMs}
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            commitMusicSeek(e.clientX, true);
-                            setDraggingBar('seek');
-                          }}
-                        >
-                          <div
-                            className="ios-music-ca__fill"
-                            style={{ width: `${Math.min(100, (effectivePosMs / media.durationMs) * 100)}%` }}
-                          />
-                        </div>
-                        <span>-{formatRemaining(Math.max(0, media.durationMs - effectivePosMs))}</span>
-                      </div>
-                    )}
-
-                    <div className="ios-music-ca__controls">
-                      <span className="ios-music-ca__spacer" aria-hidden="true" />
-                      <div className="ios-music-ca__transport">
+                    <div className="np-player__body">
+                      <div className="np-player__head">
                         <button
                           type="button"
-                          className="ios-music-ca__btn"
+                          className="np-player__meta-btn"
+                          onClick={() => setTab?.('playing')}
+                          title="Open Expanded Player"
+                        >
+                          <span className="np-player__title">{media.title || 'Unknown Track'}</span>
+                          <span className="np-player__artist">{media.artist || 'Unknown Artist'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="np-player__output"
+                          onClick={() => setTab?.('playing')}
+                          title={audioOutput.label ? `${audioOutput.label} · Open Player` : 'Open Player'}
+                          aria-label="Audio Output & Player"
+                        >
+                          <AudioOutputIcon kind={audioOutput.kind} size={14} />
+                        </button>
+                      </div>
+
+                      <div className="np-player__transport">
+                        <button
+                          type="button"
+                          className="np-player__btn"
                           onClick={() => sendMediaControl('previous')}
                           title="Previous Track"
                           aria-label="Previous Track"
                         >
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
                           </svg>
                         </button>
                         <button
                           type="button"
-                          className="ios-music-ca__btn ios-music-ca__btn--main"
+                          className="np-player__btn np-player__btn--play"
                           onClick={() => sendMediaControl('playpause')}
                           title={isPlaying ? 'Pause' : 'Play'}
                           aria-label={isPlaying ? 'Pause' : 'Play'}
                         >
                           {isPlaying ? (
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <rect x="6" y="4.5" width="4.4" height="15" rx="1.4" />
-                              <rect x="13.6" y="4.5" width="4.4" height="15" rx="1.4" />
+                            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <rect x="6" y="4.5" width="4.5" height="15" rx="1.3" />
+                              <rect x="13.5" y="4.5" width="4.5" height="15" rx="1.3" />
                             </svg>
                           ) : (
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                               <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
                             </svg>
                           )}
                         </button>
                         <button
                           type="button"
-                          className="ios-music-ca__btn"
+                          className="np-player__btn"
                           onClick={() => sendMediaControl('next')}
                           title="Next Track"
                           aria-label="Next Track"
                         >
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                             <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
                           </svg>
                         </button>
                       </div>
-                      <button
-                        type="button"
-                        className="ios-music-ca__output"
-                        onClick={() => setTab?.('playing')}
-                        title={audioOutput.label ? `${audioOutput.label} · Open Lyrics` : 'Open Lyrics & Player'}
-                        aria-label="Open expanded lyrics"
-                      >
-                        <AudioOutputIcon kind={audioOutput.kind} size={16} />
-                      </button>
                     </div>
                   </>
                 ) : (
-                  <div className="ios-music-card__idle">
-                    {lastPlayed?.title ? (
-                      <>
-                        {lastPlayed.art ? (
-                          <img src={lastPlayed.art} alt="" className="ios-music-card__last-art" />
-                        ) : (
-                          <div className="utilities-np__art-btn is-idle">
-                            <Icon.Music width={14} height={14} />
-                          </div>
-                        )}
-                        <div className="utilities-np__info is-idle">
-                          <span className="utilities-np__title">{lastPlayed.title}</span>
-                          <span className="utilities-np__artist">
-                            {lastPlayed.artist ? `Last played · ${lastPlayed.artist}` : 'Last played'}
+                  <>
+                    <div className="np-player__art-btn is-idle">
+                      {lastPlayed?.art ? (
+                        <img src={lastPlayed.art} alt="" className="np-player__art-img" />
+                      ) : (
+                        <div className="np-player__art-fallback">
+                          <Icon.Music width={24} height={24} />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="np-player__body">
+                      <div className="np-player__head">
+                        <div className="np-player__meta-btn is-idle">
+                          <span className="np-player__title">
+                            {lastPlayed?.title || 'No Music Playing'}
+                          </span>
+                          <span className="np-player__artist">
+                            {lastPlayed?.artist ? `Last · ${lastPlayed.artist}` : 'Play audio to control'}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          className="ios-music-card__resume-btn"
-                          onClick={() => {
-                            const q = `${lastPlayed.title} ${lastPlayed.artist || ''}`.trim();
-                            window.island?.media?.openUrl?.(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`);
-                          }}
-                          title={`Play "${lastPlayed.title}" on YouTube Music`}
-                          aria-label={`Play ${lastPlayed.title}`}
-                        >
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M8 5v14l11-7z" />
-                          </svg>
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <div className="utilities-np__art-btn is-idle">
-                          <Icon.Music width={14} height={14} />
+                      </div>
+
+                      {lastPlayed?.title && (
+                        <div className="np-player__transport np-player__transport--idle">
+                          <button
+                            type="button"
+                            className="np-player__btn np-player__btn--play"
+                            onClick={() => {
+                              const q = `${lastPlayed.title} ${lastPlayed.artist || ''}`.trim();
+                              window.island?.media?.openUrl?.(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`);
+                            }}
+                            title={`Play "${lastPlayed.title}" on YouTube Music`}
+                            aria-label={`Play ${lastPlayed.title}`}
+                          >
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                            </svg>
+                          </button>
                         </div>
-                        <div className="utilities-np__info is-idle">
-                          <span className="utilities-np__title">No Music Playing</span>
-                          <span className="utilities-np__artist">Play songs to control audio</span>
-                        </div>
-                      </>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
 
-              <div className="ios-cc-bento ios-glass-card">
-                <div className="ios-cc-bento__left">
-                  <div className="ios-cc-bento__circles">
-                    <button
-                      type="button"
-                      className={`ios-cc-circle${sysStatus.wifiOn ? ' is-active' : ''}`}
-                      disabled={sysToggleBusy === 'wifi' || !sysStatus.wifiSupported}
-                      onClick={handleToggleWifi}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        if (window.island?.systemControls?.openQuickSettings) {
-                          window.island.systemControls.openQuickSettings();
-                        } else {
-                          window.island?.systemControls?.openWindowsSettings?.('network-wifi');
-                        }
-                      }}
-                      title={sysStatus.wifiOn ? `Wi-Fi: ${sysStatus.wifiSsid || 'On'} (Right-click for Quick Settings)` : 'Wi-Fi: Off (Right-click for Quick Settings)'}
-                      aria-label="Toggle Wi-Fi"
-                    >
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M5 12.55a11 11 0 0 1 14.08 0" />
-                        <path d="M1.42 9a16 16 0 0 1 21.16 0" />
-                        <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-                        <line x1="12" y1="20" x2="12.01" y2="20" />
-                        {!sysStatus.wifiOn && <line x1="3" y1="3" x2="21" y2="21" strokeWidth="2.4" />}
-                      </svg>
-                    </button>
+              <div className="np-home-divider" aria-hidden="true" />
 
-                    <button
-                      type="button"
-                      className={`ios-cc-circle${sysStatus.btOn ? ' is-active' : ''}`}
-                      disabled={sysToggleBusy === 'bt' || !sysStatus.btSupported}
-                      onClick={handleToggleBluetooth}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        if (window.island?.systemControls?.openQuickSettings) {
-                          window.island.systemControls.openQuickSettings();
-                        } else {
-                          window.island?.systemControls?.openWindowsSettings?.('bluetooth');
-                        }
-                      }}
-                      title={sysStatus.btOn ? 'Bluetooth: On (Right-click for Quick Settings)' : 'Bluetooth: Off (Right-click for Quick Settings)'}
-                      aria-label="Toggle Bluetooth"
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5" />
-                        {!sysStatus.btOn && <line x1="3" y1="3" x2="21" y2="21" strokeWidth="2.4" />}
-                      </svg>
-                    </button>
-                  </div>
-
-                  <div
-                    ref={briDragRef}
-                    className={`ios-cc-h-pill${!sysStatus.brightnessSupported ? ' is-disabled' : ''}`}
-                    role="slider"
-                    aria-label="Display Brightness"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={sysStatus.brightness}
-                    title={sysStatus.brightnessSupported ? `Brightness ${sysStatus.brightness}%` : 'External display brightness unavailable'}
-                    onPointerDown={(e) => {
-                      if (!sysStatus.brightnessSupported) return;
-                      e.preventDefault();
-                      const rect = briDragRef.current?.getBoundingClientRect();
-                      if (rect && rect.width > 0) {
-                        commitBrightness(((e.clientX - rect.left) / rect.width) * 100);
-                      }
-                      setDraggingBar('bri');
-                    }}
-                  >
-                    <div className="ios-cc-h-pill__fill" style={{ width: `${sysStatus.brightness}%` }} />
-                    <span className="ios-cc-h-pill__icon" aria-hidden="true">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                        <circle cx="12" cy="12" r="4.2" />
-                        <path d="M12 2v2.4M12 19.6V22M4.93 4.93l1.7 1.7M17.37 17.37l1.7 1.7M2 12h2.4M19.6 12H22M4.93 19.07l1.7-1.7M17.37 6.63l1.7-1.7" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" fill="none" />
-                      </svg>
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  ref={volDragRef}
-                  className="ios-cc-v-pillar"
-                  role="slider"
-                  aria-label="Master Volume"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={sysStatus.muted ? 0 : sysStatus.volume}
-                  title={sysStatus.muted ? 'Muted (Click icon to unmute)' : `Volume ${sysStatus.volume}%`}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    const rect = volDragRef.current?.getBoundingClientRect();
-                    if (rect && rect.height > 0) {
-                      commitVolume(((rect.bottom - e.clientY) / rect.height) * 100);
-                    }
-                    setDraggingBar('vol');
-                  }}
+              {/* Right: Clean Borderless Today Glance */}
+              <div className="np-glance">
+                <motion.button
+                  type="button"
+                  layoutId="utility-surface-weather"
+                  className="np-glance-row"
+                  onClick={() => selectUtility('weather')}
+                  transition={morphTransition}
+                  title="Open Weather"
                 >
-                  <div className="ios-cc-v-pillar__fill" style={{ height: `${sysStatus.muted ? 0 : sysStatus.volume}%` }} />
-                  <button
-                    type="button"
-                    className="ios-cc-v-pillar__icon-btn"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={handleToggleMute}
-                    title={sysStatus.muted ? 'Unmute' : 'Mute'}
-                    aria-label={sysStatus.muted ? 'Unmute' : 'Mute'}
-                  >
-                    {sysStatus.muted || sysStatus.volume === 0 ? (
-                      <Icon.VolumeX width={16} height={16} />
-                    ) : (
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
-                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                        <path d="M18.36 5.64a9 9 0 0 1 0 12.73" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                      </svg>
-                    )}
-                  </button>
-                </div>
+                  <IOSWeatherIcon code={displayCode} isDay={isDay} size={18} animated />
+                  <span className="np-glance-row__main">{displayTemp}°</span>
+                  <span className="np-glance-row__sub">{displayCond}</span>
+                </motion.button>
+
+                <button
+                  type="button"
+                  className="np-glance-row"
+                  onClick={() => selectUtility('clock')}
+                  title="Open Alarms & Timers"
+                >
+                  <Icon.Clock width={14} height={14} className="np-glance-row__icon" />
+                  <span className="np-glance-row__main">
+                    {nextTimer
+                      ? formatRemaining(nextTimer.fireAt - now)
+                      : nextAlarm
+                        ? (nextAlarm.time || nextAlarm.label || 'Alarm')
+                        : 'Alarms'}
+                  </span>
+                  <span className="np-glance-row__sub">
+                    {nextTimer ? (nextTimer.label || 'Timer') : nextAlarm ? 'Next' : 'None set'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="np-glance-row"
+                  onClick={() => selectUtility('tasks')}
+                  title="Open Tasks"
+                >
+                  <span className={`np-glance-dot${topTask ? '' : ' is-muted'}`} />
+                  <span className="np-glance-row__text">
+                    {topTask ? (topTask.title || topTask.text) : 'No pending tasks'}
+                  </span>
+                  {pendingTasks.length > 0 && (
+                    <span className="np-glance-row__badge">{pendingTasks.length}</span>
+                  )}
+                </button>
               </div>
             </div>
 
-            {/* Bottom Section: Customizable Liquid Glass Action Squircles */}
-            <div className="ios-launcher-squircles">
-              {orderedQuickActions.map(({ id, title, Glyph }) => (
-                <div
-                  key={id}
-                  className={`ios-squircle-item${ccEditMode ? ' is-editing' : ''}`}
-                  draggable={ccEditMode}
-                  onDragStart={() => setDragTileId(id)}
-                  onDragOver={(e) => {
-                    if (ccEditMode && dragTileId && dragTileId !== id) e.preventDefault();
-                  }}
-                  onDrop={() => {
-                    if (!ccEditMode || !dragTileId || dragTileId === id) return;
-                    const ids = orderedQuickActions.map((x) => x.id);
-                    const from = ids.indexOf(dragTileId);
-                    const to = ids.indexOf(id);
-                    if (from !== -1 && to !== -1) {
-                      ids.splice(from, 1);
-                      ids.splice(to, 0, dragTileId);
-                      updateCcPrefs({ order: ids });
-                    }
-                    setDragTileId(null);
-                  }}
-                >
-                  {ccEditMode && (
-                    <button
-                      type="button"
-                      className="ios-cc-remove-badge"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleHideTile(id);
-                      }}
-                      title={`Hide ${title}`}
-                      aria-label={`Hide ${title}`}
-                    >
-                      −
-                    </button>
-                  )}
-                  <motion.button
+            {/* Bottom Page Dots (Home · Shelf · Tasks · Translate) */}
+            <div className="np-page-dots" role="tablist" aria-label="Notch Pages">
+              {HUB_PAGES.map((page) => {
+                const active = activeUtility === page.id;
+                return (
+                  <button
+                    key={page.label}
                     type="button"
-                    layoutId={`utility-surface-${id}`}
-                    className="ios-squircle-tile ios-glass-card"
-                    onClick={() => {
-                      if (ccEditMode) return;
-                      if (id === 'studio') {
-                        window.island?.openWorkspace?.();
-                        onClose?.();
-                        return;
-                      }
-                      selectUtility(id);
-                    }}
-                    transition={morphTransition}
-                    style={{
-                      visibility: activeUtility === id ? 'hidden' : 'visible',
-                    }}
-                    title={ccEditMode ? `Drag to reorder ${title}` : `Open ${title}`}
-                    aria-label={`Open ${title}`}
+                    role="tab"
+                    aria-selected={active}
+                    className={`np-page-dot-btn${active ? ' is-active' : ''}`}
+                    onClick={() => selectUtility(page.id)}
+                    title={page.label}
+                    aria-label={page.label}
                   >
-                    <Glyph width={20} height={20} className="ios-squircle-icon" />
-                  </motion.button>
-                  <span className="ios-squircle-label">{title}</span>
-                </div>
-              ))}
+                    <span className="np-page-dot" />
+                  </button>
+                );
+              })}
             </div>
 
-            {ccEditMode && (
-              <div className="ios-cc-edit-bar ios-glass-card">
-                <div className="ios-cc-edit-row">
-                  <span className="ios-cc-edit-label">Glass</span>
-                  <input
-                    type="range"
-                    min={20}
-                    max={95}
-                    value={Math.round(ccPrefs.opacity * 100)}
-                    onChange={(e) => updateCcPrefs({ opacity: Number(e.target.value) / 100 })}
-                    className="ios-cc-edit-slider"
-                    aria-label="Liquid glass opacity"
-                  />
-                  <span className="ios-cc-edit-val">{Math.round(ccPrefs.opacity * 100)}%</span>
-                </div>
-                <div className="ios-cc-edit-row">
-                  <div className="ios-cc-swatches">
-                    {CC_TINT_SWATCHES.map((sw) => (
-                      <button
-                        key={sw.id}
-                        type="button"
-                        className={`ios-cc-swatch${ccPrefs.tint === sw.color ? ' is-selected' : ''}`}
-                        style={{ background: sw.color }}
-                        onClick={() => updateCcPrefs({ tint: sw.color })}
-                        title={sw.label}
-                        aria-label={`Tint ${sw.label}`}
-                      />
-                    ))}
-                  </div>
-                  <div className="ios-cc-edit-actions">
-                    <button
-                      type="button"
-                      className="ios-cc-edit-btn"
-                      onClick={() => updateCcPrefs({ opacity: 0.55, tint: '#ffffff', hidden: [], order: [] })}
-                    >
-                      Reset
-                    </button>
-                    <button
-                      type="button"
-                      className="ios-cc-edit-btn is-primary"
-                      onClick={() => setCcEditMode(false)}
-                    >
-                      Done
-                    </button>
-                  </div>
-                </div>
+            {/* Thin Bottom Edge Progress Line */}
+            {media.active && media.durationMs > 0 && (
+              <div
+                ref={musicSeekRef}
+                className={`np-edge-progress${draggingBar === 'seek' ? ' is-dragging' : ''}`}
+                role="slider"
+                aria-label="Seek track"
+                aria-valuemin={0}
+                aria-valuemax={media.durationMs}
+                aria-valuenow={effectivePosMs}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  commitMusicSeek(e.clientX, true);
+                  setDraggingBar('seek');
+                }}
+              >
+                <div
+                  className="np-edge-progress__fill"
+                  style={{ width: `${Math.min(100, (effectivePosMs / media.durationMs) * 100)}%` }}
+                />
               </div>
             )}
           </motion.div>
@@ -1483,8 +1409,225 @@ export default function LauncherPanel({
                     </div>
                   )}
 
+                  {activeUtility === 'translate' && (
+                    <div className="utility-pane cb-translate-pane">
+                      <div className="cb-util-header">
+                        <button
+                          type="button"
+                          className="cb-util-back"
+                          onClick={() => selectUtility(null)}
+                          aria-label="Back to Hub"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="15 18 9 12 15 6" />
+                          </svg>
+                          <span>Back</span>
+                        </button>
+
+                        <div className="cb-tr-langs">
+                          <select
+                            className="cb-tr-select"
+                            value={trSourceLang}
+                            onChange={(e) => setTrSourceLang(e.target.value)}
+                            aria-label="Source language"
+                          >
+                            <option value="auto">Auto</option>
+                            <option value="en">English</option>
+                            <option value="hi">Hindi</option>
+                            <option value="es">Spanish</option>
+                            <option value="fr">French</option>
+                            <option value="de">German</option>
+                            <option value="ja">Japanese</option>
+                            <option value="ko">Korean</option>
+                            <option value="zh-CN">Chinese</option>
+                            <option value="ar">Arabic</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            className="cb-tr-swap"
+                            onClick={() => {
+                              if (trSourceLang === 'auto') return;
+                              const prevSrc = trSourceLang;
+                              setTrSourceLang(trTargetLang);
+                              setTrTargetLang(prevSrc);
+                              if (trOutput) setTrInput(trOutput);
+                            }}
+                            disabled={trSourceLang === 'auto'}
+                            title="Swap languages"
+                            aria-label="Swap languages"
+                          >
+                            ⇄
+                          </button>
+
+                          <select
+                            className="cb-tr-select"
+                            value={trTargetLang}
+                            onChange={(e) => setTrTargetLang(e.target.value)}
+                            aria-label="Target language"
+                          >
+                            <option value="hi">Hindi</option>
+                            <option value="en">English</option>
+                            <option value="es">Spanish</option>
+                            <option value="fr">French</option>
+                            <option value="de">German</option>
+                            <option value="ja">Japanese</option>
+                            <option value="ko">Korean</option>
+                            <option value="zh-CN">Chinese</option>
+                            <option value="ar">Arabic</option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="cb-util-link"
+                          onClick={() => {
+                            window.island?.openWorkspace?.();
+                            onClose?.();
+                          }}
+                          title="Open Full Translator in Studio"
+                        >
+                          Studio ↗
+                        </button>
+                      </div>
+
+                      <div className="cb-tr-boxes">
+                        <div className="cb-tr-box">
+                          <textarea
+                            className="cb-tr-textarea"
+                            placeholder="Type or paste to translate…"
+                            value={trInput}
+                            onChange={(e) => setTrInput(e.target.value)}
+                            rows={3}
+                            autoFocus
+                          />
+                          {trInput && (
+                            <button
+                              type="button"
+                              className="cb-tr-clear"
+                              onClick={() => {
+                                setTrInput('');
+                                setTrOutput('');
+                                setTrError('');
+                              }}
+                              aria-label="Clear text"
+                              title="Clear"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="cb-tr-box cb-tr-box--out">
+                          <div className="cb-tr-output">
+                            {trBusy ? (
+                              <span className="cb-tr-placeholder">Translating…</span>
+                            ) : trError ? (
+                              <span className="cb-tr-error">{trError}</span>
+                            ) : trOutput ? (
+                              trOutput
+                            ) : (
+                              <span className="cb-tr-placeholder">Live translation appears here…</span>
+                            )}
+                          </div>
+                          {trOutput && !trBusy && (
+                            <div className="cb-tr-actions">
+                              <button
+                                type="button"
+                                className="cb-tr-act-btn"
+                                onClick={() => {
+                                  try {
+                                    navigator.clipboard?.writeText(trOutput);
+                                    setTrCopied(true);
+                                    setTimeout(() => setTrCopied(false), 1400);
+                                  } catch {}
+                                }}
+                              >
+                                {trCopied ? 'Copied' : 'Copy'}
+                              </button>
+                              <button
+                                type="button"
+                                className="cb-tr-act-btn"
+                                onClick={() => {
+                                  try {
+                                    window.speechSynthesis?.cancel();
+                                    const u = new SpeechSynthesisUtterance(trOutput);
+                                    u.lang = trTargetLang;
+                                    window.speechSynthesis?.speak(u);
+                                  } catch {}
+                                }}
+                              >
+                                Speak
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
                   {activeUtility === 'controls' && (
                     <div className="utility-pane utility-pane--controls">
+                      <div className="cb-util-header" style={{ marginBottom: 4 }}>
+                        <button
+                          type="button"
+                          className="cb-util-back"
+                          onClick={() => selectUtility(null)}
+                          aria-label="Back to Hub"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="15 18 9 12 15 6" />
+                          </svg>
+                          <span>Controls</span>
+                        </button>
+
+                        <div className="cb-ctrl-toggles">
+                          <button
+                            type="button"
+                            className={`utility-ctrl-pill${sysStatus.wifiOn ? ' is-active' : ''}`}
+                            disabled={sysToggleBusy === 'wifi' || !sysStatus.wifiSupported}
+                            onClick={handleToggleWifi}
+                          >
+                            Wi-Fi {sysStatus.wifiOn ? 'On' : 'Off'}
+                          </button>
+                          <button
+                            type="button"
+                            className={`utility-ctrl-pill${sysStatus.btOn ? ' is-active' : ''}`}
+                            disabled={sysToggleBusy === 'bt' || !sysStatus.btSupported}
+                            onClick={handleToggleBluetooth}
+                          >
+                            BT {sysStatus.btOn ? 'On' : 'Off'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="utility-ctrl-row">
+                        <span className="utility-ctrl-label">Brightness ({sysStatus.brightness}%)</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          disabled={!sysStatus.brightnessSupported}
+                          value={sysStatus.brightness}
+                          onChange={(e) => commitBrightness(Number(e.target.value))}
+                          className="utility-ctrl-slider"
+                          aria-label="Display Brightness"
+                        />
+                      </div>
+
+                      <div className="utility-ctrl-row">
+                        <span className="utility-ctrl-label">Master Volume ({sysStatus.muted ? 0 : sysStatus.volume}%)</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={sysStatus.muted ? 0 : sysStatus.volume}
+                          onChange={(e) => commitVolume(Number(e.target.value))}
+                          className="utility-ctrl-slider"
+                          aria-label="Master Volume"
+                        />
+                      </div>
+
                       <div className="utility-ctrl-row">
                         <span className="utility-ctrl-label">Notch Visibility</span>
                         <div className="utility-ctrl-pills">

@@ -2709,3 +2709,901 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* === Island Studio v1: Frosted Windows 11 Acrylic + 64px Slim Rail + Bento Panels === */
+.quiet-glass-window.workspace-layout {
+  background: rgba(16, 18, 25, 0.56);
+}
+
+.quiet-glass-window.workspace-layout.is-dynamic {
+  background: rgba(14, 16, 22, 0.48);
+}
+
+.workspace-rail {
+  width: 70px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 6px;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  flex-shrink: 0;
+}
+
+.workspace-rail__items,
+.workspace-rail__footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.workspace-rail__btn {
+  width: 54px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(244, 244, 246, 0.62);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.workspace-rail__btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+
+.workspace-rail__btn.is-active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.workspace-rail__label {
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.workspace-rail__art-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  padding: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent, #60a5fa) 55%, transparent);
+}
+
+.workspace-rail__art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ws-tool-converter {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ws-bento-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.ws-bento-grid--2col {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.ws-glass-bento {
+  padding: 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-bento-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-bento-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.ws-bento-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(244, 244, 246, 0.8);
+}
+
+.ws-glass-select {
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 22, 30, 0.85);
+  color: #ffffff;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.ws-translator-area,
+.ws-translator-output {
+  width: 100%;
+  min-height: 150px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.22);
+  color: #f4f4f6;
+  font-size: 13.5px;
+  line-height: 1.5;
+  padding: 12px;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.ws-translator-output {
+  white-space: pre-wrap;
+  overflow-y: auto;
+}
+
+.ws-fx-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-fx-result {
+  font-size: 26px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.ws-fx-result span {
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+.ws-muted {
+  color: rgba(244, 244, 246, 0.56);
+}
+
+.ws-cleaner-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-cleaner-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ws-cleaner-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ws-cleaner-cmd {
+  font-size: 11.5px;
+  color: #93c5fd;
+  background: rgba(0, 0, 0, 0.28);
+  padding: 3px 8px;
+  border-radius: 6px;
+  align-self: flex-start;
+}
+
+.ws-cleaner-status {
+  font-size: 11.5px;
+  color: #86efac;
+  margin-top: 2px;
+}
+
+.ws-cleaner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+
+/* === Gliding Menu Pills + 2-Column Media Lab === */
+.workspace-rail__btn {
+  position: relative;
+}
+
+.workspace-rail__glider {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  z-index: 0;
+}
+
+.workspace-rail__btn.is-active {
+  background: transparent;
+  border-color: transparent;
+}
+
+.workspace-rail__icon,
+.workspace-rail__label {
+  position: relative;
+  z-index: 1;
+}
+
+.ws-studio-tab {
+  position: relative;
+}
+
+.ws-studio-tab.is-active {
+  background: transparent;
+}
+
+.ws-studio-tab__glider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  z-index: 0;
+}
+
+.ws-studio-tab__label {
+  position: relative;
+  z-index: 1;
+}
+
+.ws-media-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.85fr);
+  gap: 18px;
+  align-items: start;
+}
+
+@media (max-width: 780px) {
+  .ws-media-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ws-media-player-card,
+.ws-media-export-card {
+  padding: 14px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-media-player-card.is-fullscreen {
+  background: #050609;
+  justify-content: center;
+}
+
+.ws-media-video-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.ws-media-video-frame .ws-studio-stage__video {
+  width: 100%;
+  max-height: 320px;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: contain;
+}
+
+.ws-media-player-card.is-fullscreen .ws-studio-stage__video {
+  max-height: calc(100vh - 96px);
+}
+
+.ws-media-res-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(12, 14, 20, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11px;
+  font-weight: 600;
+  z-index: 2;
+}
+
+.ws-media-overlay-bar {
+  width: 100%;
+  padding: 10px 12px 9px;
+  background: linear-gradient(180deg, rgba(10, 12, 18, 0.2), rgba(10, 12, 18, 0.88));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+}
+
+.ws-pro-scrub--overlay {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  position: relative;
+}
+
+.ws-pro-scrub--overlay .ws-pro-scrub__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #93c5fd, #ffffff);
+  position: relative;
+}
+
+.ws-pro-scrub__thumb {
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.7);
+}
+
+.ws-media-overlay-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ws-media-overlay-left,
+.ws-media-overlay-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-media-seg-tray {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ws-media-seg-btn {
+  padding: 7px 6px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: rgba(244, 244, 246, 0.68);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ws-media-seg-btn:hover:not(:disabled) {
+  color: #ffffff;
+}
+
+.ws-media-seg-btn.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.ws-media-meta-line {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 2px;
+  font-size: 12px;
+  color: rgba(244, 244, 246, 0.84);
+}
+
+.ws-media-meta-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.ws-media-meta-line small {
+  color: rgba(244, 244, 246, 0.56);
+  font-size: 11.5px;
+}
+
+.ws-media-export-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+
+/* === YouTube-Style Widescreen Media Lab + Thicker Sidebar + Gliding Export Pills === */
+.workspace-rail {
+  width: 168px;
+  align-items: stretch;
+  padding: 14px 10px;
+}
+
+.workspace-rail__btn {
+  width: 100%;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+}
+
+.workspace-rail__label {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.workspace-rail__footer {
+  align-items: stretch;
+}
+
+.workspace-rail__art-btn {
+  align-self: center;
+  margin-bottom: 4px;
+}
+
+.ws-tool-panel--studio {
+  max-width: 1360px;
+  width: 100%;
+  padding: 24px 32px;
+  box-sizing: border-box;
+}
+
+.ws-media-split {
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 22px;
+}
+
+.ws-media-video-frame {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.42);
+  box-shadow: 0 22px 64px rgba(0, 0, 0, 0.52);
+}
+
+.ws-media-video-frame .ws-studio-stage__video {
+  width: 100%;
+  max-height: 520px;
+  display: block;
+}
+
+.ws-media-video-frame.is-fullscreen {
+  background: #050609;
+  justify-content: center;
+}
+
+.ws-media-video-frame.is-fullscreen .ws-studio-stage__video {
+  max-height: calc(100vh - 84px);
+}
+
+.ws-pro-scrub--overlay {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.24);
+  transition: height 120ms ease;
+}
+
+.ws-pro-scrub--overlay:hover {
+  height: 7px;
+}
+
+.ws-yt-icon-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  padding: 4px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 140ms ease, transform 120ms ease;
+}
+
+.ws-yt-icon-btn:hover {
+  color: #ffffff;
+  transform: scale(1.08);
+}
+
+.ws-yt-vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-yt-vol-slider {
+  width: 68px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  position: relative;
+}
+
+.ws-yt-vol-slider__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #ffffff;
+  position: relative;
+}
+
+.ws-yt-vol-slider__thumb {
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.45);
+}
+
+.ws-media-seg-btn {
+  position: relative;
+}
+
+.ws-media-seg-btn.is-active {
+  background: transparent;
+}
+
+.ws-media-seg-glider {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  z-index: 0;
+}
+
+.ws-media-seg-label {
+  position: relative;
+  z-index: 1;
+}
+
+
+/* === Clean 76px Icon Rail + Zero-Black-Box Overlay Video + Export Labels === */
+.workspace-rail {
+  width: 76px;
+  align-items: center;
+  padding: 14px 8px;
+}
+
+.workspace-rail__btn {
+  width: 58px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 4px;
+}
+
+.workspace-rail__label {
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.ws-media-video-frame {
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  background: transparent;
+  box-shadow: 0 22px 64px rgba(0, 0, 0, 0.5);
+  align-self: start;
+}
+
+.ws-media-video-frame .ws-studio-stage__video {
+  width: 100%;
+  height: auto;
+  max-height: 540px;
+  display: block;
+  object-fit: cover;
+  border-radius: 18px;
+}
+
+.ws-media-video-frame.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  border-radius: 0;
+  background: #050609;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ws-media-video-frame.is-fullscreen .ws-studio-stage__video {
+  max-height: 100vh;
+  width: 100%;
+  object-fit: contain;
+  border-radius: 0;
+}
+
+.ws-media-overlay-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 22px 14px 12px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.78));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  z-index: 3;
+}
+
+.ws-pro-scrub--overlay {
+  flex: none;
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  cursor: pointer;
+  position: relative;
+  overflow: visible;
+  transition: height 120ms ease;
+}
+
+.ws-pro-scrub--overlay:hover {
+  height: 6px;
+}
+
+.ws-pro-scrub--overlay .ws-pro-scrub__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #93c5fd, #ffffff);
+  position: relative;
+}
+
+.ws-pro-scrub__thumb {
+  width: 11px;
+  height: 11px;
+}
+
+.ws-media-tray-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-media-tray-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: rgba(244, 244, 246, 0.55);
+  padding-left: 2px;
+}
+
+
+/* === Clean iOS/YT Player (No Glow, Auto-Hide, Zero Shadow Behind Video) + Responsive Split === */
+@media (max-width: 960px) {
+  .ws-media-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ws-media-video-frame {
+  box-shadow: none;
+  background: transparent;
+}
+
+.ws-media-video-frame.is-playing .ws-media-overlay-bar {
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.ws-media-video-frame:hover .ws-media-overlay-bar,
+.ws-media-video-frame.is-fullscreen .ws-media-overlay-bar {
+  opacity: 1;
+}
+
+.ws-media-overlay-bar {
+  padding: 18px 14px 10px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.45) 100%);
+  gap: 8px;
+}
+
+.ws-pro-scrub--overlay {
+  height: 3px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.ws-pro-scrub--overlay:hover {
+  height: 5px;
+}
+
+.ws-pro-scrub--overlay .ws-pro-scrub__fill {
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.ws-pro-scrub__thumb {
+  width: 9px;
+  height: 9px;
+  background: #ffffff;
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.ws-pro-scrub--overlay:hover .ws-pro-scrub__thumb {
+  opacity: 1;
+}
+
+.ws-yt-vol-slider {
+  width: 52px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.ws-yt-vol-slider__fill {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.ws-yt-vol-slider__thumb {
+  width: 8px;
+  height: 8px;
+  box-shadow: none;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.ws-yt-vol-slider:hover .ws-yt-vol-slider__thumb {
+  opacity: 1;
+}
+
+.ws-media-fs-placeholder {
+  padding: 48px 20px;
+  border-radius: 18px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  text-align: center;
+  color: rgba(244, 244, 246, 0.65);
+  font-size: 13px;
+}
+
+
+/* === Zero-Remount Fullscreen Stacking + YouTube Title + Thicker Tactile Scrubber === */
+.workspace-layout:has(.ws-media-video-frame.is-fullscreen) .workspace-titlebar,
+.workspace-layout:has(.ws-media-video-frame.is-fullscreen) .workspace-rail {
+  display: none;
+}
+
+.workspace-layout:has(.ws-media-video-frame.is-fullscreen) .ws-tool-panel--studio > *:not(.ws-studio-ambient-canvas) {
+  z-index: auto;
+}
+
+.ws-media-top-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 14px 16px 24px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 100%);
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.ws-media-video-frame:hover .ws-media-top-bar,
+.ws-media-video-frame:not(.is-playing) .ws-media-top-bar,
+.ws-media-video-frame.is-fullscreen .ws-media-top-bar {
+  opacity: 1;
+}
+
+.ws-media-top-title {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-pro-scrub--overlay {
+  height: 6px;
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.ws-pro-scrub--overlay:hover {
+  height: 8px;
+}
+
+.ws-pro-scrub--overlay .ws-pro-scrub__fill {
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.ws-pro-scrub__thumb {
+  width: 14px;
+  height: 14px;
+  right: -7px;
+  background: #ffffff;
+}
+
+.ws-yt-vol-slider {
+  width: 64px;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.ws-yt-vol-slider__thumb {
+  width: 11px;
+  height: 11px;
+}
+
+
+/* === Auto-Hiding Player HUD + Zero Rounded-Corner Bleed in Fullscreen === */
+.quiet-glass-window.workspace-layout:has(.ws-media-video-frame.is-fullscreen),
+.quiet-glass-window.workspace-layout:has(.ws-media-video-frame.is-fullscreen) .workspace-canvas,
+.quiet-glass-window.workspace-layout:has(.ws-media-video-frame.is-fullscreen) .ws-tool-panel--studio {
+  border-radius: 0 !important;
+  border: none !important;
+  background: #050609 !important;
+}
+
+.ws-media-video-frame.is-fullscreen {
+  border-radius: 0 !important;
+}
+
+.ws-media-video-frame.is-hud-idle.is-playing .ws-media-overlay-bar,
+.ws-media-video-frame.is-hud-idle.is-playing .ws-media-top-bar {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+
+.ws-media-video-frame.is-hud-idle.is-playing.is-fullscreen {
+  cursor: none;
+}
+
+.ws-media-video-frame.is-hud-visible .ws-media-overlay-bar,
+.ws-media-video-frame.is-hud-visible .ws-media-top-bar {
+  opacity: 1 !important;
+}

@@ -21,6 +21,7 @@
     "@ncdai/react-wheel-picker": "^1.2.3",
     "astronomy-engine": "^2.1.19",
     "framer-motion": "^14.4.0",
+    "koffi": "^3.5.1",
     "kokoro-js": "^1.2.1",
     "ogl": "^1.0.11",
     "pdf-parse": "^2.4.5",

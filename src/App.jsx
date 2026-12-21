@@ -5,6 +5,7 @@ import WorkspaceApp from './components/workspace/WorkspaceApp';
 import SettingsApp from './components/settings/SettingsApp';
 import CompanionApp from './components/companion/CompanionApp';
 import CinemaPlayer from './components/cinema/CinemaPlayer';
+import CustomBarApp from './components/bar/CustomBarApp';
 import { island, isMock } from './lib/bridge';
 import { useClickThrough } from './hooks/useClickThrough';
 
@@ -83,12 +84,14 @@ export default function App() {
   const isSettingsWin = hash === '#settings' || hash.startsWith('#settings?');
   const isCinemaWin = hash === '#cinema' || hash.startsWith('#cinema?');
   const isCompanionWin = hash === '#companion' || hash.startsWith('#companion?');
+  const isBarWin = hash === '#bar' || hash.startsWith('#bar?');
+  const isBarCcWin = hash === '#bar-cc' || hash.startsWith('#bar-cc?');
 
   useEffect(() => {
-    if (isMock && !isPetWin && !isWorkspaceWin && !isSettingsWin && !isCinemaWin && !isCompanionWin) {
+    if (isMock && !isPetWin && !isWorkspaceWin && !isSettingsWin && !isCinemaWin && !isCompanionWin && !isBarWin && !isBarCcWin) {
       document.body.classList.add('mock');
     }
-  }, [isPetWin, isWorkspaceWin, isSettingsWin, isCinemaWin, isCompanionWin]);
+  }, [isPetWin, isWorkspaceWin, isSettingsWin, isCinemaWin, isCompanionWin, isBarWin, isBarCcWin]);
 
   if (isPetWin) {
     return (
@@ -126,6 +129,22 @@ export default function App() {
     return (
       <ErrorBoundary>
         <CinemaPlayer />
+      </ErrorBoundary>
+    );
+  }
+
+  if (isBarWin) {
+    return (
+      <ErrorBoundary>
+        <CustomBarApp mode="bar" />
+      </ErrorBoundary>
+    );
+  }
+
+  if (isBarCcWin) {
+    return (
+      <ErrorBoundary>
+        <CustomBarApp mode="cc" />
       </ErrorBoundary>
     );
   }

@@ -137,6 +137,13 @@ export default function SettingsApp() {
   const [mediaSourceMode, setMediaSourceMode] = useState('smart');
   const [displayInfo, setDisplayInfo] = useState({ selectedDisplayId: null, displays: [] });
   const [idlePrefs, setIdlePrefsState] = useState(getIdleNotchPrefs);
+  const [taskbarState, setTaskbarState] = useState({ barEnabled: false, hideNativeTaskbar: false });
+
+  useEffect(() => {
+    window.island?.taskbar?.getState?.().then((s) => {
+      if (s) setTaskbarState({ barEnabled: Boolean(s.barEnabled), hideNativeTaskbar: Boolean(s.hideNativeTaskbar) });
+    }).catch(() => {});
+  }, []);
 
   // AI & Voice preferences (persisted to localStorage + .env status)
   const [aiShortcutTarget, setAiShortcutTarget] = useState(() => localStorage.getItem('island_ai_shortcut_target') || 'notch');
@@ -395,6 +402,48 @@ export default function SettingsApp() {
                   </p>
 
                   <div className="settings-list-group">
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Custom Liquid Glass Bar</span>
+                        <span className="settings-item-row__sub">Float Island&apos;s translucent dock &amp; Control Center at bottom edge.</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={`settings-switch${taskbarState.barEnabled ? ' is-checked' : ''}`}
+                        role="switch"
+                        aria-checked={taskbarState.barEnabled}
+                        onClick={async () => {
+                          const next = !taskbarState.barEnabled;
+                          const res = await window.island?.taskbar?.setEnabled?.(next);
+                          if (res) setTaskbarState({ barEnabled: Boolean(res.barEnabled), hideNativeTaskbar: Boolean(res.hideNativeTaskbar) });
+                        }}
+                      >
+                        <span className="settings-switch__thumb" />
+                      </button>
+                    </div>
+
+                    {taskbarState.barEnabled && (
+                      <div className="settings-item-row">
+                        <div className="settings-item-row__text">
+                          <span className="settings-item-row__label">Hide Windows Taskbar</span>
+                          <span className="settings-item-row__sub">Replaces Shell_TrayWnd with AppBar space &amp; crash-safe watchdog restore.</span>
+                        </div>
+                        <button
+                          type="button"
+                          className={`settings-switch${taskbarState.hideNativeTaskbar ? ' is-checked' : ''}`}
+                          role="switch"
+                          aria-checked={taskbarState.hideNativeTaskbar}
+                          onClick={async () => {
+                            const next = !taskbarState.hideNativeTaskbar;
+                            const res = await window.island?.taskbar?.setHideNative?.(next);
+                            if (res) setTaskbarState((p) => ({ ...p, hideNativeTaskbar: Boolean(res.hideNativeTaskbar) }));
+                          }}
+                        >
+                          <span className="settings-switch__thumb" />
+                        </button>
+                      </div>
+                    )}
+
                     <div className="settings-item-row">
                       <div className="settings-item-row__text">
                         <span className="settings-item-row__label">Launch on Startup</span>

@@ -64,6 +64,7 @@ const { ClipboardShelfService } = require('./clipboard-shelf');
 const { getSupportedTargets, detectMediaType, convertFile, removeBackgroundPreview } = require('./converter');
 const { LanShareServer } = require('./share-lan');
 const { SystemControlsService } = require('./system-controls');
+const { TaskbarManager } = require('./taskbar-manager');
 const { VideoDownloaderService } = require('./downloader');
 const { OriginalsVault } = require('./originals');
 const { matchAndRunLocalIntent, executeConfirmedAction } = require('./local-intent');
@@ -74,6 +75,7 @@ let kokoroLocalService = null;
 let groqService = null;
 let ollamaService = null;
 let windowManager = null;
+let taskbarManager = null;
 let appVolumeController = null;
 let clipboardShelf = null;
 let lanShareServer = null;
@@ -1576,6 +1578,159 @@ function wireIpc() {
     handle('sys:toggle-wifi', () => systemControls.toggleWifi());
     handle('sys:toggle-bluetooth', () => systemControls.toggleBluetooth());
     handle('sys:open-quick-settings', () => systemControls.openQuickSettings());
+
+    // Custom Liquid Glass Taskbar + Safe Native Taskbar Hider
+    taskbarManager = new TaskbarManager();
+    taskbarManager.restoreIfOrphaned();
+
+    handle('taskbar:get-state', () => ({
+      barEnabled: Boolean(store ? store.get('custom_bar_enabled', false) : false),
+      hideNativeTaskbar: Boolean(store ? store.get('hide_native_taskbar', true) : true),
+    }));
+
+    handle('taskbar:set-enabled', (enabled) => {
+      const next = Boolean(enabled);
+      if (store) store.set('custom_bar_enabled', next);
+      const hideNative = Boolean(store ? store.get('hide_native_taskbar', true) : true);
+      if (next) {
+        windowManager?.openCustomBar({ taskbarManager, hideNativeTaskbar: hideNative });
+      } else {
+        windowManager?.closeCustomBar({ taskbarManager });
+      }
+      return { ok: true, barEnabled: next, hideNativeTaskbar: next ? hideNative : false };
+    });
+
+    handle('taskbar:set-hide-native', (hide) => {
+      const next = Boolean(hide);
+      if (store) store.set('hide_native_taskbar', next);
+      const barEnabled = Boolean(store ? store.get('custom_bar_enabled', false) : false);
+      if (next && barEnabled) {
+        windowManager?.openCustomBar({ taskbarManager, hideNativeTaskbar: true });
+      } else {
+        taskbarManager?.dispose();
+      }
+      return { ok: true, hideNativeTaskbar: next };
+    });
+
+    handle('taskbar:set-cc-open', (open) => {
+      windowManager?.toggleControlCenter?.(typeof open === 'boolean' ? open : undefined);
+      return { ok: true };
+    });
+
+    handle('taskbar:launch-app', (target) => {
+      const clean = String(target || '').trim();
+      if (!clean) return { ok: false };
+      if (clean.startsWith('ms-settings:')) {
+        shell.openExternal(clean);
+        return { ok: true };
+      }
+      const { execFile } = require('child_process');
+      execFile('cmd.exe', ['/c', 'start', '', clean], { windowsHide: true }, () => {});
+      return { ok: true };
+    });
+
+    handle('taskbar:get-dock-items', () => {
+      if (!taskbarManager) return [];
+      return taskbarManager.getDockItems({ app, shell });
+    });
+
+    handle('taskbar:focus-or-launch', (item) => {
+      if (!item) return { ok: false };
+      if (item.hwnd && !item.isFocused && taskbarManager?.focusWindow(item.hwnd)) {
+        return { ok: true, action: 'focused' };
+      }
+      if (item.target) {
+        if (item.args) {
+          const { spawn } = require('child_process');
+          spawn(item.target, [item.args], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        } else {
+          shell.openPath(item.target).catch(() => {});
+        }
+        return { ok: true, action: 'launched' };
+      }
+      return { ok: false };
+    });
+
+    // Safe System Cache & Temp Cleanup (allowlisted actions only)
+    handle('cleaner:run', async (actionId) => {
+      const id = String(actionId || '').trim();
+      const { execFile, spawn } = require('child_process');
+      const runCmd = (cmd, args) => new Promise((resolve) => {
+        execFile(cmd, args, { windowsHide: true, timeout: 15000 }, (err, stdout, stderr) => {
+          resolve({ ok: !err, stdout: String(stdout || '').trim(), stderr: String(stderr || '').trim() });
+        });
+      });
+
+      const cleanDirSafe = (dirPath) => {
+        let removed = 0;
+        let skipped = 0;
+        let freedBytes = 0;
+        if (!dirPath || !fs.existsSync(dirPath)) return { ok: true, removed: 0, skipped: 0, freedBytes: 0 };
+        const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+        for (const entry of entries) {
+          const full = path.join(dirPath, entry.name);
+          try {
+            const st = fs.statSync(full);
+            const sz = st.isFile() ? st.size : 0;
+            fs.rmSync(full, { recursive: true, force: true });
+            removed++;
+            freedBytes += sz;
+          } catch {
+            skipped++;
+          }
+        }
+        return { ok: true, removed, skipped, freedBytes };
+      };
+
+      if (id === 'user_temp') {
+        const res = cleanDirSafe(process.env.TEMP || os.tmpdir());
+        return { ...res, message: `Cleared ${res.removed} items (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed, ${res.skipped} in use).` };
+      }
+      if (id === 'win_temp') {
+        const res = cleanDirSafe(path.join(process.env.WINDIR || 'C:\\Windows', 'Temp'));
+        return { ...res, message: `Cleared ${res.removed} items (${res.skipped} protected/in use).` };
+      }
+      if (id === 'dns_flush') {
+        const r = await runCmd('ipconfig.exe', ['/flushdns']);
+        return { ok: r.ok, message: r.ok ? 'DNS Resolver Cache flushed.' : (r.stderr || 'Failed to flush DNS.') };
+      }
+      if (id === 'store_reset') {
+        spawn('wsreset.exe', [], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+        return { ok: true, message: 'Microsoft Store cache reset launched.' };
+      }
+      if (id === 'disk_cleanup') {
+        spawn('cleanmgr.exe', [], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+        return { ok: true, message: 'Windows Disk Cleanup opened.' };
+      }
+      return { ok: false, message: 'Unknown cleanup action.' };
+    });
+
+    // Fast Live Text Translator (zero-key GTX endpoint)
+    handle('translate:text', async ({ text, sourceLang = 'auto', targetLang = 'en' } = {}) => {
+      const q = String(text || '').trim();
+      if (!q) return { ok: true, translated: '', detectedLang: sourceLang };
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(q)}`;
+      return new Promise((resolve) => {
+        https.get(url, { timeout: 8000 }, (res) => {
+          let body = '';
+          res.on('data', (c) => { body += c; });
+          res.on('end', () => {
+            try {
+              const parsed = JSON.parse(body);
+              const translated = Array.isArray(parsed?.[0])
+                ? parsed[0].map((seg) => seg?.[0] || '').join('')
+                : '';
+              const detectedLang = parsed?.[2] || sourceLang;
+              resolve({ ok: Boolean(translated), translated, detectedLang });
+            } catch {
+              resolve({ ok: false, error: 'Failed to parse translation' });
+            }
+          });
+        }).on('error', (err) => {
+          resolve({ ok: false, error: err?.message || 'Translation network error' });
+        });
+      });
+    });
     handle('sys:open-settings', (page) => {
       const ALLOWED = new Set(['network-wifi', 'bluetooth', 'sound', 'display']);
       const target = ALLOWED.has(String(page)) ? String(page) : 'network-wifi';
@@ -2316,10 +2471,20 @@ if (!app.requestSingleInstanceLock()) {
       globalShortcut.register(COMPANION_SHORTCUT, () => windowManager?.openCompanion({ wake: true }));
       globalShortcut.register(SETTINGS_SHORTCUT, () => windowManager?.openSettings());
 
+      if (store && store.get('custom_bar_enabled', false)) {
+        const hideNative = Boolean(store.get('hide_native_taskbar', true));
+        windowManager?.openCustomBar({ taskbarManager, hideNativeTaskbar: hideNative });
+      }
+
       for (const event of ['display-metrics-changed', 'display-added', 'display-removed']) {
         screen.on(event, () => {
           placeWindow();
           placePetWindow();
+          if (store && store.get('custom_bar_enabled', false)) {
+            const hideNative = Boolean(store.get('hide_native_taskbar', true));
+            windowManager?.repositionCustomBar({ taskbarManager, hideNativeTaskbar: hideNative });
+            if (hideNative) taskbarManager?.hideNativeTaskbar();
+          }
         });
       }
 
@@ -2341,6 +2506,11 @@ if (!app.requestSingleInstanceLock()) {
 
     app.on('will-quit', () => {
       globalShortcut.unregisterAll();
+      if (taskbarManager) {
+        try {
+          taskbarManager.dispose();
+        } catch {}
+      }
       if (kokoroLocalService) {
         try {
           kokoroLocalService.dispose();

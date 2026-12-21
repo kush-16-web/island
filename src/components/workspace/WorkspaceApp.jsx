@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import Titlebar from '../common/Titlebar';
 import { useThemeMode } from '../common/useThemeMode';
 import { useWindowState } from '../common/useWindowState';
@@ -594,16 +595,129 @@ export default function WorkspaceApp() {
         </div>
       )}
       <Titlebar
-        title={assistantName}
+        title={ENABLE_AI_V2 ? assistantName : 'Island Studio'}
         accentColor={accentColor}
         isDynamic={hasAlbumColor}
-        showBrand={false}
+        showBrand={!ENABLE_AI_V2}
         isMaximized={isMaximized}
         onToggleMaximize={toggleMaximize}
       />
 
       <div className="workspace-main-row">
-        {/* ChatGPT-Style Sidebar (260px expanded, 52px icon rail collapsed) */}
+        {!ENABLE_AI_V2 ? (
+          <aside className="workspace-rail" aria-label="Island Studio Navigation">
+            <div className="workspace-rail__items">
+              {[
+                {
+                  id: 'media',
+                  label: 'Media',
+                  icon: (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <polygon points="23 7 16 12 23 17 23 7" />
+                      <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'image',
+                  label: 'Image',
+                  icon: (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                      <circle cx="8.5" cy="8.5" r="1.5" />
+                      <polyline points="21 15 16 10 5 21" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'translate',
+                  label: 'Translate',
+                  icon: (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="m5 8 6 6" />
+                      <path d="m4 14 6-6 2-3" />
+                      <path d="M2 5h12" />
+                      <path d="M7 2h1" />
+                      <path d="m22 22-5-10-5 10" />
+                      <path d="M14 18h6" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'tools',
+                  label: 'Tools',
+                  icon: (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="12" y1="1" x2="12" y2="23" />
+                      <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                    </svg>
+                  ),
+                },
+                {
+                  id: 'shelf',
+                  label: 'Shelf',
+                  icon: <Icon.Clipboard width={18} height={18} />,
+                },
+                {
+                  id: 'cleaner',
+                  label: 'Cleaner',
+                  icon: (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 6h18" />
+                      <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+                      <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+                    </svg>
+                  ),
+                },
+              ].map((nav) => (
+                <button
+                  key={nav.id}
+                  type="button"
+                  className={`workspace-rail__btn${activeTool === nav.id ? ' is-active' : ''}`}
+                  onClick={() => setActiveTool(nav.id)}
+                  title={nav.label}
+                >
+                  {activeTool === nav.id && (
+                    <motion.div
+                      layoutId="ws-rail-active-glider"
+                      className="workspace-rail__glider"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    />
+                  )}
+                  <span className="workspace-rail__icon">{nav.icon}</span>
+                  <span className="workspace-rail__label">{nav.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="workspace-rail__footer">
+              {coverArtUrl && (
+                <button
+                  type="button"
+                  className="workspace-rail__art-btn"
+                  onClick={() => window.island?.media?.control?.('playPause')}
+                  title={playingTrack?.title ? `${playingTrack.title} — Click to Play/Pause` : 'Now Playing'}
+                >
+                  <img src={coverArtUrl} alt="" className="workspace-rail__art-img" />
+                </button>
+              )}
+              <button
+                type="button"
+                className="workspace-rail__btn"
+                onClick={() => window.island?.openSettings?.()}
+                title="Settings"
+              >
+                <span className="workspace-rail__icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                </span>
+                <span className="workspace-rail__label">Settings</span>
+              </button>
+            </div>
+          </aside>
+        ) : (
         <aside
           className={`workspace-sidebar${sidebarOpen ? ' is-open' : ' is-collapsed'}`}
           aria-label="Conversation history"
@@ -795,6 +909,7 @@ export default function WorkspaceApp() {
             </button>
           </div>
         </aside>
+        )}
 
         {/* Main Conversation Canvas */}
         <main

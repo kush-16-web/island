@@ -44,6 +44,8 @@ export function useLyrics(media, currentPositionMs, userOffsetMs) {
   }, [media?.active, media?.title, media?.artist]);
 
   const activeTrackRef = useRef('');
+  const latestDurationRef = useRef(0);
+  latestDurationRef.current = media?.durationMs ? media.durationMs / 1000 : 0;
 
   useEffect(() => {
     if (!trackKey) {
@@ -79,7 +81,7 @@ export function useLyrics(media, currentPositionMs, userOffsetMs) {
       return;
     }
 
-    const durationSec = media.durationMs ? media.durationMs / 1000 : 0;
+    const durationSec = latestDurationRef.current;
     const cleanArtist = media.artist ? media.artist.split(/\s+[•·|]\s+/)[0].trim() : '';
     fetchLyrics({
       title: media.title,
@@ -94,7 +96,7 @@ export function useLyrics(media, currentPositionMs, userOffsetMs) {
     return () => {
       cancelled = true;
     };
-  }, [trackKey, media?.durationMs]);
+  }, [trackKey]);
 
   const activeLineIndex = useMemo(() => {
     if (!lyricsData || !lyricsData.isSynced || !lyricsData.lines || lyricsData.lines.length === 0) return -1;

@@ -102,7 +102,7 @@ class WindowManager {
     if (channel === 'media') {
       this.lastMediaState = payload;
     }
-    const wins = [this.islandWin, this.workspaceWin, this.settingsWin, this.petWin, this.cinemaWin, this.companionWin];
+    const wins = [this.islandWin, this.workspaceWin, this.settingsWin, this.petWin, this.cinemaWin, this.companionWin, this.customBarWin, this.ccWin];
     for (const w of wins) {
       if (w && !w.isDestroyed() && w.webContents && !w.webContents.isDestroyed()) {
         try {
@@ -581,6 +581,17 @@ class WindowManager {
       } else {
         targetWin.maximize();
       }
+    } else if (action === 'fullscreen') {
+      targetWin.setFullScreen(!targetWin.isFullScreen());
+    } else if (action === 'enter-fullscreen') {
+      targetWin.setFullScreen(true);
+      targetWin.setAlwaysOnTop(true, 'screen-saver');
+      targetWin.setHasShadow?.(false);
+      targetWin.focus();
+    } else if (action === 'exit-fullscreen') {
+      targetWin.setAlwaysOnTop(false);
+      targetWin.setFullScreen(false);
+      targetWin.setHasShadow?.(true);
     } else if (action === 'close') {
       targetWin.close();
     }
@@ -589,6 +600,235 @@ class WindowManager {
   isWindowMaximized(senderWebContents) {
     const targetWin = BrowserWindow.fromWebContents(senderWebContents);
     return targetWin && !targetWin.isDestroyed() ? targetWin.isMaximized() : false;
+  }
+
+  /**
+   * Custom Liquid Glass Taskbar / Dock (#bar)
+   * Renders a solid-hitbox always-on-top bar at the bottom of the primary display.
+   * Expands upward cleanly when the Liquid Glass Control Center is opened.
+   */
+  openCustomBar({ taskbarManager = null, hideNativeTaskbar = false } = {}) {
+    if (this.customBarWin && !this.customBarWin.isDestroyed()) {
+      if (hideNativeTaskbar && taskbarManager) {
+        this._ignoreAppBarMetricsUntil = Date.now() + 800;
+        taskbarManager.hideNativeTaskbar();
+      }
+      this.repositionCustomBar({ taskbarManager, hideNativeTaskbar });
+      if (!this.customBarWin.isVisible()) this.customBarWin.showInactive();
+      this.customBarWin.setAlwaysOnTop(true, 'screen-saver');
+      this.customBarWin.moveTop();
+      return this.customBarWin;
+    }
+
+    const primaryDisplay = screen ? screen.getPrimaryDisplay() : null;
+    const bounds = primaryDisplay ? primaryDisplay.bounds : { x: 0, y: 0, width: 1280, height: 800 };
+    const barHeight = 54;
+    this._customBarExpanded = false;
+
+    this.customBarWin = new BrowserWindow({
+      x: bounds.x,
+      y: bounds.y + bounds.height - barHeight,
+      width: bounds.width,
+      height: barHeight,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: false,
+      focusable: true,
+      show: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: this.preloadPath,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    const targetUrl = this.devUrl
+      ? `${this.devUrl}#bar`
+      : `file://${this.distHtmlPath}#bar`;
+
+    this.customBarWin.loadURL(targetUrl);
+
+    this.customBarWin.once('ready-to-show', () => {
+      if (this.customBarWin && !this.customBarWin.isDestroyed()) {
+        if (this.lastMediaState) {
+          this.customBarWin.webContents.send('media', this.lastMediaState);
+        }
+        if (hideNativeTaskbar && taskbarManager) {
+          this._ignoreAppBarMetricsUntil = Date.now() + 800;
+          taskbarManager.hideNativeTaskbar();
+          const dipRect = { x: bounds.x, y: bounds.y + bounds.height - barHeight, width: bounds.width, height: barHeight };
+          const physRect = screen.dipToScreenRect ? screen.dipToScreenRect(this.customBarWin, dipRect) : dipRect;
+          taskbarManager.registerAppBar(
+            this.customBarWin.getNativeWindowHandle(),
+            physRect,
+            'bottom'
+          );
+        }
+        this.customBarWin.setBounds({
+          x: bounds.x,
+          y: bounds.y + bounds.height - barHeight,
+          width: bounds.width,
+          height: barHeight,
+        });
+        this.customBarWin.showInactive();
+        this.customBarWin.setAlwaysOnTop(true, 'screen-saver');
+        this.customBarWin.moveTop();
+        this._ensureControlCenterWin();
+      }
+    });
+
+    this.customBarWin.on('closed', () => {
+      this.customBarWin = null;
+      this._customBarExpanded = false;
+      if (this.ccWin && !this.ccWin.isDestroyed()) {
+        this.ccWin.close();
+        this.ccWin = null;
+      }
+      if (taskbarManager) taskbarManager.dispose();
+    });
+
+    return this.customBarWin;
+  }
+
+  _ensureControlCenterWin() {
+    if (this.ccWin && !this.ccWin.isDestroyed()) return this.ccWin;
+    const primaryDisplay = screen ? screen.getPrimaryDisplay() : null;
+    const bounds = primaryDisplay ? primaryDisplay.bounds : { x: 0, y: 0, width: 1280, height: 800 };
+    const ccW = 356;
+    const ccH = 420;
+    const x = bounds.x + bounds.width - ccW - 14;
+    const y = bounds.y + bounds.height - 54 - ccH - 8;
+
+    this.ccWin = new BrowserWindow({
+      x,
+      y,
+      width: ccW,
+      height: ccH,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      hasShadow: true,
+      roundedCorners: true,
+      backgroundMaterial: process.platform === 'win32' ? 'acrylic' : undefined,
+      show: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: this.preloadPath,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+
+    this.ccWin.setAlwaysOnTop(true, 'screen-saver');
+    const targetUrl = this.devUrl
+      ? `${this.devUrl}#bar-cc`
+      : `file://${this.distHtmlPath}#bar-cc`;
+    this.ccWin.loadURL(targetUrl);
+
+    this.ccWin.once('ready-to-show', () => {
+      if (this.ccWin && !this.ccWin.isDestroyed() && this.lastMediaState) {
+        this.ccWin.webContents.send('media', this.lastMediaState);
+      }
+    });
+
+    this.ccWin.on('blur', () => {
+      if (this.ccWin && !this.ccWin.isDestroyed() && this.ccWin.isVisible()) {
+        this.ccWin.hide();
+        this._customBarExpanded = false;
+        if (this.customBarWin && !this.customBarWin.isDestroyed()) {
+          try { this.customBarWin.webContents.send('taskbar:cc-state', { open: false }); } catch {}
+        }
+      }
+    });
+
+    this.ccWin.on('closed', () => {
+      this.ccWin = null;
+      this._customBarExpanded = false;
+    });
+
+    return this.ccWin;
+  }
+
+  toggleControlCenter(open) {
+    if (!this.customBarWin || this.customBarWin.isDestroyed()) return;
+    const primaryDisplay = screen ? screen.getPrimaryDisplay() : null;
+    const bounds = primaryDisplay ? primaryDisplay.bounds : { x: 0, y: 0, width: 1280, height: 800 };
+    const barHeight = 54;
+    const cc = this._ensureControlCenterWin();
+    if (!cc || cc.isDestroyed()) return;
+
+    const targetOpen = typeof open === 'boolean' ? open : !cc.isVisible();
+    if (targetOpen) {
+      const ccW = 356;
+      const ccH = 420;
+      cc.setBounds({
+        x: bounds.x + bounds.width - ccW - 14,
+        y: bounds.y + bounds.height - barHeight - ccH - 8,
+        width: ccW,
+        height: ccH,
+      });
+      if (this.lastMediaState) {
+        try { cc.webContents.send('media', this.lastMediaState); } catch {}
+      }
+      cc.show();
+      cc.focus();
+      this._customBarExpanded = true;
+    } else {
+      cc.hide();
+      this._customBarExpanded = false;
+    }
+    if (this.customBarWin && !this.customBarWin.isDestroyed()) {
+      try { this.customBarWin.webContents.send('taskbar:cc-state', { open: targetOpen }); } catch {}
+    }
+  }
+
+  repositionCustomBar({ taskbarManager = null, hideNativeTaskbar = false } = {}) {
+    if (!this.customBarWin || this.customBarWin.isDestroyed()) return;
+    const primaryDisplay = screen ? screen.getPrimaryDisplay() : null;
+    const bounds = primaryDisplay ? primaryDisplay.bounds : { x: 0, y: 0, width: 1280, height: 800 };
+    const barHeight = 54;
+
+    this.customBarWin.setBounds({
+      x: bounds.x,
+      y: bounds.y + bounds.height - barHeight,
+      width: bounds.width,
+      height: barHeight,
+    });
+    if (hideNativeTaskbar && taskbarManager && (!this._ignoreAppBarMetricsUntil || Date.now() > this._ignoreAppBarMetricsUntil)) {
+      this._ignoreAppBarMetricsUntil = Date.now() + 800;
+      const dipRect = { x: bounds.x, y: bounds.y + bounds.height - barHeight, width: bounds.width, height: barHeight };
+      const physRect = screen.dipToScreenRect ? screen.dipToScreenRect(this.customBarWin, dipRect) : dipRect;
+      taskbarManager.registerAppBar(
+        this.customBarWin.getNativeWindowHandle(),
+        physRect,
+        'bottom'
+      );
+    }
+  }
+
+  closeCustomBar({ taskbarManager = null } = {}) {
+    if (taskbarManager) taskbarManager.dispose();
+    if (this.ccWin && !this.ccWin.isDestroyed()) {
+      this.ccWin.close();
+      this.ccWin = null;
+    }
+    if (this.customBarWin && !this.customBarWin.isDestroyed()) {
+      this.customBarWin.close();
+      this.customBarWin = null;
+    }
+    this._customBarExpanded = false;
   }
 }
 
