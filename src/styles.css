@@ -23654,3 +23654,147 @@ button:hover .lucide-icon--bell {
   opacity: 0.55;
   cursor: default;
 }
+
+/* iOS Volume & Brightness OSD Pill HUD (Flat Apple-Native, No Glow) */
+.osd-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+}
+
+.osd-pill__ico-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.osd-pill__track.is-interactive {
+  cursor: pointer;
+}
+
+.osd-pill__track {
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.osd-pill__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: none;
+}
+
+/* iOS Charging & Low Battery Pill HUD */
+.power-pill {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+}
+
+.power-pill__inner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.power-pill__label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.power-pill__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.power-pill__pct {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.power-pill__ring-wrap {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.power-pill__ring-svg {
+  transform: rotate(-90deg);
+}
+
+.power-pill__ring-bg {
+  fill: none;
+  stroke: rgba(48, 209, 88, 0.22);
+  stroke-width: 2.4;
+}
+
+.power-pill__ring-fg {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.power-pill__bolt {
+  position: absolute;
+}
+
+.ios-bat-cap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ios-bat-bolt-wrap {
+  position: absolute;
+  inset: 0;
+  padding-right: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.idle-mini-bat {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+}
+
+.osd-pill__inner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.osd-pill__val {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  font-variant-numeric: tabular-nums;
+  min-width: 28px;
+  text-align: right;
+  flex-shrink: 0;
+}

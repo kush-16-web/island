@@ -40,6 +40,8 @@ const CHANNELS = new Set([
   'download:progress',
   'aura:settings-changed',
   'net:speed-progress',
+  'island:osd-update',
+  'island:power-event',
 ]);
 
 contextBridge.exposeInMainWorld('island', {
@@ -229,6 +231,26 @@ contextBridge.exposeInMainWorld('island', {
       const listener = (_e, data) => cb(data);
       ipcRenderer.on('net:speed-progress', listener);
       return () => ipcRenderer.removeListener('net:speed-progress', listener);
+    },
+  },
+
+  osd: {
+    onUpdate: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      const listener = (_e, data) => cb(data);
+      ipcRenderer.on('island:osd-update', listener);
+      return () => ipcRenderer.removeListener('island:osd-update', listener);
+    },
+  },
+
+  power: {
+    getStatus: () => ipcRenderer.invoke('power:get-status'),
+    pickSound: (kind) => ipcRenderer.invoke('power:pick-sound', String(kind || 'charging')),
+    onEvent: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      const listener = (_e, data) => cb(data);
+      ipcRenderer.on('island:power-event', listener);
+      return () => ipcRenderer.removeListener('island:power-event', listener);
     },
   },
 

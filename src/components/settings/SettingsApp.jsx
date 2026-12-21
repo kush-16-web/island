@@ -16,6 +16,7 @@ import {
   loadSmartStackPrefs,
   saveSmartStackPrefs,
 } from '../../lib/island-layout-prefs';
+import { playPowerSound } from '../../lib/audio/power-chime';
 import '../common/quiet-glass.css';
 import './settings-window.css';
 
@@ -152,6 +153,50 @@ export default function SettingsApp() {
   const [cleanerScan, setCleanerScan] = useState({ loading: false, drives: [], ram: null, caches: {}, largeFiles: [] });
   const [cleanerBusyId, setCleanerBusyId] = useState(null);
   const [cleanerMsg, setCleanerMsg] = useState('');
+  const [powerSounds, setPowerSounds] = useState(() => {
+    try {
+      return {
+        muted: localStorage.getItem('island:power-sound-muted') === 'true',
+        showOsdPercent: localStorage.getItem('island:show-osd-percent') === 'true',
+        chargingUrl: localStorage.getItem('island:power-sound-charging-url') || '',
+        chargingName: localStorage.getItem('island:power-sound-charging-name') || 'Default Chime',
+        lowUrl: localStorage.getItem('island:power-sound-low-url') || '',
+        lowName: localStorage.getItem('island:power-sound-low-name') || 'Default Chime',
+      };
+    } catch {
+      return { muted: false, showOsdPercent: false, chargingUrl: '', chargingName: 'Default Chime', lowUrl: '', lowName: 'Default Chime' };
+    }
+  });
+
+  const handlePickPowerSound = async (kind) => {
+    const res = await window.island?.power?.pickSound?.(kind);
+    if (!res?.ok || !res.url) return;
+    setPowerSounds((prev) => {
+      const next = kind === 'charging'
+        ? { ...prev, chargingUrl: res.url, chargingName: res.fileName }
+        : { ...prev, lowUrl: res.url, lowName: res.fileName };
+      try {
+        localStorage.setItem(kind === 'charging' ? 'island:power-sound-charging-url' : 'island:power-sound-low-url', res.url);
+        localStorage.setItem(kind === 'charging' ? 'island:power-sound-charging-name' : 'island:power-sound-low-name', res.fileName);
+      } catch {}
+      return next;
+    });
+    flashSaved();
+  };
+
+  const handleResetPowerSound = (kind) => {
+    setPowerSounds((prev) => {
+      const next = kind === 'charging'
+        ? { ...prev, chargingUrl: '', chargingName: 'Default Chime' }
+        : { ...prev, lowUrl: '', lowName: 'Default Chime' };
+      try {
+        localStorage.removeItem(kind === 'charging' ? 'island:power-sound-charging-url' : 'island:power-sound-low-url');
+        localStorage.removeItem(kind === 'charging' ? 'island:power-sound-charging-name' : 'island:power-sound-low-name');
+      } catch {}
+      return next;
+    });
+    flashSaved();
+  };
 
   const runCleanerScan = async () => {
     if (!window.island?.cleaner?.scan) return;
@@ -896,6 +941,122 @@ export default function SettingsApp() {
                             </div>
                           </div>
                         ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <h3 className="settings-subhead" style={{ marginTop: 18 }}>Power &amp; HUD Indicators</h3>
+                  <div className="settings-list-group" style={{ padding: 12 }}>
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Show Volume &amp; Brightness %</span>
+                        <span className="settings-item-row__sub">Display numeric percentage beside the OSD slider</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={`settings-toggle${powerSounds.showOsdPercent ? ' is-on' : ''}`}
+                        onClick={() => {
+                          const nextVal = !powerSounds.showOsdPercent;
+                          setPowerSounds((p) => ({ ...p, showOsdPercent: nextVal }));
+                          try {
+                            localStorage.setItem('island:show-osd-percent', String(nextVal));
+                            window.dispatchEvent(new CustomEvent('island:osd-prefs-changed'));
+                          } catch {}
+                          flashSaved();
+                        }}
+                        role="switch"
+                        aria-checked={powerSounds.showOsdPercent}
+                        aria-label="Show Volume and Brightness Percentage"
+                      >
+                        <span className="settings-toggle__thumb" />
+                      </button>
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Mute Power Sounds</span>
+                        <span className="settings-item-row__sub">Silence Charging &amp; Low Battery chimes</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={`settings-toggle${powerSounds.muted ? ' is-on' : ''}`}
+                        onClick={() => {
+                          const nextMuted = !powerSounds.muted;
+                          setPowerSounds((p) => ({ ...p, muted: nextMuted }));
+                          try { localStorage.setItem('island:power-sound-muted', String(nextMuted)); } catch {}
+                          flashSaved();
+                        }}
+                        role="switch"
+                        aria-checked={powerSounds.muted}
+                        aria-label="Mute Power Sounds"
+                      >
+                        <span className="settings-toggle__thumb" />
+                      </button>
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Charging Sound</span>
+                        <span className="settings-item-row__sub">{powerSounds.chargingName}</span>
+                      </div>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="settings-chip"
+                          onClick={() => playPowerSound('charging', powerSounds.chargingUrl, false)}
+                          title="Preview Charging Sound"
+                        >
+                          ▶
+                        </button>
+                        <button
+                          type="button"
+                          className="settings-chip"
+                          onClick={() => handlePickPowerSound('charging')}
+                        >
+                          Upload
+                        </button>
+                        {powerSounds.chargingUrl && (
+                          <button
+                            type="button"
+                            className="settings-chip"
+                            onClick={() => handleResetPowerSound('charging')}
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Low Battery Sound</span>
+                        <span className="settings-item-row__sub">{powerSounds.lowName}</span>
+                      </div>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="settings-chip"
+                          onClick={() => playPowerSound('low-battery', powerSounds.lowUrl, false)}
+                          title="Preview Low Battery Sound"
+                        >
+                          ▶
+                        </button>
+                        <button
+                          type="button"
+                          className="settings-chip"
+                          onClick={() => handlePickPowerSound('low-battery')}
+                        >
+                          Upload
+                        </button>
+                        {powerSounds.lowUrl && (
+                          <button
+                            type="button"
+                            className="settings-chip"
+                            onClick={() => handleResetPowerSound('low-battery')}
+                          >
+                            Reset
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>

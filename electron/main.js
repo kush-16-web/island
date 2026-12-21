@@ -7,7 +7,7 @@ const https = require('https');
 const os = require('os');
 const path = require('path');
 const { Readable } = require('stream');
-const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, protocol, screen, session, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, protocol, screen, session, shell, systemPreferences } = require('electron');
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -65,6 +65,7 @@ const { ClipboardShelfService } = require('./clipboard-shelf');
 const { getSupportedTargets, detectMediaType, convertFile, removeBackgroundPreview } = require('./converter');
 const { LanShareServer } = require('./share-lan');
 const { SystemControlsService } = require('./system-controls');
+const osdMonitor = require('./osd-monitor');
 const { TaskbarManager } = require('./taskbar-manager');
 const { VideoDownloaderService } = require('./downloader');
 const { OriginalsVault } = require('./originals');
@@ -1557,6 +1558,7 @@ function wireIpc() {
     // Real Windows System Controls (Wi-Fi, Bluetooth, Brightness, Master Volume)
     const systemControls = new SystemControlsService();
     systemControls.getStatus().catch(() => {});
+    osdMonitor.start((payload) => send('island:osd-update', payload));
     handle('sys:get-status', () => systemControls.getStatus());
     handle('sys:set-brightness', (val) => systemControls.setBrightness(val));
     handle('sys:set-volume', async (val) => {
@@ -2106,6 +2108,87 @@ function wireIpc() {
       const uploadMbps = await measureUpload();
       emitProg({ phase: 'done', pingMs, downloadMbps, uploadMbps, progress: 1 });
       return { ok: true, pingMs, downloadMbps, uploadMbps, testedAt: Date.now() };
+    });
+
+    // Windows Power & Battery Listener (Charging & Low Battery <= 20% / <= 10%)
+    let warned20 = false;
+    let warned10 = false;
+    const readBatteryInfo = () => new Promise((resolve) => {
+      if (process.platform !== 'win32') return resolve(null);
+      const { execFile } = require('child_process');
+      const ps = 'Get-CimInstance Win32_Battery | Select-Object -First 1 EstimatedChargeRemaining,BatteryStatus | ConvertTo-Json -Compress';
+      execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 4000 }, (err, stdout) => {
+        if (err || !stdout) return resolve(null);
+        try {
+          const d = JSON.parse(String(stdout).trim());
+          const pct = Number(d?.EstimatedChargeRemaining);
+          const status = Number(d?.BatteryStatus);
+          if (!Number.isFinite(pct)) return resolve(null);
+          // BatteryStatus 2 = AC / charging
+          const onBattery = status !== 2 && powerMonitor.isOnBatteryPower();
+          resolve({ percent: Math.max(0, Math.min(100, Math.round(pct))), onBattery, isCharging: !onBattery });
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+
+    const checkBatteryThresholds = async () => {
+      const info = await readBatteryInfo();
+      if (!info) return;
+      send('island:power-event', { type: 'power-status', isCharging: info.isCharging, percent: info.percent });
+      if (!info.onBattery) {
+        if (info.percent > 20) warned20 = false;
+        if (info.percent > 10) warned10 = false;
+        return;
+      }
+      if (info.percent > 20) warned20 = false;
+      if (info.percent > 10) warned10 = false;
+      if (info.percent <= 10 && !warned10) {
+        warned10 = true;
+        warned20 = true;
+        send('island:power-event', { type: 'low-battery', percent: info.percent, level: 'critical' });
+      } else if (info.percent <= 20 && !warned20) {
+        warned20 = true;
+        send('island:power-event', { type: 'low-battery', percent: info.percent, level: 'warning' });
+      }
+    };
+
+    powerMonitor.on('on-ac', async () => {
+      const info = await readBatteryInfo();
+      const percent = info?.percent ?? 100;
+      if (percent > 20) warned20 = false;
+      if (percent > 10) warned10 = false;
+      send('island:power-event', { type: 'charging', percent, isCharging: true });
+    });
+
+    powerMonitor.on('on-battery', async () => {
+      const info = await readBatteryInfo();
+      send('island:power-event', { type: 'power-status', isCharging: false, percent: info?.percent ?? 100 });
+      checkBatteryThresholds();
+    });
+
+    const batteryPoll = setInterval(checkBatteryThresholds, 30000);
+    app.on('will-quit', () => clearInterval(batteryPoll));
+
+    handle('power:get-status', () => readBatteryInfo());
+
+    handle('power:pick-sound', async (kind) => {
+      const safeKind = kind === 'low-battery' ? 'low-battery' : 'charging';
+      const result = await dialog.showOpenDialog({
+        title: `Choose ${safeKind === 'charging' ? 'Charging' : 'Low Battery'} Sound`,
+        properties: ['openFile'],
+        filters: [{ name: 'Audio Files', extensions: ['mp3', 'wav', 'ogg'] }],
+      });
+      if (result.canceled || !result.filePaths?.[0]) return { ok: false, canceled: true };
+      const srcPath = result.filePaths[0];
+      const ext = path.extname(srcPath).toLowerCase() || '.mp3';
+      const dir = path.join(app.getPath('userData'), 'power-sounds');
+      fs.mkdirSync(dir, { recursive: true });
+      const destPath = path.join(dir, `${safeKind}${ext}`);
+      fs.copyFileSync(srcPath, destPath);
+      const url = `island-media://local/?path=${encodeURIComponent(destPath)}&v=${Date.now()}`;
+      return { ok: true, url, fileName: path.basename(srcPath) };
     });
 
     handle('sys:open-settings', (page) => {
@@ -2882,6 +2965,7 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     app.on('will-quit', () => {
+      osdMonitor.stop();
       globalShortcut.unregisterAll();
       if (taskbarManager) {
         try {

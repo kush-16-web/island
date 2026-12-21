@@ -187,6 +187,12 @@ export function computeNotchDimensions({
   if (mode === 'toast') {
     return { width: 384, height: 66, bottomRadius: 22 };
   }
+  if (mode === 'osd') {
+    return { width: 240, height: 36, bottomRadius: 18 };
+  }
+  if (mode === 'power') {
+    return { width: 224, height: 36, bottomRadius: 18 };
+  }
 
   // Reactive drop target when dragging a file over the compact notch
   if (isDropTarget && notchState !== NOTCH_STATES.EXPANDED && mode !== 'hub') {

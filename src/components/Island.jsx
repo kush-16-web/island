@@ -39,6 +39,7 @@ import {
   getCompactLiveActivity,
   getShelfCompanionMood,
 } from '../lib/shelf-jobs';
+import { playPowerSound } from '../lib/audio/power-chime';
 
 const SIZE = {
   idle: { w: 200, h: 36 },
@@ -153,6 +154,243 @@ function CompactVoiceView({ voice, width }) {
         ))}
       </div>
       <span className="compact__title">{assistantName}: {stateLabel}</span>
+    </View>
+  );
+}
+
+function IosBatteryCapsule({ percent = 100, color = '#30D158', charging = false, size = 'lg', animateFromZero = false }) {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
+  const isSm = size === 'sm';
+  const w = isSm ? 18 : 28;
+  const h = isSm ? 9 : 14;
+  const rx = isSm ? 2.5 : 4;
+  const strokeW = isSm ? 1 : 1.5;
+  const nubW = isSm ? 1.5 : 2;
+  const nubH = isSm ? 4 : 5;
+  const pad = isSm ? 1.6 : 2.4;
+  const maxFillW = Math.max(0, w - pad * 2);
+  const targetW = (maxFillW * pct) / 100;
+
+  return (
+    <span className={`ios-bat-cap${isSm ? ' is-sm' : ''}`} style={{ width: w + nubW + 2, height: h }}>
+      <svg width={w + nubW + 2} height={h} viewBox={`0 0 ${w + nubW + 2} ${h}`} style={{ display: 'block' }}>
+        <rect
+          x={strokeW / 2}
+          y={strokeW / 2}
+          width={w - strokeW}
+          height={h - strokeW}
+          rx={rx}
+          fill="none"
+          stroke="rgba(255, 255, 255, 0.38)"
+          strokeWidth={strokeW}
+        />
+        <rect
+          x={w + 0.5}
+          y={(h - nubH) / 2}
+          width={nubW}
+          height={nubH}
+          rx={0.8}
+          fill="rgba(255, 255, 255, 0.42)"
+        />
+        <motion.rect
+          x={pad}
+          y={pad}
+          height={h - pad * 2}
+          rx={isSm ? 1.2 : 2}
+          fill={color}
+          initial={animateFromZero ? { width: 0 } : false}
+          animate={{ width: targetW }}
+          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+        />
+      </svg>
+      {charging && (
+        <span className="ios-bat-bolt-wrap" aria-hidden="true">
+          <motion.svg
+            width={isSm ? 7 : 10}
+            height={isSm ? 7 : 10}
+            viewBox="0 0 24 24"
+            fill="#ffffff"
+            initial={{ scale: 0.4, opacity: 0 }}
+            animate={{ scale: [0.4, 1.15, 1], opacity: 1 }}
+            transition={{ duration: 0.38 }}
+          >
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+          </motion.svg>
+        </span>
+      )}
+    </span>
+  );
+}
+
+function PowerPillView({ power, width }) {
+  if (!power) return null;
+  const isCharging = power.type === 'charging';
+  const pct = Math.max(0, Math.min(100, Math.round(Number(power.percent) || 0)));
+  const lowColor = power.level === 'critical' || pct <= 10 ? '#FF453A' : '#FF9F0A';
+
+  return (
+    <View w={width} h={36} className="power-pill">
+      <motion.div
+        key={`power-${power.seq}`}
+        className="power-pill__inner"
+        animate={!isCharging ? { x: [0, -4, 4, -2, 2, 0] } : { x: 0 }}
+        transition={{ duration: 0.36, ease: 'easeOut' }}
+      >
+        <span className="power-pill__label">
+          {isCharging ? 'Charging' : 'Low Battery'}
+        </span>
+        <div className="power-pill__right">
+          <span
+            className="power-pill__pct"
+            style={{ color: isCharging ? '#30D158' : lowColor }}
+          >
+            {pct}%
+          </span>
+          <IosBatteryCapsule
+            percent={pct}
+            color={isCharging ? '#30D158' : lowColor}
+            charging={isCharging}
+            size="lg"
+            animateFromZero={isCharging}
+          />
+        </div>
+      </motion.div>
+    </View>
+  );
+}
+
+function OsdPillView({ osd, width, showPercent, onUserChange, onToggleMute }) {
+  const [kick, setKick] = useState(0); // -1 left, 0 rest, 1 right
+  const trackRef = useRef(null);
+  const draggingRef = useRef(false);
+  const lastSendTsRef = useRef(0);
+
+  useEffect(() => {
+    if (!osd) return;
+    const d = Number(osd.delta) || 0;
+    const v = Math.round(Number(osd.value) || 0);
+    if ((v >= 100 && d > 0) || (v <= 0 && d < 0)) {
+      setKick(d > 0 ? 1 : -1);
+      const t = setTimeout(() => setKick(0), 110);
+      return () => clearTimeout(t);
+    }
+  }, [osd?.seq]);
+
+  if (!osd) return null;
+  const isBri = osd.type === 'brightness';
+  const muted = Boolean(osd.muted) && !isBri;
+  const pct = muted ? 0 : Math.max(0, Math.min(100, Math.round(Number(osd.value) || 0)));
+  const trackH = osd.thin ? 5 : 14;
+
+  const applyPointer = (clientX, forceSend = false) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    const nextPct = Math.round(ratio * 100);
+    const nowTs = Date.now();
+    onUserChange?.(osd.type, nextPct, forceSend || nowTs - lastSendTsRef.current > 45);
+    if (forceSend || nowTs - lastSendTsRef.current > 45) {
+      lastSendTsRef.current = nowTs;
+    }
+  };
+
+  return (
+    <View w={width} h={36} className="osd-pill">
+      <motion.div
+        className="osd-pill__inner"
+        initial={{ opacity: 0, scale: 0.92, y: -3 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.94, y: -2 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <motion.button
+          type="button"
+          layout
+          transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+          className="osd-pill__ico-btn"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!isBri) onToggleMute?.();
+          }}
+          title={isBri ? `Brightness ${pct}%` : (muted ? 'Unmute' : 'Mute')}
+          aria-label={isBri ? 'Brightness' : (muted ? 'Unmute' : 'Mute')}
+        >
+          {isBri ? (
+            <motion.svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              animate={{ rotate: pct * 1.8, scale: 0.92 + (pct / 100) * 0.14 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </motion.svg>
+          ) : muted || pct === 0 ? (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          ) : (
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              {pct > 0 && <path d="M14.5 9.2a3.8 3.8 0 0 1 0 5.6" />}
+              {pct > 33 && <path d="M17.2 7a7 7 0 0 1 0 10" />}
+              {pct > 66 && <path d="M19.8 4.8a10.2 10.2 0 0 1 0 14.4" />}
+            </svg>
+          )}
+        </motion.button>
+        <motion.div
+          ref={trackRef}
+          className="osd-pill__track is-interactive"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            draggingRef.current = true;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            applyPointer(e.clientX, true);
+          }}
+          onPointerMove={(e) => {
+            if (!draggingRef.current) return;
+            e.stopPropagation();
+            applyPointer(e.clientX, false);
+          }}
+          onPointerUp={(e) => {
+            if (!draggingRef.current) return;
+            e.stopPropagation();
+            draggingRef.current = false;
+            applyPointer(e.clientX, true);
+          }}
+          onClick={(e) => e.stopPropagation()}
+          animate={{
+            height: trackH,
+            x: kick === 1 ? 5 : kick === -1 ? -5 : 0,
+            scaleX: kick !== 0 ? 1.05 : 1,
+            scaleY: kick !== 0 ? 0.82 : 1,
+          }}
+          transition={
+            kick !== 0
+              ? { type: 'spring', stiffness: 700, damping: 22 }
+              : { type: 'spring', stiffness: 450, damping: 32 }
+          }
+        >
+          <motion.div
+            className="osd-pill__fill"
+            initial={false}
+            animate={{ width: `${pct}%` }}
+            transition={{ type: 'spring', stiffness: 320, damping: 34, mass: 0.6 }}
+          />
+        </motion.div>
+        {showPercent && (
+          <span className="osd-pill__val">{muted ? '0%' : `${pct}%`}</span>
+        )}
+      </motion.div>
     </View>
   );
 }
@@ -633,6 +871,84 @@ export default function Island() {
   const [hubPage, setHubPage] = useState(0);
   const [measuredHubHeight, setMeasuredHubHeight] = useState(null);
   const [calClockMode, setCalClockMode] = useState('overview');
+  const [osdState, setOsdState] = useState(null);
+  const osdTimerRef = useRef(null);
+  const osdLastTsRef = useRef(0);
+  const osdSeqRef = useRef(0);
+  const [powerHud, setPowerHud] = useState(null);
+  const powerTimerRef = useRef(null);
+  const powerSeqRef = useRef(0);
+  const [powerStatus, setPowerStatus] = useState({ isCharging: false, percent: 100 });
+  const [showOsdPercent, setShowOsdPercent] = useState(() => {
+    try { return localStorage.getItem('island:show-osd-percent') === 'true'; } catch { return false; }
+  });
+
+  useEffect(() => {
+    const onOsdPref = () => {
+      try { setShowOsdPercent(localStorage.getItem('island:show-osd-percent') === 'true'); } catch {}
+    };
+    window.addEventListener('island:osd-prefs-changed', onOsdPref);
+    window.island?.power?.getStatus?.().then((st) => {
+      if (st && typeof st.isCharging === 'boolean') {
+        setPowerStatus({ isCharging: st.isCharging, percent: st.percent ?? 100 });
+      }
+    }).catch(() => {});
+    const unsub = window.island?.power?.onEvent?.((evt) => {
+      if (!evt) return;
+      if (typeof evt.isCharging === 'boolean') {
+        setPowerStatus({ isCharging: evt.isCharging, percent: evt.percent ?? 100 });
+      } else if (evt.type === 'charging') {
+        setPowerStatus({ isCharging: true, percent: evt.percent ?? 100 });
+      } else if (evt.type === 'low-battery') {
+        setPowerStatus({ isCharging: false, percent: evt.percent ?? 20 });
+      }
+      if (evt.type !== 'charging' && evt.type !== 'low-battery') return;
+      powerSeqRef.current += 1;
+      setPowerHud({ ...evt, seq: powerSeqRef.current });
+      try {
+        const muted = localStorage.getItem('island:power-sound-muted') === 'true';
+        const customUrl = evt.type === 'charging'
+          ? (localStorage.getItem('island:power-sound-charging-url') || '')
+          : (localStorage.getItem('island:power-sound-low-url') || '');
+        playPowerSound(evt.type, customUrl, muted);
+      } catch {}
+      if (powerTimerRef.current) clearTimeout(powerTimerRef.current);
+      powerTimerRef.current = setTimeout(() => {
+        setPowerHud(null);
+      }, evt.type === 'charging' ? 2500 : 3500);
+    });
+    return () => {
+      window.removeEventListener('island:osd-prefs-changed', onOsdPref);
+      if (typeof unsub === 'function') unsub();
+      if (powerTimerRef.current) clearTimeout(powerTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const unsub = window.island?.osd?.onUpdate?.((payload) => {
+      if (!payload || (payload.type !== 'volume' && payload.type !== 'brightness')) return;
+      const nowTs = Date.now();
+      const thin = nowTs - osdLastTsRef.current < 900;
+      osdLastTsRef.current = nowTs;
+      osdSeqRef.current += 1;
+      setOsdState({ ...payload, thin, seq: osdSeqRef.current });
+    });
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, []);
+
+  // Auto-dismiss OSD after 1.4s when not hovered
+  useEffect(() => {
+    if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
+    if (!osdState || hovered) return undefined;
+    osdTimerRef.current = setTimeout(() => {
+      setOsdState(null);
+    }, 1400);
+    return () => {
+      if (osdTimerRef.current) clearTimeout(osdTimerRef.current);
+    };
+  }, [osdState, hovered]);
   const [schedRightTab, setSchedRightTab] = useState('alarms');
   const [droppedClipboardItem, setDroppedClipboardItem] = useState(null);
   const [isDragOverNotch, setIsDragOverNotch] = useState(false);
@@ -978,6 +1294,8 @@ export default function Island() {
   else if (hubOpen) mode = 'hub';
   else if (ENABLE_AI_V2 && voice.status !== 'idle') mode = 'voice';
   else if (toast) mode = 'toast';
+  else if (powerHud && notchState !== NOTCH_STATES.EXPANDED && !hubOpen) mode = 'power';
+  else if (osdState && notchState !== NOTCH_STATES.EXPANDED && !hubOpen) mode = 'osd';
   else if (liveActivity && (liveActivity.kind === 'download' || liveActivity.kind === 'convert' || liveActivity.kind === 'p2p' || liveActivity.kind === 'done')) mode = 'activity';
   else if (nextTimer && media.active) mode = 'both';
   else if (nextTimer) mode = 'timer';
@@ -990,7 +1308,7 @@ export default function Island() {
     hasActiveMedia: Boolean(media.active || media.title),
     hasActiveTimer: Boolean(nextTimer || liveActivity),
     hasActiveVoice: voice.status !== 'idle',
-    hasUrgentAlert: Boolean(ring || toast),
+    hasUrgentAlert: Boolean(ring || toast || osdState || powerHud),
     hovered,
   });
 
@@ -1517,6 +1835,24 @@ export default function Island() {
         />
       </View>
     );
+  } else if (mode === 'power') {
+    view = <PowerPillView power={powerHud} width={width} />;
+  } else if (mode === 'osd') {
+    view = (
+      <OsdPillView
+        osd={osdState}
+        width={width}
+        showPercent={showOsdPercent}
+        onUserChange={(kind, nextPct, shouldSend) => {
+          setOsdState((prev) => (prev ? { ...prev, type: kind, value: nextPct, muted: false, thin: true } : prev));
+          if (shouldSend) {
+            if (kind === 'brightness') window.island?.systemControls?.setBrightness?.(nextPct);
+            else window.island?.systemControls?.setVolume?.(nextPct);
+          }
+        }}
+        onToggleMute={() => window.island?.systemControls?.toggleMute?.()}
+      />
+    );
   } else if (notchState === NOTCH_STATES.HOVER_PREVIEW) {
     view = (
       <HoverPreviewView
@@ -1585,6 +1921,21 @@ export default function Island() {
             taskStats={taskStats}
             activeTimer={nextTimer}
           />
+          <AnimatePresence>
+            {powerStatus.isCharging && idleFlags.rightWidget !== 'battery' && idleFlags.leftWidget !== 'battery' && (
+              <motion.span
+                key="idle-mini-bat"
+                initial={{ opacity: 0, scale: 0.6 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.6 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 32 }}
+                className="idle-mini-bat"
+                title={`Charging (${powerStatus.percent}%)`}
+              >
+                <IosBatteryCapsule percent={powerStatus.percent} color="#30D158" charging size="sm" />
+              </motion.span>
+            )}
+          </AnimatePresence>
           {unread > 0 && <span className="idle__dot" />}
         </div>
       </View>
