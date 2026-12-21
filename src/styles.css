@@ -22742,3 +22742,144 @@ button:hover .lucide-icon--bell {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.08);
 }
+
+/* Google-Translate-Style Bottom-Right Icon Actions Inside Output Box */
+.cb-tr-box--out {
+  position: relative;
+}
+
+.np-tr-box-acts {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.np-tr-ico-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.np-tr-ico-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.np-tr-ico-btn:active {
+  transform: scale(0.92);
+}
+
+.np-tr-ico-btn.is-active {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* Page 4: Currency & Unit Converter */
+.np-conv-cats {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.np-conv-cat-btn {
+  position: relative;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.np-conv-cat-btn.is-active,
+.np-conv-cat-btn:hover {
+  color: #ffffff;
+}
+
+.np-conv-cat-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  z-index: 0;
+}
+
+.np-conv-cat-lbl {
+  position: relative;
+  z-index: 1;
+}
+
+.np-conv-rate-tag {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.np-conv-pickers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+
+.np-conv-box {
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+}
+
+.np-conv-input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding-right: 18px;
+}
+
+.np-conv-output {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding-right: 28px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.np-conv-out-val {
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-conv-out-unit {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11.5px;
+  font-weight: 500;
+  flex-shrink: 0;
+}

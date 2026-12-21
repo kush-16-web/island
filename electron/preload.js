@@ -247,6 +247,11 @@ contextBridge.exposeInMainWorld('island', {
 
   translator: {
     translate: (payload) => ipcRenderer.invoke('translate:text', payload || {}),
+    tts: (payload) => ipcRenderer.invoke('translate:tts', payload || {}),
+  },
+
+  converter: {
+    getRates: (base = 'USD') => ipcRenderer.invoke('converter:fx-rates', String(base || 'USD')),
   },
 
   share: {

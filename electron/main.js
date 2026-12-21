@@ -1731,6 +1731,62 @@ function wireIpc() {
         });
       });
     });
+
+    // Multi-language TTS audio for Live Translator (works for all 22 languages without local SAPI packs)
+    handle('translate:tts', async ({ text, lang = 'en' } = {}) => {
+      const q = String(text || '').trim().slice(0, 200);
+      if (!q) return { ok: false, error: 'Empty text' };
+      const tl = String(lang || 'en').trim() || 'en';
+      const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`;
+      return new Promise((resolve) => {
+        https.get(url, { timeout: 8000, headers: { 'User-Agent': 'Mozilla/5.0' } }, (res) => {
+          if (res.statusCode && res.statusCode >= 400) {
+            resolve({ ok: false, error: `TTS HTTP ${res.statusCode}` });
+            return;
+          }
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => {
+            const buf = Buffer.concat(chunks);
+            if (!buf.length) return resolve({ ok: false, error: 'Empty audio' });
+            resolve({ ok: true, audioBase64: buf.toString('base64') });
+          });
+        }).on('error', (err) => {
+          resolve({ ok: false, error: err?.message || 'TTS network error' });
+        });
+      });
+    });
+    // Live FX Currency Rates (zero-key open.er-api.com with 1-hour cache)
+    let fxCache = { ts: 0, base: 'USD', rates: null };
+    handle('converter:fx-rates', async (base = 'USD') => {
+      const code = String(base || 'USD').toUpperCase().slice(0, 6);
+      const now = Date.now();
+      if (fxCache.rates && fxCache.base === code && now - fxCache.ts < 3600 * 1000) {
+        return { ok: true, base: code, rates: fxCache.rates, cached: true };
+      }
+      const url = `https://open.er-api.com/v6/latest/${encodeURIComponent(code)}`;
+      return new Promise((resolve) => {
+        https.get(url, { timeout: 7000 }, (res) => {
+          let body = '';
+          res.on('data', (c) => { body += c; });
+          res.on('end', () => {
+            try {
+              const parsed = JSON.parse(body);
+              if (parsed?.result === 'success' && parsed?.rates) {
+                fxCache = { ts: Date.now(), base: code, rates: parsed.rates };
+                return resolve({ ok: true, base: code, rates: parsed.rates });
+              }
+              resolve({ ok: false, error: 'FX API unavailable' });
+            } catch {
+              resolve({ ok: false, error: 'Failed to parse FX rates' });
+            }
+          });
+        }).on('error', (err) => {
+          resolve({ ok: false, error: err?.message || 'FX network error' });
+        });
+      });
+    });
+
     handle('sys:open-settings', (page) => {
       const ALLOWED = new Set(['network-wifi', 'bluetooth', 'sound', 'display']);
       const target = ALLOWED.has(String(page)) ? String(page) : 'network-wifi';

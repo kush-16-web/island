@@ -230,7 +230,7 @@ export function computeNotchDimensions({
         } else if (hubPage === 1) {
           hubW = 520;
           hubH = (shelfSubTab === 'convert' && hasConvFile) || shelfSubTab === 'download' ? 276 : 220;
-        } else if (hubPage === 2 || hubPage === 3) {
+        } else if (hubPage === 2 || hubPage === 3 || hubPage === 4) {
           hubW = 500;
           hubH = 224;
         } else {

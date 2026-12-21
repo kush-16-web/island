@@ -23,6 +23,7 @@ import WeatherCard from '../structured/WeatherCard';
 import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import ThoughtLine from '../micro/ThoughtLine';
 import { IosMenu } from '../ui/IosMenu';
+import ConverterPage from './ConverterPage';
 
 function renderFormattedText(text) {
   const lines = parseFormattedChatLines(text);
@@ -149,6 +150,7 @@ const HUB_PAGES = [
   { id: 'clipboard', label: 'Shelf' },
   { id: 'tasks', label: 'Tasks' },
   { id: 'translate', label: 'Translate' },
+  { id: 'converter', label: 'Converter' },
 ];
 
 const TR_LANGUAGES = [
@@ -158,10 +160,22 @@ const TR_LANGUAGES = [
   { code: 'es', label: 'Spanish' },
   { code: 'fr', label: 'French' },
   { code: 'de', label: 'German' },
+  { code: 'it', label: 'Italian' },
+  { code: 'pt', label: 'Portuguese' },
+  { code: 'ru', label: 'Russian' },
   { code: 'ja', label: 'Japanese' },
   { code: 'ko', label: 'Korean' },
   { code: 'zh-CN', label: 'Chinese' },
   { code: 'ar', label: 'Arabic' },
+  { code: 'tr', label: 'Turkish' },
+  { code: 'nl', label: 'Dutch' },
+  { code: 'pl', label: 'Polish' },
+  { code: 'th', label: 'Thai' },
+  { code: 'vi', label: 'Vietnamese' },
+  { code: 'id', label: 'Indonesian' },
+  { code: 'uk', label: 'Ukrainian' },
+  { code: 'bn', label: 'Bengali' },
+  { code: 'ta', label: 'Tamil' },
 ];
 
 const CAL_EVENTS_KEY = 'island_calendar_events_v1';
@@ -472,12 +486,73 @@ export default function LauncherPanel({
       localStorage.setItem('island:translate-target', trTargetLang);
     } catch {}
   }, [trSourceLang, trTargetLang]);
-  const [trInput, setTrInput] = useState('');
-  const [trOutput, setTrOutput] = useState('');
+  const [trInput, setTrInput] = useState(() => {
+    try {
+      return localStorage.getItem('island:translate-input') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [trOutput, setTrOutput] = useState(() => {
+    try {
+      return localStorage.getItem('island:translate-output') || '';
+    } catch {
+      return '';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('island:translate-input', trInput);
+      localStorage.setItem('island:translate-output', trOutput);
+    } catch {}
+  }, [trInput, trOutput]);
   const [trBusy, setTrBusy] = useState(false);
   const [trError, setTrError] = useState('');
   const [trCopied, setTrCopied] = useState(false);
+  const [trSpeaking, setTrSpeaking] = useState(false);
+  const trAudioRef = useRef(null);
+  const handleTrCopy = useCallback(async () => {
+    if (!trOutput) return;
+    const ok = await copyTextReliable(trOutput);
+    if (ok) {
+      setTrCopied(true);
+      setTimeout(() => setTrCopied(false), 1400);
+    }
+  }, [trOutput]);
+  const handleTrSpeak = useCallback(async () => {
+    if (!trOutput) return;
+    if (trSpeaking) {
+      if (trAudioRef.current) {
+        trAudioRef.current.pause();
+        trAudioRef.current = null;
+      }
+      stopSpeakingText();
+      setTrSpeaking(false);
+      return;
+    }
+    try {
+      if (trAudioRef.current) {
+        trAudioRef.current.pause();
+        trAudioRef.current = null;
+      }
+      stopSpeakingText();
+      setTrSpeaking(true);
+      const res = await window.island?.translator?.tts?.({ text: trOutput, lang: trTargetLang });
+      if (res?.ok && res.audioBase64) {
+        const audio = new Audio(`data:audio/mpeg;base64,${res.audioBase64}`);
+        trAudioRef.current = audio;
+        audio.onended = () => setTrSpeaking(false);
+        audio.onerror = () => setTrSpeaking(false);
+        await audio.play();
+        return;
+      }
+      speakText(trOutput, { onEnd: () => setTrSpeaking(false) });
+    } catch {
+      setTrSpeaking(false);
+    }
+  }, [trOutput, trTargetLang, trSpeaking]);
   const [trPickingSide, setTrPickingSide] = useState(null); // null | 'source' | 'target'
+  const [convPickingSide, setConvPickingSide] = useState(null);
   const [hoveredDotIdx, setHoveredDotIdx] = useState(null);
   const [calEvents, setCalEvents] = useState(loadCalEvents);
   const [calViewMonth, setCalViewMonth] = useState(() => {
@@ -559,7 +634,7 @@ export default function LauncherPanel({
         });
         if (cancelled) return;
         if (res?.ok) {
-          setTrOutput(res.translatedText || '');
+          setTrOutput(res.translated || res.translatedText || '');
         } else {
           setTrError(res?.error || 'Translation failed');
         }
@@ -573,7 +648,7 @@ export default function LauncherPanel({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeUtility, trInput, trSourceLang, trTargetLang]);
+  }, [hubPage, activeUtility, trInput, trSourceLang, trTargetLang]);
 
   const handleSetMusicCenterMode = (mode) => {
     setMusicCenterMode(mode);
@@ -1132,12 +1207,12 @@ export default function LauncherPanel({
       const dotsH = (hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen)
         ? 0
         : (dotsRef.current?.offsetHeight || 16);
-      const innerH = (hubPage === 3 ? innerEl.offsetHeight : innerEl.scrollHeight)
+      const innerH = ((hubPage === 3 || hubPage === 4) ? innerEl.offsetHeight : innerEl.scrollHeight)
         || innerEl.getBoundingClientRect().height
         || 94;
       let totalH = Math.ceil(topH + innerH + dotsH + 48);
-      if (hubPage === 3 && trPickingSide) {
-        totalH = Math.max(totalH, 268);
+      if ((hubPage === 3 && trPickingSide) || (hubPage === 4 && convPickingSide)) {
+        totalH = Math.max(totalH, 276);
       }
       window.dispatchEvent(new CustomEvent('island:hub-content-height', { detail: { height: totalH } }));
     };
@@ -1150,7 +1225,7 @@ export default function LauncherPanel({
       clearTimeout(t);
       ro?.disconnect();
     };
-  }, [hubPage, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput, trPickingSide]);
+  }, [hubPage, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput, trPickingSide, convPickingSide]);
 
   return (
     <div
@@ -2349,38 +2424,6 @@ export default function LauncherPanel({
                           ariaLabel="Target language"
                         />
                       </div>
-
-                      {trOutput && !trBusy && (
-                        <div className="np-tr-inline-acts">
-                          <button
-                            type="button"
-                            className="cb-tr-act-btn"
-                            onClick={() => {
-                              try {
-                                navigator.clipboard?.writeText(trOutput);
-                                setTrCopied(true);
-                                setTimeout(() => setTrCopied(false), 1400);
-                              } catch {}
-                            }}
-                          >
-                            {trCopied ? 'Copied' : 'Copy'}
-                          </button>
-                          <button
-                            type="button"
-                            className="cb-tr-act-btn"
-                            onClick={() => {
-                              try {
-                                window.speechSynthesis?.cancel();
-                                const u = new SpeechSynthesisUtterance(trOutput);
-                                u.lang = trTargetLang;
-                                window.speechSynthesis?.speak(u);
-                              } catch {}
-                            }}
-                          >
-                            Speak
-                          </button>
-                        </div>
-                      )}
                     </div>
 
                     <div
@@ -2424,9 +2467,49 @@ export default function LauncherPanel({
                             <span className="cb-tr-placeholder">Translation appears here…</span>
                           )}
                         </div>
+                        {trOutput && !trBusy && (
+                          <div className="np-tr-box-acts">
+                            <button
+                              type="button"
+                              className={`np-tr-ico-btn${trSpeaking ? ' is-active' : ''}`}
+                              onClick={handleTrSpeak}
+                              title="Listen"
+                              aria-label="Listen"
+                            >
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                              </svg>
+                            </button>
+                            <button
+                              type="button"
+                              className={`np-tr-ico-btn${trCopied ? ' is-active' : ''}`}
+                              onClick={handleTrCopy}
+                              title={trCopied ? 'Copied' : 'Copy translation'}
+                              aria-label={trCopied ? 'Copied' : 'Copy translation'}
+                            >
+                              {trCopied ? (
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="20 6 9 17 4 12" />
+                                </svg>
+                              ) : (
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                </svg>
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
+                </div>
+
+                {/* PAGE 4: CURRENCY & UNIT CONVERTER */}
+                <div ref={(el) => { pageRefs.current[4] = el; }} className="np-carousel-page">
+                  <ConverterPage onPickingChange={setConvPickingSide} />
                 </div>
               </motion.div>
             </div>
@@ -2501,6 +2584,14 @@ export default function LauncherPanel({
                                   <path d="M7 2h1" />
                                   <path d="m22 22-5-10-5 10" />
                                   <path d="M14 18h6" />
+                                </svg>
+                              )}
+                              {idx === 4 && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="m17 2 4 4-4 4" />
+                                  <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                                  <path d="m7 22-4-4 4-4" />
+                                  <path d="M21 13v1a4 4 0 0 1-4 4H3" />
                                 </svg>
                               )}
                             </motion.span>
@@ -3274,33 +3365,37 @@ export default function LauncherPanel({
                             )}
                           </div>
                           {trOutput && !trBusy && (
-                            <div className="cb-tr-actions">
+                            <div className="np-tr-box-acts">
                               <button
                                 type="button"
-                                className="cb-tr-act-btn"
-                                onClick={() => {
-                                  try {
-                                    navigator.clipboard?.writeText(trOutput);
-                                    setTrCopied(true);
-                                    setTimeout(() => setTrCopied(false), 1400);
-                                  } catch {}
-                                }}
+                                className={`np-tr-ico-btn${trSpeaking ? ' is-active' : ''}`}
+                                onClick={handleTrSpeak}
+                                title="Listen"
+                                aria-label="Listen"
                               >
-                                {trCopied ? 'Copied' : 'Copy'}
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                                </svg>
                               </button>
                               <button
                                 type="button"
-                                className="cb-tr-act-btn"
-                                onClick={() => {
-                                  try {
-                                    window.speechSynthesis?.cancel();
-                                    const u = new SpeechSynthesisUtterance(trOutput);
-                                    u.lang = trTargetLang;
-                                    window.speechSynthesis?.speak(u);
-                                  } catch {}
-                                }}
+                                className={`np-tr-ico-btn${trCopied ? ' is-active' : ''}`}
+                                onClick={handleTrCopy}
+                                title={trCopied ? 'Copied' : 'Copy translation'}
+                                aria-label={trCopied ? 'Copied' : 'Copy translation'}
                               >
-                                Speak
+                                {trCopied ? (
+                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="20 6 9 17 4 12" />
+                                  </svg>
+                                ) : (
+                                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                  </svg>
+                                )}
                               </button>
                             </div>
                           )}
