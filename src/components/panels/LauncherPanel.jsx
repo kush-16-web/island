@@ -22,6 +22,7 @@ import RollingCounter from '../micro/RollingCounter';
 import WeatherCard from '../structured/WeatherCard';
 import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import ThoughtLine from '../micro/ThoughtLine';
+import { IosMenu } from '../ui/IosMenu';
 
 function renderFormattedText(text) {
   const lines = parseFormattedChatLines(text);
@@ -451,14 +452,33 @@ export default function LauncherPanel({
   });
 
   // Compact Notch Live Translator state
-  const [trSourceLang, setTrSourceLang] = useState('auto');
-  const [trTargetLang, setTrTargetLang] = useState('hi');
+  const [trSourceLang, setTrSourceLang] = useState(() => {
+    try {
+      return localStorage.getItem('island:translate-source') || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [trTargetLang, setTrTargetLang] = useState(() => {
+    try {
+      return localStorage.getItem('island:translate-target') || 'hi';
+    } catch {
+      return 'hi';
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('island:translate-source', trSourceLang);
+      localStorage.setItem('island:translate-target', trTargetLang);
+    } catch {}
+  }, [trSourceLang, trTargetLang]);
   const [trInput, setTrInput] = useState('');
   const [trOutput, setTrOutput] = useState('');
   const [trBusy, setTrBusy] = useState(false);
   const [trError, setTrError] = useState('');
   const [trCopied, setTrCopied] = useState(false);
   const [trPickingSide, setTrPickingSide] = useState(null); // null | 'source' | 'target'
+  const [hoveredDotIdx, setHoveredDotIdx] = useState(null);
   const [calEvents, setCalEvents] = useState(loadCalEvents);
   const [calViewMonth, setCalViewMonth] = useState(() => {
     const d = new Date();
@@ -1112,8 +1132,13 @@ export default function LauncherPanel({
       const dotsH = (hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen)
         ? 0
         : (dotsRef.current?.offsetHeight || 16);
-      const innerH = innerEl.scrollHeight || innerEl.getBoundingClientRect().height || 94;
-      const totalH = Math.ceil(topH + innerH + dotsH + 48);
+      const innerH = (hubPage === 3 ? innerEl.offsetHeight : innerEl.scrollHeight)
+        || innerEl.getBoundingClientRect().height
+        || 94;
+      let totalH = Math.ceil(topH + innerH + dotsH + 48);
+      if (hubPage === 3 && trPickingSide) {
+        totalH = Math.max(totalH, 268);
+      }
       window.dispatchEvent(new CustomEvent('island:hub-content-height', { detail: { height: totalH } }));
     };
     measure();
@@ -1125,7 +1150,7 @@ export default function LauncherPanel({
       clearTimeout(t);
       ro?.disconnect();
     };
-  }, [hubPage, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput]);
+  }, [hubPage, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput, trPickingSide]);
 
   return (
     <div
@@ -2282,14 +2307,19 @@ export default function LauncherPanel({
                   <div className="np-translate-page" style={{ position: 'relative' }}>
                     <div className="np-tr-head">
                       <div className="cb-tr-langs" style={{ position: 'relative' }}>
-                        <button
-                          type="button"
-                          className={`np-tr-select-pill${trPickingSide === 'source' ? ' is-open' : ''}`}
-                          onClick={() => setTrPickingSide((s) => (s === 'source' ? null : 'source'))}
-                        >
-                          <span>{TR_LANGUAGES.find((l) => l.code === trSourceLang)?.label || 'Auto'}</span>
-                          <span className="np-tr-chev">⌄</span>
-                        </button>
+                        <IosMenu
+                          open={trPickingSide === 'source'}
+                          onOpenChange={(isOpen) => setTrPickingSide(isOpen ? 'source' : null)}
+                          value={trSourceLang}
+                          options={TR_LANGUAGES.map((l) => ({ value: l.code, label: l.label }))}
+                          onSelect={(val) => setTrSourceLang(val)}
+                          align="top-left"
+                          layoutId="tr-source-pill"
+                          triggerClassName="np-tr-select-pill"
+                          width={144}
+                          maxHeight={164}
+                          ariaLabel="Source language"
+                        />
                         <button
                           type="button"
                           className="cb-tr-swap"
@@ -2305,47 +2335,19 @@ export default function LauncherPanel({
                         >
                           ⇄
                         </button>
-                        <button
-                          type="button"
-                          className={`np-tr-select-pill${trPickingSide === 'target' ? ' is-open' : ''}`}
-                          onClick={() => setTrPickingSide((s) => (s === 'target' ? null : 'target'))}
-                        >
-                          <span>{TR_LANGUAGES.find((l) => l.code === trTargetLang)?.label || 'Hindi'}</span>
-                          <span className="np-tr-chev">⌄</span>
-                        </button>
-
-                        {/* Floating iOS Glass Language Popover (overlays cleanly without hiding boxes) */}
-                        <AnimatePresence>
-                          {trPickingSide && (
-                            <motion.div
-                              key={`tr-menu-${trPickingSide}`}
-                              className={`np-ios-float-menu np-ios-float-menu--tr${trPickingSide === 'target' ? ' is-right' : ''}`}
-                              initial={{ opacity: 0, scale: 0.92, y: -4 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.92, y: -4 }}
-                              transition={{ type: 'spring', stiffness: 440, damping: 30 }}
-                            >
-                              {TR_LANGUAGES.filter((l) => trPickingSide === 'source' || l.code !== 'auto').map((lang) => {
-                                const selected = (trPickingSide === 'source' ? trSourceLang : trTargetLang) === lang.code;
-                                return (
-                                  <button
-                                    key={lang.code}
-                                    type="button"
-                                    className={`np-tr-lang-opt${selected ? ' is-selected' : ''}`}
-                                    onClick={() => {
-                                      if (trPickingSide === 'source') setTrSourceLang(lang.code);
-                                      else setTrTargetLang(lang.code);
-                                      setTrPickingSide(null);
-                                    }}
-                                  >
-                                    <span>{lang.label}</span>
-                                    {selected && <span className="np-tr-check">✓</span>}
-                                  </button>
-                                );
-                              })}
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
+                        <IosMenu
+                          open={trPickingSide === 'target'}
+                          onOpenChange={(isOpen) => setTrPickingSide(isOpen ? 'target' : null)}
+                          value={trTargetLang}
+                          options={TR_LANGUAGES.filter((l) => l.code !== 'auto').map((l) => ({ value: l.code, label: l.label }))}
+                          onSelect={(val) => setTrTargetLang(val)}
+                          align="top-left"
+                          layoutId="tr-target-pill"
+                          triggerClassName="np-tr-select-pill"
+                          width={144}
+                          maxHeight={164}
+                          ariaLabel="Target language"
+                        />
                       </div>
 
                       {trOutput && !trBusy && (
@@ -2381,7 +2383,11 @@ export default function LauncherPanel({
                       )}
                     </div>
 
-                    <div className="cb-tr-boxes" onClick={() => trPickingSide && setTrPickingSide(null)}>
+                    <div
+                      className="cb-tr-boxes"
+                      style={{ opacity: trPickingSide ? 0.35 : 1, transition: 'opacity 0.16s ease' }}
+                      onClick={() => trPickingSide && setTrPickingSide(null)}
+                    >
                       <div className="cb-tr-box">
                         <textarea
                           className="cb-tr-textarea"
@@ -2427,22 +2433,81 @@ export default function LauncherPanel({
 
             {/* Pinned Bottom Page Dots (hidden during inline Crop so CropZoomStage has full height) */}
             {!(hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen) && (
-              <div ref={dotsRef} className="np-page-dots" role="tablist" aria-label="Notch Pages">
+              <div
+                ref={dotsRef}
+                className="np-page-dots"
+                role="tablist"
+                aria-label="Notch Pages"
+                onMouseLeave={() => setHoveredDotIdx(null)}
+              >
                 {HUB_PAGES.map((page, idx) => {
                   const active = hubPage === idx;
+                  const isHovered = hoveredDotIdx === idx;
                   return (
-                    <button
+                    <motion.button
                       key={page.label}
                       type="button"
+                      layout
                       role="tab"
                       aria-selected={active}
-                      className={`np-page-dot-btn${active ? ' is-active' : ''}`}
+                      className={`np-page-dot-btn${active ? ' is-active' : ''}${isHovered ? ' is-hovered' : ''}`}
                       onClick={() => setHubPage(idx)}
+                      onMouseEnter={() => setHoveredDotIdx(idx)}
+                      onMouseLeave={() => setHoveredDotIdx((prev) => (prev === idx ? null : prev))}
                       title={page.label}
                       aria-label={page.label}
+                      transition={{ type: 'spring', stiffness: 500, damping: 32 }}
                     >
-                      <span className="np-page-dot" />
-                    </button>
+                      <motion.span
+                        layout
+                        className={`np-page-dot${active ? ' is-active' : ''}${isHovered ? ' is-hovered' : ''}`}
+                        transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                      >
+                        <AnimatePresence>
+                          {isHovered && (
+                            <motion.span
+                              key={`dot-ico-${idx}`}
+                              className="np-page-dot-ico"
+                              initial={{ opacity: 0, scale: 0.6 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.6 }}
+                              transition={{ duration: 0.14 }}
+                            >
+                              {idx === 0 && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M3 10.5 12 3l9 7.5" />
+                                  <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+                                </svg>
+                              )}
+                              {idx === 1 && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                                </svg>
+                              )}
+                              {idx === 2 && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M9 11l3 3L22 4" />
+                                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                                </svg>
+                              )}
+                              {idx === 3 && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="m5 8 6 6" />
+                                  <path d="m4 14 6-6 2-3" />
+                                  <path d="M2 5h12" />
+                                  <path d="M7 2h1" />
+                                  <path d="m22 22-5-10-5 10" />
+                                  <path d="M14 18h6" />
+                                </svg>
+                              )}
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                      </motion.span>
+                    </motion.button>
                   );
                 })}
               </div>
@@ -2481,14 +2546,14 @@ export default function LauncherPanel({
                         <div className="np-cal-unified-top">
                           <button
                             type="button"
-                            className="cb-util-back"
+                            className="np-sched-back"
                             onClick={() => {
                               if (calClockMode !== 'overview') setCalClockMode('overview');
                               else selectUtility(null);
                             }}
                             aria-label={calClockMode !== 'overview' ? 'Back to Overview' : 'Back to Home'}
                           >
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                               <polyline points="15 18 9 12 15 6" />
                             </svg>
                             <span>{calClockMode !== 'overview' ? 'Back' : 'Home'}</span>
@@ -3110,23 +3175,19 @@ export default function LauncherPanel({
                         </button>
 
                         <div className="cb-tr-langs">
-                          <select
-                            className="cb-tr-select"
+                          <IosMenu
+                            open={trPickingSide === 'util-source'}
+                            onOpenChange={(isOpen) => setTrPickingSide(isOpen ? 'util-source' : null)}
                             value={trSourceLang}
-                            onChange={(e) => setTrSourceLang(e.target.value)}
-                            aria-label="Source language"
-                          >
-                            <option value="auto">Auto</option>
-                            <option value="en">English</option>
-                            <option value="hi">Hindi</option>
-                            <option value="es">Spanish</option>
-                            <option value="fr">French</option>
-                            <option value="de">German</option>
-                            <option value="ja">Japanese</option>
-                            <option value="ko">Korean</option>
-                            <option value="zh-CN">Chinese</option>
-                            <option value="ar">Arabic</option>
-                          </select>
+                            options={TR_LANGUAGES.map((l) => ({ value: l.code, label: l.label }))}
+                            onSelect={(val) => setTrSourceLang(val)}
+                            align="top-left"
+                            layoutId="util-tr-source-pill"
+                            triggerClassName="np-tr-select-pill"
+                            width={144}
+                            maxHeight={148}
+                            ariaLabel="Source language"
+                          />
 
                           <button
                             type="button"
@@ -3145,22 +3206,19 @@ export default function LauncherPanel({
                             ⇄
                           </button>
 
-                          <select
-                            className="cb-tr-select"
+                          <IosMenu
+                            open={trPickingSide === 'util-target'}
+                            onOpenChange={(isOpen) => setTrPickingSide(isOpen ? 'util-target' : null)}
                             value={trTargetLang}
-                            onChange={(e) => setTrTargetLang(e.target.value)}
-                            aria-label="Target language"
-                          >
-                            <option value="hi">Hindi</option>
-                            <option value="en">English</option>
-                            <option value="es">Spanish</option>
-                            <option value="fr">French</option>
-                            <option value="de">German</option>
-                            <option value="ja">Japanese</option>
-                            <option value="ko">Korean</option>
-                            <option value="zh-CN">Chinese</option>
-                            <option value="ar">Arabic</option>
-                          </select>
+                            options={TR_LANGUAGES.filter((l) => l.code !== 'auto').map((l) => ({ value: l.code, label: l.label }))}
+                            onSelect={(val) => setTrTargetLang(val)}
+                            align="top-left"
+                            layoutId="util-tr-target-pill"
+                            triggerClassName="np-tr-select-pill"
+                            width={144}
+                            maxHeight={148}
+                            ariaLabel="Target language"
+                          />
                         </div>
 
                         <button

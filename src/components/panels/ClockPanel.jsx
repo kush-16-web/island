@@ -8,6 +8,7 @@ import { MOTION, getMotionTransition } from '../../lib/motion';
 import { Switch } from '../bits';
 import { Icon } from '../icons';
 import CompanionEyes from '../CompanionEyes';
+import { IosMenu } from '../ui/IosMenu';
 
 function playWheelTick() {
   try {
@@ -623,44 +624,22 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
 
                     <div className="ios-alarm-field-card" style={{ position: 'relative' }}>
                       <span className="ios-alarm-field-label">Sound</span>
-                      <button
-                        type="button"
-                        className="ios-alarm-sound-selector"
-                        onClick={() => setIsTimerSoundOpen((o) => !o)}
-                      >
-                        <span className="ios-alarm-sound-name">{timerSound}</span>
-                        <svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: isTimerSoundOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }}>
-                          <path d="m1 1 4 4 4-4" />
-                        </svg>
-                      </button>
-
-                      <AnimatePresence>
-                        {isTimerSoundOpen && (
-                          <motion.div
-                            className="ios-alarm-sound-dropdown np-ios-float-menu np-ios-float-menu--up"
-                            initial={{ opacity: 0, scale: 0.92, y: 6 }}
-                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                            exit={{ opacity: 0, scale: 0.92, y: 6 }}
-                            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                          >
-                            {ALARM_SOUND_OPTIONS.map((snd) => (
-                              <button
-                                key={snd}
-                                type="button"
-                                className={`ios-alarm-sound-option${snd === timerSound ? ' is-selected' : ''}`}
-                                onClick={() => {
-                                  setTimerSound(snd);
-                                  setIsTimerSoundOpen(false);
-                                  playAlarmPreview(snd);
-                                }}
-                              >
-                                {snd === timerSound ? <span className="ios-sound-check">✓</span> : <span className="ios-sound-check-placeholder" />}
-                                <span>{snd}</span>
-                              </button>
-                            ))}
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
+                      <IosMenu
+                        open={isTimerSoundOpen}
+                        onOpenChange={setIsTimerSoundOpen}
+                        value={timerSound}
+                        options={ALARM_SOUND_OPTIONS.map((snd) => ({ value: snd, label: snd }))}
+                        onSelect={(snd) => {
+                          setTimerSound(snd);
+                          playAlarmPreview(snd);
+                        }}
+                        align="bottom-right"
+                        layoutId="timer-sound-pill"
+                        triggerClassName="ios-alarm-sound-selector"
+                        width={160}
+                        maxHeight={150}
+                        ariaLabel="Timer sound"
+                      />
                     </div>
 
                     <button
@@ -852,44 +831,22 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
 
                       <div className="ios-alarm-field-card" style={{ position: 'relative' }}>
                         <span className="ios-alarm-field-label">Sound</span>
-                        <button
-                          type="button"
-                          className="ios-alarm-sound-selector"
-                          onClick={() => setIsSoundDropdownOpen(!isSoundDropdownOpen)}
-                        >
-                          <span className="ios-alarm-sound-name">{alarmSound}</span>
-                          <svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: isSoundDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }}>
-                            <path d="m1 1 4 4 4-4" />
-                          </svg>
-                        </button>
-
-                        <AnimatePresence>
-                          {isSoundDropdownOpen && (
-                            <motion.div
-                              className="ios-alarm-sound-dropdown np-ios-float-menu np-ios-float-menu--up"
-                              initial={{ opacity: 0, scale: 0.92, y: 6 }}
-                              animate={{ opacity: 1, scale: 1, y: 0 }}
-                              exit={{ opacity: 0, scale: 0.92, y: 6 }}
-                              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                            >
-                              {ALARM_SOUND_OPTIONS.map((snd) => (
-                                <button
-                                  key={snd}
-                                  type="button"
-                                  className={`ios-alarm-sound-option${snd === alarmSound ? ' is-selected' : ''}`}
-                                  onClick={() => {
-                                    setAlarmSound(snd);
-                                    setIsSoundDropdownOpen(false);
-                                    playAlarmPreview(snd);
-                                  }}
-                                >
-                                  {snd === alarmSound ? <span className="ios-sound-check">✓</span> : <span className="ios-sound-check-placeholder" />}
-                                  <span>{snd}</span>
-                                </button>
-                              ))}
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
+                        <IosMenu
+                          open={isSoundDropdownOpen}
+                          onOpenChange={setIsSoundDropdownOpen}
+                          value={alarmSound}
+                          options={ALARM_SOUND_OPTIONS.map((snd) => ({ value: snd, label: snd }))}
+                          onSelect={(snd) => {
+                            setAlarmSound(snd);
+                            playAlarmPreview(snd);
+                          }}
+                          align="bottom-right"
+                          layoutId="alarm-sound-pill"
+                          triggerClassName="ios-alarm-sound-selector"
+                          width={160}
+                          maxHeight={150}
+                          ariaLabel="Alarm sound"
+                        />
                       </div>
                     </div>
                   </motion.div>
