@@ -39,6 +39,7 @@ const CHANNELS = new Set([
   'share:lan-status',
   'download:progress',
   'aura:settings-changed',
+  'net:speed-progress',
 ]);
 
 contextBridge.exposeInMainWorld('island', {
@@ -218,6 +219,17 @@ contextBridge.exposeInMainWorld('island', {
     bgPreview: (filePath) => ipcRenderer.invoke('convert:bg-preview', String(filePath)),
     revert: (filePath) => ipcRenderer.invoke('convert:revert', String(filePath)),
     getMediaBaseUrl: () => ipcRenderer.invoke('media:get-base-url'),
+    getRates: (base = 'USD') => ipcRenderer.invoke('converter:fx-rates', String(base || 'USD')),
+  },
+
+  network: {
+    runSpeedTest: () => ipcRenderer.invoke('net:speed-test'),
+    onSpeedProgress: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      const listener = (_e, data) => cb(data);
+      ipcRenderer.on('net:speed-progress', listener);
+      return () => ipcRenderer.removeListener('net:speed-progress', listener);
+    },
   },
 
   systemControls: {
@@ -242,16 +254,14 @@ contextBridge.exposeInMainWorld('island', {
   },
 
   cleaner: {
+    scan: () => ipcRenderer.invoke('cleaner:scan'),
     run: (actionId) => ipcRenderer.invoke('cleaner:run', String(actionId || '')),
+    reveal: (targetPath) => ipcRenderer.invoke('cleaner:reveal', String(targetPath || '')),
   },
 
   translator: {
     translate: (payload) => ipcRenderer.invoke('translate:text', payload || {}),
     tts: (payload) => ipcRenderer.invoke('translate:tts', payload || {}),
-  },
-
-  converter: {
-    getRates: (base = 'USD') => ipcRenderer.invoke('converter:fx-rates', String(base || 'USD')),
   },
 
   share: {

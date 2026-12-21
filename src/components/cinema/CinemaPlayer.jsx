@@ -9,6 +9,7 @@ import { useLyrics } from '../../hooks/useLyrics';
 import { useLyricsTranslation } from '../../hooks/useLyricsTranslation';
 import { extractCoverColor } from '../../lib/colorExtract';
 import { Icon } from '../icons';
+import { IosMenu } from '../ui/IosMenu';
 import './cinema-player.css';
 
 const ATMOSPHERE_OPTIONS = [
@@ -728,95 +729,52 @@ export default function CinemaPlayer() {
               />
             </div>
 
-            {/* Atmosphere Visualizer Dropdown & Preset Selector (auto-hides on mouse idle) */}
+            {/* Atmosphere Visualizer Dropdown & Preset Selector (iOS Self-Expanding Morph Menus) */}
             <div className="cinema-atmosphere-row">
-              <div className="cinema-dropdown-wrapper" ref={atmosphereWrapperRef}>
-                <button
-                  type="button"
-                  className="cinema-atmosphere-btn"
-                  onClick={() => {
-                    setShowAtmosphereMenu((prev) => !prev);
-                    setShowPresetMenu(false);
-                  }}
-                >
-                  <Icon.Layers width={14} height={14} />
-                  <span>
-                    Atmosphere: {ATMOSPHERE_OPTIONS.find((a) => a.id === selectedEffect)?.name || 'Custom'}
+              <IosMenu
+                open={showAtmosphereMenu}
+                onOpenChange={(isOpen) => {
+                  setShowAtmosphereMenu(isOpen);
+                  if (isOpen) setShowPresetMenu(false);
+                }}
+                value={selectedEffect}
+                options={ATMOSPHERE_OPTIONS.map((a) => ({ value: a.id, label: a.name }))}
+                onSelect={(id) => handleSelectAtmosphere(id)}
+                align="bottom-left"
+                layoutId="cinema-atmosphere-pill"
+                triggerClassName="cinema-atmosphere-btn"
+                triggerLabel={
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Icon.Layers width={14} height={14} />
+                    <span>Atmosphere: {ATMOSPHERE_OPTIONS.find((a) => a.id === selectedEffect)?.name || 'Custom'}</span>
                   </span>
-                  <span style={{ fontSize: '10px', opacity: 0.7 }}>▾</span>
-                </button>
-
-                <AnimatePresence>
-                  {showAtmosphereMenu && (
-                    <motion.div
-                      className="cinema-atmosphere-menu"
-                      initial={{ opacity: 0, scale: 0.92, y: 8 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.94, y: 6 }}
-                      transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-                    >
-                      {ATMOSPHERE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          className={`cinema-atmosphere-item${selectedEffect === opt.id ? ' is-selected' : ''}`}
-                          onClick={() => handleSelectAtmosphere(opt.id)}
-                        >
-                          <span>{opt.name}</span>
-                          {selectedEffect === opt.id && <span className="cinema-atmosphere-check">✓</span>}
-                        </button>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
+                }
+                width={182}
+                maxHeight={180}
+                ariaLabel="Atmosphere visualizer"
+              />
 
               {selectedEffect === 'light-rays' && (
-                <div className="cinema-dropdown-wrapper" ref={presetWrapperRef}>
-                  <button
-                    type="button"
-                    className="cinema-atmosphere-btn cinema-preset-btn"
-                    onClick={() => {
-                      setShowPresetMenu((prev) => !prev);
-                      setShowAtmosphereMenu(false);
-                    }}
-                  >
-                    <span>
-                      Preset: {LIGHT_RAY_PRESETS.find((p) => p.id === lightPreset)?.name || 'Spotlight'}
-                    </span>
-                    <span style={{ fontSize: '10px', opacity: 0.7 }}>▾</span>
-                  </button>
-
-                  <AnimatePresence>
-                    {showPresetMenu && (
-                      <motion.div
-                        className="cinema-atmosphere-menu cinema-preset-menu"
-                        initial={{ opacity: 0, scale: 0.92, y: 8 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.94, y: 6 }}
-                        transition={{ type: 'spring', stiffness: 380, damping: 26 }}
-                      >
-                        {LIGHT_RAY_PRESETS.map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            className={`cinema-atmosphere-item${lightPreset === p.id ? ' is-selected' : ''}`}
-                            onClick={() => {
-                              setLightPreset(p.id);
-                              try {
-                                localStorage.setItem('island_cinema_light_preset', p.id);
-                              } catch {}
-                              setShowPresetMenu(false);
-                            }}
-                          >
-                            <span>{p.name}</span>
-                            {lightPreset === p.id && <span className="cinema-atmosphere-check">✓</span>}
-                          </button>
-                        ))}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
+                <IosMenu
+                  open={showPresetMenu}
+                  onOpenChange={(isOpen) => {
+                    setShowPresetMenu(isOpen);
+                    if (isOpen) setShowAtmosphereMenu(false);
+                  }}
+                  value={lightPreset}
+                  options={LIGHT_RAY_PRESETS.map((p) => ({ value: p.id, label: p.name }))}
+                  onSelect={(id) => {
+                    setLightPreset(id);
+                    try { localStorage.setItem('island_cinema_light_preset', id); } catch {}
+                  }}
+                  align="bottom-left"
+                  layoutId="cinema-preset-pill"
+                  triggerClassName="cinema-atmosphere-btn cinema-preset-btn"
+                  triggerLabel={`Preset: ${LIGHT_RAY_PRESETS.find((p) => p.id === lightPreset)?.name || 'Spotlight'}`}
+                  width={156}
+                  maxHeight={180}
+                  ariaLabel="Light ray preset"
+                />
               )}
             </div>
           </div>

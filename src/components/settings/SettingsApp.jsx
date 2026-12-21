@@ -8,6 +8,14 @@ import AuraStudio from './AuraStudio';
 import IdleWidget from '../IdleWidget';
 import CompanionEyes from '../CompanionEyes';
 import { computeNotchDimensions } from '../../lib/notch-state';
+import {
+  DEFAULT_NOTCH_PAGES,
+  DEFAULT_SMART_STACK,
+  loadNotchPagesPrefs,
+  saveNotchPagesPrefs,
+  loadSmartStackPrefs,
+  saveSmartStackPrefs,
+} from '../../lib/island-layout-prefs';
 import '../common/quiet-glass.css';
 import './settings-window.css';
 
@@ -15,6 +23,7 @@ const CATEGORIES = [
   { id: 'general', label: 'General', icon: Icon.Home },
   { id: 'appearance', label: 'Appearance', icon: Icon.Sun },
   { id: 'notch', label: 'Notch & Visibility', icon: Icon.Sliders },
+  { id: 'storage', label: 'Storage & Cleaner', icon: Icon.Layers, badge: 'New' },
   { id: 'aura', label: 'Aura Studio', icon: Icon.Sparkles, badge: 'New' },
   { id: 'windows', label: 'Windows', icon: Icon.Layers },
   { id: 'ai', label: 'AI & Models', icon: Icon.Sparkles },
@@ -138,6 +147,69 @@ export default function SettingsApp() {
   const [displayInfo, setDisplayInfo] = useState({ selectedDisplayId: null, displays: [] });
   const [idlePrefs, setIdlePrefsState] = useState(getIdleNotchPrefs);
   const [taskbarState, setTaskbarState] = useState({ barEnabled: false, hideNativeTaskbar: false });
+  const [notchPages, setNotchPages] = useState(loadNotchPagesPrefs);
+  const [smartStack, setSmartStack] = useState(loadSmartStackPrefs);
+  const [cleanerScan, setCleanerScan] = useState({ loading: false, drives: [], ram: null, caches: {}, largeFiles: [] });
+  const [cleanerBusyId, setCleanerBusyId] = useState(null);
+  const [cleanerMsg, setCleanerMsg] = useState('');
+
+  const runCleanerScan = async () => {
+    if (!window.island?.cleaner?.scan) return;
+    setCleanerScan((prev) => ({ ...prev, loading: true }));
+    try {
+      const res = await window.island.cleaner.scan();
+      if (res?.ok) {
+        setCleanerScan({
+          loading: false,
+          drives: res.drives || [],
+          ram: res.ram || null,
+          caches: res.caches || {},
+          largeFiles: res.largeFiles || [],
+        });
+        return;
+      }
+    } catch {}
+    setCleanerScan((prev) => ({ ...prev, loading: false }));
+  };
+
+  useEffect(() => {
+    if (activeCategory === 'storage') runCleanerScan();
+  }, [activeCategory]);
+
+  const handleRunCleanup = async (actionId) => {
+    if (!window.island?.cleaner?.run || cleanerBusyId) return;
+    setCleanerBusyId(actionId);
+    setCleanerMsg('');
+    try {
+      const res = await window.island.cleaner.run(actionId);
+      setCleanerMsg(res?.message || (res?.ok ? 'Cleanup complete.' : 'Cleanup failed.'));
+      await runCleanerScan();
+    } catch (err) {
+      setCleanerMsg(err?.message || 'Cleanup failed.');
+    } finally {
+      setCleanerBusyId(null);
+    }
+  };
+
+  const moveLayoutItem = (list, setList, saveFn, idx, dir) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= list.length) return;
+    const copy = [...list];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, moved);
+    setList(copy);
+    saveFn(copy);
+  };
+
+  const toggleLayoutItem = (list, setList, saveFn, idx) => {
+    const target = list[idx];
+    if (!target || target.locked) return;
+    const visibleCount = list.filter((i) => i.visible).length;
+    if (target.visible && visibleCount <= 1) return;
+    const copy = list.map((it, i) => (i === idx ? { ...it, visible: !it.visible } : it));
+    setList(copy);
+    saveFn(copy);
+  };
 
   useEffect(() => {
     window.island?.taskbar?.getState?.().then((s) => {
@@ -725,6 +797,302 @@ export default function SettingsApp() {
                         <span className="settings-toggle__thumb" />
                       </button>
                     </div>
+                  </div>
+
+                  <h3 className="settings-subhead" style={{ marginTop: 18 }}>Notch Pages &amp; Home Smart Stack</h3>
+                  <div className="settings-list-group" style={{ padding: 12 }}>
+                    <div className="settings-row" style={{ marginBottom: 10 }}>
+                      <div className="settings-row__text">
+                        <span className="settings-item-row__label">Customize Order</span>
+                        <span className="settings-item-row__sub">Arrange or hide Notch carousel pages and Home stack cards</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="settings-chip"
+                        onClick={() => {
+                          const p = DEFAULT_NOTCH_PAGES.map((d) => ({ ...d }));
+                          const s = DEFAULT_SMART_STACK.map((d) => ({ ...d }));
+                          setNotchPages(p);
+                          setSmartStack(s);
+                          saveNotchPagesPrefs(p);
+                          saveSmartStackPrefs(s);
+                          flashSaved();
+                        }}
+                      >
+                        Reset Default
+                      </button>
+                    </div>
+
+                    <div className="settings-order-cols">
+                      <div className="settings-order-col">
+                        <div className="settings-order-heading">Notch Pages</div>
+                        {notchPages.map((item, idx) => (
+                          <div key={item.id} className={`settings-order-row${item.visible ? '' : ' is-hidden'}`}>
+                            <span className="settings-order-lbl">{item.label}</span>
+                            <div className="settings-order-acts">
+                              <button
+                                type="button"
+                                className="settings-order-btn"
+                                disabled={idx === 0}
+                                onClick={() => moveLayoutItem(notchPages, setNotchPages, saveNotchPagesPrefs, idx, -1)}
+                                title="Move up"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                className="settings-order-btn"
+                                disabled={idx === notchPages.length - 1}
+                                onClick={() => moveLayoutItem(notchPages, setNotchPages, saveNotchPagesPrefs, idx, 1)}
+                                title="Move down"
+                              >
+                                ↓
+                              </button>
+                              {!item.locked && (
+                                <button
+                                  type="button"
+                                  className={`settings-order-btn${item.visible ? ' is-on' : ''}`}
+                                  onClick={() => toggleLayoutItem(notchPages, setNotchPages, saveNotchPagesPrefs, idx)}
+                                >
+                                  {item.visible ? 'On' : 'Off'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="settings-order-col">
+                        <div className="settings-order-heading">Home Smart Stack</div>
+                        {smartStack.map((item, idx) => (
+                          <div key={item.id} className={`settings-order-row${item.visible ? '' : ' is-hidden'}`}>
+                            <span className="settings-order-lbl">{item.label}</span>
+                            <div className="settings-order-acts">
+                              <button
+                                type="button"
+                                className="settings-order-btn"
+                                disabled={idx === 0}
+                                onClick={() => moveLayoutItem(smartStack, setSmartStack, saveSmartStackPrefs, idx, -1)}
+                                title="Move up"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                className="settings-order-btn"
+                                disabled={idx === smartStack.length - 1}
+                                onClick={() => moveLayoutItem(smartStack, setSmartStack, saveSmartStackPrefs, idx, 1)}
+                                title="Move down"
+                              >
+                                ↓
+                              </button>
+                              <button
+                                type="button"
+                                className={`settings-order-btn${item.visible ? ' is-on' : ''}`}
+                                onClick={() => toggleLayoutItem(smartStack, setSmartStack, saveSmartStackPrefs, idx)}
+                              >
+                                {item.visible ? 'On' : 'Off'}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 3B. STORAGE & CLEANER */}
+              {activeCategory === 'storage' && (
+                <div className="settings-pane-inner">
+                  <h2 className="settings-pane__title">Storage &amp; Cleaner</h2>
+                  <p className="settings-pane__desc">
+                    Visual drive &amp; RAM health, safe browser/shader cache cleanup, and large files spotlight.
+                  </p>
+
+                  <div className="settings-list-group" style={{ padding: 14 }}>
+                    {(() => {
+                      const totalReclaimable = Object.values(cleanerScan.caches || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
+                      const reclaimStr = totalReclaimable >= 1024 ** 3
+                        ? `${(totalReclaimable / (1024 ** 3)).toFixed(2)} GB`
+                        : `${(totalReclaimable / (1024 * 1024)).toFixed(0)} MB`;
+                      const mainDrive = cleanerScan.drives?.[0];
+                      const mainPct = mainDrive && mainDrive.totalBytes > 0 ? Math.round((mainDrive.usedBytes / mainDrive.totalBytes) * 100) : 0;
+                      const ramObj = cleanerScan.ram;
+                      const ramPct = ramObj && ramObj.totalBytes > 0 ? Math.round((ramObj.usedBytes / ramObj.totalBytes) * 100) : 0;
+                      const r = 18;
+                      const circ = 2 * Math.PI * r;
+                      return (
+                        <>
+                          <div className="settings-cleaner-hero">
+                            <div className="settings-cleaner-gauges">
+                              {mainDrive && (
+                                <div className="settings-gauge-item">
+                                  <svg width="46" height="46" viewBox="0 0 46 46" className="settings-gauge-svg">
+                                    <circle cx="23" cy="23" r={r} className="settings-gauge-bg" />
+                                    <circle
+                                      cx="23"
+                                      cy="23"
+                                      r={r}
+                                      className={`settings-gauge-fg${mainPct > 88 ? ' is-warn' : ''}`}
+                                      strokeDasharray={circ}
+                                      strokeDashoffset={circ * (1 - mainPct / 100)}
+                                    />
+                                  </svg>
+                                  <div className="settings-gauge-meta">
+                                    <span className="settings-gauge-val">{mainPct}%</span>
+                                    <span className="settings-gauge-lbl">{mainDrive.id} Full</span>
+                                  </div>
+                                </div>
+                              )}
+                              {ramObj && (
+                                <div className="settings-gauge-item">
+                                  <svg width="46" height="46" viewBox="0 0 46 46" className="settings-gauge-svg">
+                                    <circle cx="23" cy="23" r={r} className="settings-gauge-bg" />
+                                    <circle
+                                      cx="23"
+                                      cy="23"
+                                      r={r}
+                                      className="settings-gauge-fg settings-gauge-fg--ram"
+                                      strokeDasharray={circ}
+                                      strokeDashoffset={circ * (1 - ramPct / 100)}
+                                    />
+                                  </svg>
+                                  <div className="settings-gauge-meta">
+                                    <span className="settings-gauge-val">{ramPct}%</span>
+                                    <span className="settings-gauge-lbl">RAM ({(ramObj.usedBytes / (1024 ** 3)).toFixed(1)}/{(ramObj.totalBytes / (1024 ** 3)).toFixed(0)}G)</span>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="settings-cleaner-hero-right">
+                              <div className="settings-reclaim-box">
+                                <span className="settings-reclaim-val">{reclaimStr}</span>
+                                <span className="settings-reclaim-lbl">Reclaimable</span>
+                              </div>
+                              <button
+                                type="button"
+                                className="settings-smart-clean-btn"
+                                disabled={Boolean(cleanerBusyId)}
+                                onClick={() => handleRunCleanup('smart_all')}
+                              >
+                                {cleanerBusyId === 'smart_all' ? 'Cleaning…' : 'Smart Clean'}
+                              </button>
+                              <button
+                                type="button"
+                                className="settings-chip"
+                                onClick={runCleanerScan}
+                                disabled={cleanerScan.loading}
+                              >
+                                {cleanerScan.loading ? '…' : 'Scan'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {cleanerScan.drives.length > 0 && (
+                            <>
+                              <div className="settings-drives-grid">
+                                {cleanerScan.drives.map((drv, idx) => {
+                                  const total = drv.totalBytes || 1;
+                                  const junkBytes = idx === 0 ? Math.min(totalReclaimable, drv.usedBytes) : 0;
+                                  const cleanUsedBytes = Math.max(0, drv.usedBytes - junkBytes);
+                                  const usedPct = (cleanUsedBytes / total) * 100;
+                                  const junkPct = (junkBytes / total) * 100;
+                                  const freeGb = (drv.freeBytes / (1024 ** 3)).toFixed(1);
+                                  const totalGb = (drv.totalBytes / (1024 ** 3)).toFixed(0);
+                                  return (
+                                    <div key={drv.id} className="settings-drive-card">
+                                      <div className="settings-drive-head">
+                                        <span className="settings-drive-name">{drv.id} {drv.label}</span>
+                                        <span className="settings-drive-pct">{freeGb} GB free / {totalGb} GB</span>
+                                      </div>
+                                      <div className="settings-drive-bar settings-drive-bar--seg">
+                                        <div className="settings-drive-seg is-used" style={{ width: `${usedPct.toFixed(2)}%` }} />
+                                        {junkPct > 0.1 && (
+                                          <div className="settings-drive-seg is-junk" style={{ width: `${Math.max(1.2, junkPct).toFixed(2)}%` }} />
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                              <div className="settings-drive-legend">
+                                <span><i className="is-used" /> System &amp; Apps</span>
+                                <span><i className="is-junk" /> Reclaimable Cache</span>
+                                <span><i className="is-free" /> Free Space</span>
+                              </div>
+                            </>
+                          )}
+                        </>
+                      );
+                    })()}
+
+                    <div className="settings-cleaner-list">
+                      {[
+                        { id: 'chrome_cache', title: 'Chrome Web Cache', cmd: 'Chrome\\Cache_Data', bytes: cleanerScan.caches?.chrome_cache },
+                        { id: 'edge_cache', title: 'Edge Web Cache', cmd: 'Edge\\Cache_Data', bytes: cleanerScan.caches?.edge_cache },
+                        { id: 'brave_cache', title: 'Brave Web Cache', cmd: 'Brave\\Cache_Data', bytes: cleanerScan.caches?.brave_cache },
+                        { id: 'dx_cache', title: 'DirectX & GPU Shaders', cmd: 'D3DSCache + NVIDIA', bytes: cleanerScan.caches?.dx_cache },
+                        { id: 'user_temp', title: 'User Temp Files', cmd: '%TEMP%', bytes: cleanerScan.caches?.user_temp },
+                        { id: 'win_temp', title: 'Windows Temp', cmd: 'C:\\Windows\\Temp', bytes: cleanerScan.caches?.win_temp },
+                        { id: 'thumb_cache', title: 'Thumbnail Cache', cmd: 'thumbcache_*.db', bytes: cleanerScan.caches?.thumb_cache },
+                        { id: 'npm_cache', title: 'npm Package Cache', cmd: '%LOCALAPPDATA%\\npm-cache', bytes: cleanerScan.caches?.npm_cache },
+                        { id: 'dns_flush', title: 'Flush DNS Cache', cmd: 'ipconfig /flushdns' },
+                        { id: 'recycle_bin', title: 'Empty Recycle Bin', cmd: 'Clear-RecycleBin -Force' },
+                        { id: 'disk_cleanup', title: 'Windows Disk Cleanup', cmd: 'cleanmgr.exe' },
+                      ].map((act) => {
+                        const mb = typeof act.bytes === 'number' ? (act.bytes / (1024 * 1024)).toFixed(1) : null;
+                        const busy = cleanerBusyId === act.id;
+                        return (
+                          <div key={act.id} className="settings-cleaner-row">
+                            <div className="settings-cleaner-info">
+                              <span className="settings-cleaner-title">{act.title}</span>
+                              <code className="settings-cleaner-cmd">{act.cmd}</code>
+                            </div>
+                            <div className="settings-cleaner-acts">
+                              {mb !== null && <span className="settings-cleaner-size">{mb} MB</span>}
+                              <button
+                                type="button"
+                                className="settings-chip"
+                                disabled={Boolean(cleanerBusyId)}
+                                onClick={() => handleRunCleanup(act.id)}
+                              >
+                                {busy ? 'Running…' : 'Clean'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {cleanerScan.largeFiles?.length > 0 && (
+                      <div className="settings-large-files">
+                        <div className="settings-order-heading" style={{ marginTop: 10 }}>Large Files (&gt; 50 MB)</div>
+                        {cleanerScan.largeFiles.map((lf) => (
+                          <div key={lf.path} className="settings-cleaner-row">
+                            <div className="settings-cleaner-info">
+                              <span className="settings-cleaner-title">{lf.name}</span>
+                              <code className="settings-cleaner-cmd">{lf.folder}</code>
+                            </div>
+                            <div className="settings-cleaner-acts">
+                              <span className="settings-cleaner-size">{(lf.sizeBytes / (1024 * 1024)).toFixed(0)} MB</span>
+                              <button
+                                type="button"
+                                className="settings-chip"
+                                onClick={() => window.island?.cleaner?.reveal?.(lf.path)}
+                              >
+                                Show
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {cleanerMsg && (
+                      <div className="settings-cleaner-msg">{cleanerMsg}</div>
+                    )}
                   </div>
                 </div>
               )}

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
+const os = require('os');
 const path = require('path');
 const { Readable } = require('stream');
 const { app, BrowserWindow, Menu, Tray, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, nativeImage, protocol, screen, session, shell, systemPreferences } = require('electron');
@@ -1652,6 +1653,126 @@ function wireIpc() {
     });
 
     // Safe System Cache & Temp Cleanup (allowlisted actions only)
+    handle('cleaner:scan', async () => {
+      const { execFile } = require('child_process');
+      const dirSizeSafe = (dirPath, depth = 0) => {
+        let total = 0;
+        if (!dirPath || depth > 2 || !fs.existsSync(dirPath)) return 0;
+        try {
+          const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+          for (let i = 0; i < Math.min(entries.length, 400); i++) {
+            const entry = entries[i];
+            const full = path.join(dirPath, entry.name);
+            try {
+              if (entry.isFile()) total += fs.statSync(full).size;
+              else if (entry.isDirectory() && depth < 2) total += dirSizeSafe(full, depth + 1);
+            } catch {}
+          }
+        } catch {}
+        return total;
+      };
+
+      const drives = await new Promise((resolve) => {
+        const ps = 'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Select-Object DeviceID,VolumeName,Size,FreeSpace | ConvertTo-Json -Compress';
+        execFile('powershell.exe', ['-NoProfile', '-Command', ps], { windowsHide: true, timeout: 6000 }, (err, stdout) => {
+          if (err || !stdout) return resolve([]);
+          try {
+            const parsed = JSON.parse(String(stdout).trim());
+            const arr = Array.isArray(parsed) ? parsed : [parsed];
+            resolve(
+              arr
+                .filter((d) => d?.DeviceID && Number(d.Size) > 0)
+                .map((d) => ({
+                  id: String(d.DeviceID),
+                  label: String(d.VolumeName || 'Local Disk'),
+                  totalBytes: Number(d.Size) || 0,
+                  freeBytes: Number(d.FreeSpace) || 0,
+                  usedBytes: Math.max(0, (Number(d.Size) || 0) - (Number(d.FreeSpace) || 0)),
+                }))
+            );
+          } catch {
+            resolve([]);
+          }
+        });
+      });
+
+      const userTempDir = process.env.TEMP || os.tmpdir();
+      const winTempDir = path.join(process.env.WINDIR || 'C:\\Windows', 'Temp');
+      const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+      const npmCacheDir = path.join(localApp, 'npm-cache');
+      const chromeCacheDir = path.join(localApp, 'Google', 'Chrome', 'User Data', 'Default', 'Cache', 'Cache_Data');
+      const edgeCacheDir = path.join(localApp, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache', 'Cache_Data');
+      const braveCacheDir = path.join(localApp, 'BraveSoftware', 'Brave-Browser', 'User Data', 'Default', 'Cache', 'Cache_Data');
+      const dxCacheDir = path.join(localApp, 'D3DSCache');
+      const nvDxDir = path.join(localApp, 'NVIDIA', 'DXCache');
+      const thumbDir = path.join(localApp, 'Microsoft', 'Windows', 'Explorer');
+
+      const thumbBytes = (() => {
+        let total = 0;
+        if (!fs.existsSync(thumbDir)) return 0;
+        try {
+          for (const f of fs.readdirSync(thumbDir)) {
+            if (f.startsWith('thumbcache_')) {
+              try { total += fs.statSync(path.join(thumbDir, f)).size; } catch {}
+            }
+          }
+        } catch {}
+        return total;
+      })();
+
+      // Scan top large files (> 50 MB) in Downloads, Desktop, Videos
+      const largeFiles = [];
+      const minLargeBytes = 50 * 1024 * 1024;
+      for (const folder of ['Downloads', 'Desktop', 'Videos']) {
+        const dir = path.join(os.homedir(), folder);
+        if (!fs.existsSync(dir)) continue;
+        try {
+          for (const entry of fs.readdirSync(dir, { withFileTypes: true }).slice(0, 250)) {
+            if (!entry.isFile()) continue;
+            const full = path.join(dir, entry.name);
+            try {
+              const st = fs.statSync(full);
+              if (st.size >= minLargeBytes) {
+                largeFiles.push({ name: entry.name, folder, path: full, sizeBytes: st.size });
+              }
+            } catch {}
+          }
+        } catch {}
+      }
+      largeFiles.sort((a, b) => b.sizeBytes - a.sizeBytes);
+
+      const totalRam = os.totalmem();
+      const freeRam = os.freemem();
+
+      return {
+        ok: true,
+        drives,
+        ram: {
+          totalBytes: totalRam,
+          freeBytes: freeRam,
+          usedBytes: Math.max(0, totalRam - freeRam),
+        },
+        caches: {
+          user_temp: dirSizeSafe(userTempDir),
+          win_temp: dirSizeSafe(winTempDir),
+          npm_cache: dirSizeSafe(npmCacheDir),
+          chrome_cache: dirSizeSafe(chromeCacheDir),
+          edge_cache: dirSizeSafe(edgeCacheDir),
+          brave_cache: dirSizeSafe(braveCacheDir),
+          dx_cache: dirSizeSafe(dxCacheDir) + dirSizeSafe(nvDxDir),
+          thumb_cache: thumbBytes,
+        },
+        largeFiles: largeFiles.slice(0, 6),
+      };
+    });
+
+    handle('cleaner:reveal', async (targetPath) => {
+      const p = String(targetPath || '').trim();
+      if (!p || !fs.existsSync(p)) return false;
+      shell.showItemInFolder(p);
+      return true;
+    });
+
     handle('cleaner:run', async (actionId) => {
       const id = String(actionId || '').trim();
       const { execFile, spawn } = require('child_process');
@@ -1697,6 +1818,75 @@ function wireIpc() {
       if (id === 'store_reset') {
         spawn('wsreset.exe', [], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
         return { ok: true, message: 'Microsoft Store cache reset launched.' };
+      }
+      const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+      if (id === 'npm_cache') {
+        const res = cleanDirSafe(path.join(localApp, 'npm-cache'));
+        return { ...res, message: `Cleared ${res.removed} npm cache items (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).` };
+      }
+      if (id === 'chrome_cache') {
+        const res = cleanDirSafe(path.join(localApp, 'Google', 'Chrome', 'User Data', 'Default', 'Cache', 'Cache_Data'));
+        return { ...res, message: `Cleared ${res.removed} Chrome cache files (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).` };
+      }
+      if (id === 'edge_cache') {
+        const res = cleanDirSafe(path.join(localApp, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache', 'Cache_Data'));
+        return { ...res, message: `Cleared ${res.removed} Edge cache files (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).` };
+      }
+      if (id === 'brave_cache') {
+        const res = cleanDirSafe(path.join(localApp, 'BraveSoftware', 'Brave-Browser', 'User Data', 'Default', 'Cache', 'Cache_Data'));
+        return { ...res, message: `Cleared ${res.removed} Brave cache files (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed).` };
+      }
+      if (id === 'dx_cache') {
+        const r1 = cleanDirSafe(path.join(localApp, 'D3DSCache'));
+        const r2 = cleanDirSafe(path.join(localApp, 'NVIDIA', 'DXCache'));
+        const freed = r1.freedBytes + r2.freedBytes;
+        return { ok: true, removed: r1.removed + r2.removed, freedBytes: freed, message: `Cleared ${r1.removed + r2.removed} shader cache files (${(freed / (1024 * 1024)).toFixed(1)} MB freed).` };
+      }
+      if (id === 'thumb_cache') {
+        const dir = path.join(localApp, 'Microsoft', 'Windows', 'Explorer');
+        let removed = 0; let freed = 0;
+        if (fs.existsSync(dir)) {
+          for (const f of fs.readdirSync(dir)) {
+            if (!f.startsWith('thumbcache_')) continue;
+            try {
+              const fp = path.join(dir, f);
+              const sz = fs.statSync(fp).size;
+              fs.rmSync(fp, { force: true });
+              removed++; freed += sz;
+            } catch {}
+          }
+        }
+        return { ok: true, removed, freedBytes: freed, message: `Cleared ${removed} thumbnail cache files (${(freed / (1024 * 1024)).toFixed(1)} MB freed).` };
+      }
+      if (id === 'smart_all') {
+        const targets = [
+          process.env.TEMP || os.tmpdir(),
+          path.join(process.env.WINDIR || 'C:\\Windows', 'Temp'),
+          path.join(localApp, 'npm-cache'),
+          path.join(localApp, 'Google', 'Chrome', 'User Data', 'Default', 'Cache', 'Cache_Data'),
+          path.join(localApp, 'Microsoft', 'Edge', 'User Data', 'Default', 'Cache', 'Cache_Data'),
+          path.join(localApp, 'BraveSoftware', 'Brave-Browser', 'User Data', 'Default', 'Cache', 'Cache_Data'),
+          path.join(localApp, 'D3DSCache'),
+          path.join(localApp, 'NVIDIA', 'DXCache'),
+        ];
+        let totalRemoved = 0;
+        let totalFreed = 0;
+        for (const dir of targets) {
+          const r = cleanDirSafe(dir);
+          totalRemoved += r.removed;
+          totalFreed += r.freedBytes;
+        }
+        await runCmd('ipconfig.exe', ['/flushdns']);
+        return {
+          ok: true,
+          removed: totalRemoved,
+          freedBytes: totalFreed,
+          message: `Smart Clean removed ${totalRemoved} items (${(totalFreed / (1024 * 1024)).toFixed(1)} MB freed) & flushed DNS.`,
+        };
+      }
+      if (id === 'recycle_bin') {
+        const r = await runCmd('powershell.exe', ['-NoProfile', '-Command', 'Clear-RecycleBin -Force -ErrorAction SilentlyContinue']);
+        return { ok: r.ok, message: r.ok ? 'Recycle Bin emptied.' : (r.stderr || 'Could not empty Recycle Bin.') };
       }
       if (id === 'disk_cleanup') {
         spawn('cleanmgr.exe', [], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
@@ -1785,6 +1975,137 @@ function wireIpc() {
           resolve({ ok: false, error: err?.message || 'FX network error' });
         });
       });
+    });
+
+    // Internet Speed Test (Ping, Download, Upload via Cloudflare public benchmark)
+    handle('net:speed-test', async () => {
+      const emitProg = (payload) => send('net:speed-progress', payload);
+
+      const measurePing = () => new Promise((resolve) => {
+        const samples = [];
+        const runOne = (idx) => {
+          if (idx >= 3) {
+            if (!samples.length) return resolve(null);
+            samples.sort((a, b) => a - b);
+            return resolve(Math.round(samples[0]));
+          }
+          const t0 = Date.now();
+          const req = https.get('https://speed.cloudflare.com/__down?bytes=0', { timeout: 5000 }, (res) => {
+            res.resume();
+            res.on('end', () => {
+              samples.push(Math.max(1, Date.now() - t0));
+              runOne(idx + 1);
+            });
+          });
+          req.on('error', () => runOne(idx + 1));
+          req.on('timeout', () => { req.destroy(); runOne(idx + 1); });
+        };
+        runOne(0);
+      });
+
+      const measureDownload = () => new Promise((resolve) => {
+        const start = Date.now();
+        let bytes = 0;
+        let lastEmit = 0;
+        const req = https.get('https://speed.cloudflare.com/__down?bytes=25000000', { timeout: 8000 }, (res) => {
+          res.on('data', (chunk) => {
+            bytes += chunk.length;
+            const elapsed = (Date.now() - start) / 1000;
+            if (elapsed > 0.15 && Date.now() - lastEmit > 160) {
+              lastEmit = Date.now();
+              const mbps = Number(((bytes * 8) / (elapsed * 1_000_000)).toFixed(1));
+              emitProg({ phase: 'download', downloadMbps: mbps, progress: Math.min(0.95, elapsed / 4.5) });
+            }
+            if (elapsed >= 4.5) {
+              req.destroy();
+            }
+          });
+          const finish = () => {
+            const elapsed = Math.max(0.2, (Date.now() - start) / 1000);
+            const mbps = Number(((bytes * 8) / (elapsed * 1_000_000)).toFixed(1));
+            resolve(bytes > 0 ? mbps : null);
+          };
+          res.on('end', finish);
+          res.on('close', finish);
+        });
+        req.on('error', () => {
+          const elapsed = Math.max(0.2, (Date.now() - start) / 1000);
+          const mbps = bytes > 0 ? Number(((bytes * 8) / (elapsed * 1_000_000)).toFixed(1)) : null;
+          resolve(mbps);
+        });
+      });
+
+      const measureUpload = () => new Promise((resolve) => {
+        const totalBytes = 6 * 1024 * 1024;
+        const chunkBuf = Buffer.alloc(64 * 1024, 97);
+        const start = Date.now();
+        let sent = 0;
+        let lastEmit = 0;
+        let settled = false;
+        const done = (val) => {
+          if (settled) return;
+          settled = true;
+          resolve(val);
+        };
+        const req = https.request(
+          'https://speed.cloudflare.com/__up',
+          {
+            method: 'POST',
+            timeout: 8000,
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'Content-Length': totalBytes,
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on('end', () => {
+              const elapsed = Math.max(0.2, (Date.now() - start) / 1000);
+              done(Number(((sent * 8) / (elapsed * 1_000_000)).toFixed(1)));
+            });
+          }
+        );
+        req.on('error', () => {
+          const elapsed = Math.max(0.2, (Date.now() - start) / 1000);
+          done(sent > 0 ? Number(((sent * 8) / (elapsed * 1_000_000)).toFixed(1)) : null);
+        });
+        const pump = () => {
+          while (sent < totalBytes) {
+            const elapsed = (Date.now() - start) / 1000;
+            if (elapsed >= 4.2) {
+              req.end();
+              return;
+            }
+            const remaining = totalBytes - sent;
+            const slice = remaining >= chunkBuf.length ? chunkBuf : chunkBuf.subarray(0, remaining);
+            const ok = req.write(slice);
+            sent += slice.length;
+            if (elapsed > 0.15 && Date.now() - lastEmit > 160) {
+              lastEmit = Date.now();
+              const mbps = Number(((sent * 8) / (elapsed * 1_000_000)).toFixed(1));
+              emitProg({ phase: 'upload', uploadMbps: mbps, progress: Math.min(0.95, sent / totalBytes) });
+            }
+            if (!ok) {
+              req.once('drain', pump);
+              return;
+            }
+          }
+          req.end();
+        };
+        pump();
+      });
+
+      emitProg({ phase: 'ping', progress: 0.1 });
+      const pingMs = await measurePing();
+      if (pingMs == null) {
+        return { ok: false, error: 'Offline or unreachable' };
+      }
+      emitProg({ phase: 'download', pingMs, progress: 0.25 });
+      const downloadMbps = await measureDownload();
+      emitProg({ phase: 'upload', pingMs, downloadMbps, progress: 0.6 });
+      const uploadMbps = await measureUpload();
+      emitProg({ phase: 'done', pingMs, downloadMbps, uploadMbps, progress: 1 });
+      return { ok: true, pingMs, downloadMbps, uploadMbps, testedAt: Date.now() };
     });
 
     handle('sys:open-settings', (page) => {

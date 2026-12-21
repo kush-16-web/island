@@ -24,6 +24,9 @@ import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, s
 import ThoughtLine from '../micro/ThoughtLine';
 import { IosMenu } from '../ui/IosMenu';
 import ConverterPage from './ConverterPage';
+import ClipboardPage from './ClipboardPage';
+import SpeedTestPage from './SpeedTestPage';
+import { loadNotchPagesPrefs, loadSmartStackPrefs } from '../../lib/island-layout-prefs';
 
 function renderFormattedText(text) {
   const lines = parseFormattedChatLines(text);
@@ -256,20 +259,40 @@ export default function LauncherPanel({
   const contentTransition = getMotionTransition(MOTION.content, prefersReducedMotion);
   const headerTransition = getMotionTransition(MOTION.header, prefersReducedMotion);
 
+  const [pagesPrefs, setPagesPrefs] = useState(loadNotchPagesPrefs);
+  const [stackPrefs, setStackPrefs] = useState(loadSmartStackPrefs);
+  const visiblePages = pagesPrefs.filter((p) => p.visible);
+  const visibleStack = stackPrefs.filter((s) => s.visible);
+
+  useEffect(() => {
+    const onPrefsChanged = () => {
+      setPagesPrefs(loadNotchPagesPrefs());
+      setStackPrefs(loadSmartStackPrefs());
+    };
+    window.addEventListener('island:layout-prefs-changed', onPrefsChanged);
+    return () => window.removeEventListener('island:layout-prefs-changed', onPrefsChanged);
+  }, []);
+
   const { weather, loading: weatherLoading } = useWeather();
   const shelfJobs = useShelfJobs();
   const [hubPage, setHubPage] = useState(() => {
-    if (initialUtility === 'clipboard') return 1;
-    if (initialUtility === 'tasks') return 2;
-    if (initialUtility === 'translate') return 3;
-    return 0;
+    const pages = loadNotchPagesPrefs().filter((p) => p.visible);
+    const mapId = initialUtility === 'clipboard' ? 'shelf' : initialUtility;
+    const found = mapId ? pages.findIndex((p) => p.id === mapId) : 0;
+    return found >= 0 ? found : 0;
   });
+  const activePageId = visiblePages[hubPage]?.id || 'home';
+  const goToPageById = useCallback((id) => {
+    const idx = visiblePages.findIndex((p) => p.id === id);
+    if (idx >= 0) setHubPage(idx);
+  }, [visiblePages]);
   const [activeUtility, setActiveUtility] = useState(() => {
     if (initialUtility === 'clipboard' || initialUtility === 'tasks' || initialUtility === 'translate') return null;
     return initialUtility;
   });
   const [droppedClipboardItem, setDroppedClipboardItem] = useState(initialDroppedItem);
   const [shelfItems, setShelfItems] = useState([]);
+  const [homeClipCopied, setHomeClipCopied] = useState(false);
   const [mediaBaseUrl, setMediaBaseUrl] = useState('');
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [stackState, setStackState] = useState({ index: 0, dir: 1 });
@@ -606,16 +629,20 @@ export default function LauncherPanel({
       e.preventDefault();
       setHubPage((prev) =>
         e.key === 'ArrowRight'
-          ? (prev + 1) % HUB_PAGES.length
-          : (prev - 1 + HUB_PAGES.length) % HUB_PAGES.length
+          ? (prev + 1) % visiblePages.length
+          : (prev - 1 + visiblePages.length) % visiblePages.length
       );
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeUtility]);
+  }, [activeUtility, visiblePages.length]);
 
   useEffect(() => {
-    if (hubPage !== 3 && activeUtility !== 'translate') return;
+    if (hubPage >= visiblePages.length) setHubPage(0);
+  }, [hubPage, visiblePages.length]);
+
+  useEffect(() => {
+    if (activePageId !== 'translate' && activeUtility !== 'translate') return;
     const text = trInput.trim();
     if (!text) {
       setTrOutput('');
@@ -1204,14 +1231,14 @@ export default function LauncherPanel({
       const innerEl = pageEl?.firstElementChild;
       if (!innerEl) return;
       const topH = topBarRef.current?.offsetHeight || 22;
-      const dotsH = (hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen)
+      const dotsH = (activePageId === 'shelf' && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen)
         ? 0
         : (dotsRef.current?.offsetHeight || 16);
-      const innerH = ((hubPage === 3 || hubPage === 4) ? innerEl.offsetHeight : innerEl.scrollHeight)
+      const innerH = ((activePageId === 'translate' || activePageId === 'converter') ? innerEl.offsetHeight : innerEl.scrollHeight)
         || innerEl.getBoundingClientRect().height
         || 94;
       let totalH = Math.ceil(topH + innerH + dotsH + 48);
-      if ((hubPage === 3 && trPickingSide) || (hubPage === 4 && convPickingSide)) {
+      if ((activePageId === 'translate' && trPickingSide) || (activePageId === 'converter' && convPickingSide)) {
         totalH = Math.max(totalH, 276);
       }
       window.dispatchEvent(new CustomEvent('island:hub-content-height', { detail: { height: totalH } }));
@@ -1225,7 +1252,7 @@ export default function LauncherPanel({
       clearTimeout(t);
       ro?.disconnect();
     };
-  }, [hubPage, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput, trPickingSide, convPickingSide]);
+  }, [hubPage, activePageId, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput, trPickingSide, convPickingSide]);
 
   return (
     <div
@@ -1307,7 +1334,7 @@ export default function LauncherPanel({
               <div className="np-top-bar__left">
                 <span className="np-top-bar__time">{timeStr}</span>
                 <span className="np-top-bar__date">
-                  {hubPage === 0 ? `${shortDay}, ${shortMonth} ${shortDateNum}` : HUB_PAGES[hubPage]?.label}
+                  {hubPage === 0 ? `${shortDay}, ${shortMonth} ${shortDateNum}` : (visiblePages[hubPage]?.label || '')}
                 </span>
               </div>
 
@@ -1380,7 +1407,7 @@ export default function LauncherPanel({
                   wheelLockRef.current = nowTs;
                   setHubPage((prev) =>
                     e.deltaX > 0
-                      ? Math.min(HUB_PAGES.length - 1, prev + 1)
+                      ? Math.min(visiblePages.length - 1, prev + 1)
                       : Math.max(0, prev - 1)
                   );
                 }
@@ -1391,8 +1418,9 @@ export default function LauncherPanel({
                 animate={{ x: `-${hubPage * 100}%` }}
                 transition={morphTransition}
               >
-                {/* PAGE 0: HOME (Image-2 Music Player + Borderless Today Glance) */}
-                <div ref={(el) => { pageRefs.current[0] = el; }} className="np-carousel-page">
+                {visiblePages.map((page, idx) => (
+                <div key={page.id} ref={(el) => { pageRefs.current[idx] = el; }} className="np-carousel-page">
+                {page.id === 'home' && (
                   <div className="np-home-split">
                     <div className="np-player">
                       {media.active ? (
@@ -1566,22 +1594,31 @@ export default function LauncherPanel({
                     <div
                       className="np-glance np-glance--stack"
                       onWheel={(e) => {
-                        if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && Math.abs(e.deltaY) > 10) {
+                        if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && Math.abs(e.deltaY) > 10 && visibleStack.length > 1) {
                           e.stopPropagation();
                           const nowTs = Date.now();
                           if (nowTs - stackWheelLockRef.current < 260) return;
                           stackWheelLockRef.current = nowTs;
                           const dir = e.deltaY > 0 ? 1 : -1;
                           setStackState((prev) => ({
-                            index: (prev.index + dir + 3) % 3,
+                            index: (prev.index + dir + visibleStack.length) % visibleStack.length,
                             dir,
                           }));
                         }
                       }}
                     >
-                      <div className="np-stack-viewport">
-                        <AnimatePresence initial={false} mode="popLayout" custom={stackDir}>
-                          {stackIndex === 0 && (
+                      {(() => {
+                        const safeStackIdx = visibleStack.length ? (stackIndex % visibleStack.length) : 0;
+                        const activeStackId = visibleStack[safeStackIdx]?.id || 'weather';
+                        const latestClip = shelfItems.find((it) => it && (it.text || it.url || it.title || it.fileName || it.filePath));
+                        const latestClipText = latestClip
+                          ? (latestClip.text || latestClip.url || latestClip.title || latestClip.fileName || String(latestClip.filePath).split(/[\\/]/).pop() || '')
+                          : '';
+                        return (
+                          <>
+                            <div className="np-stack-viewport">
+                              <AnimatePresence initial={false} mode="popLayout" custom={stackDir}>
+                                {activeStackId === 'weather' && (
                             <motion.button
                               key="stack-weather"
                               type="button"
@@ -1626,7 +1663,7 @@ export default function LauncherPanel({
                             </motion.button>
                           )}
 
-                          {stackIndex === 1 && (
+                          {activeStackId === 'calendar' && (
                             <motion.button
                               key="stack-cal"
                               type="button"
@@ -1676,7 +1713,7 @@ export default function LauncherPanel({
                             </motion.button>
                           )}
 
-                          {stackIndex === 2 && (
+                          {activeStackId === 'tasks' && (
                             <motion.button
                               key="stack-tasks"
                               type="button"
@@ -1691,7 +1728,7 @@ export default function LauncherPanel({
                               exit="exit"
                               transition={morphTransition}
                               className="np-stack-card np-stack-tasks np-stack-tasks--ring"
-                              onClick={() => setHubPage(2)}
+                              onClick={() => goToPageById('tasks')}
                               title="Open Tasks"
                             >
                               {(() => {
@@ -1729,38 +1766,92 @@ export default function LauncherPanel({
                               })()}
                             </motion.button>
                           )}
+
+                          {activeStackId === 'clipboard' && (
+                            <motion.div
+                              key="stack-clipboard"
+                              role="button"
+                              tabIndex={0}
+                              custom={stackDir}
+                              variants={{
+                                enter: (d) => ({ y: d > 0 ? 84 : -84, opacity: 0.4 }),
+                                center: { y: 0, opacity: 1 },
+                                exit: (d) => ({ y: d > 0 ? -84 : 84, opacity: 0.4 }),
+                              }}
+                              initial="enter"
+                              animate="center"
+                              exit="exit"
+                              transition={morphTransition}
+                              className="np-stack-card np-stack-clip"
+                              onClick={() => goToPageById('clipboard')}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  goToPageById('clipboard');
+                                }
+                              }}
+                              title="Open Clipboard History"
+                            >
+                              <div className="np-stack-clip__head">
+                                <span className="np-stack-clip__lbl">CLIPBOARD</span>
+                                {latestClipText && (
+                                  <button
+                                    type="button"
+                                    className={`np-stack-clip__copy${homeClipCopied ? ' is-copied' : ''}`}
+                                    onClick={async (e) => {
+                                      e.stopPropagation();
+                                      const ok = await copyTextReliable(latestClipText);
+                                      if (ok) {
+                                        setHomeClipCopied(true);
+                                        setTimeout(() => setHomeClipCopied(false), 1300);
+                                      }
+                                    }}
+                                    title={homeClipCopied ? 'Copied' : 'Copy latest'}
+                                    aria-label="Copy latest clipboard item"
+                                  >
+                                    {homeClipCopied ? '✓' : 'Copy'}
+                                  </button>
+                                )}
+                              </div>
+                              <div className="np-stack-clip__val">
+                                {latestClipText || 'No recent copy'}
+                              </div>
+                            </motion.div>
+                          )}
                         </AnimatePresence>
                       </div>
 
                       {/* Vertical Smart Stack Dots */}
                       <div className="np-stack-dots" role="tablist" aria-label="Right Widget Stack">
-                        {['Weather', 'Calendar', 'Tasks'].map((lbl, idx) => (
+                        {visibleStack.map((item, idx) => (
                           <button
-                            key={lbl}
+                            key={item.id}
                             type="button"
                             role="tab"
-                            aria-selected={stackIndex === idx}
-                            className={`np-stack-dot-btn${stackIndex === idx ? ' is-active' : ''}`}
+                            aria-selected={safeStackIdx === idx}
+                            className={`np-stack-dot-btn${safeStackIdx === idx ? ' is-active' : ''}`}
                             onClick={() =>
                               setStackState((prev) => ({
                                 index: idx,
                                 dir: idx >= prev.index ? 1 : -1,
                               }))
                             }
-                            title={lbl}
-                            aria-label={lbl}
+                            title={item.label}
+                            aria-label={item.label}
                           >
                             <span className="np-stack-dot" />
                           </button>
                         ))}
                       </div>
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
-                </div>
+                )}
 
-                {/* PAGE 1: CONTEXT-AWARE COMPACT SHELF (Files · Convert · Share · Download) */}
-                <div ref={(el) => { pageRefs.current[1] = el; }} className="np-carousel-page">
-                  {shelfJobs.subTab === 'convert' ? (
+                {page.id === 'shelf' && (
+                  shelfJobs.subTab === 'convert' ? (
                     <div className="np-conv-page">
                       {!shelfJobs.convFile ? (
                         <div className="np-conv-empty">
@@ -2320,11 +2411,14 @@ export default function LauncherPanel({
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
+                  )
+                )}
 
-                {/* PAGE 2: COMPACT TASKS */}
-                <div ref={(el) => { pageRefs.current[2] = el; }} className="np-carousel-page">
+                {page.id === 'clipboard' && (
+                  <ClipboardPage items={shelfItems} />
+                )}
+
+                {page.id === 'tasks' && (
                   <div className="np-tasks-page">
                     <form
                       className="np-tasks-add"
@@ -2375,10 +2469,9 @@ export default function LauncherPanel({
                       )}
                     </div>
                   </div>
-                </div>
+                )}
 
-                {/* PAGE 3: COMPACT LIVE TRANSLATE WITH FLOATING iOS MORPHING MENU */}
-                <div ref={(el) => { pageRefs.current[3] = el; }} className="np-carousel-page">
+                {page.id === 'translate' && (
                   <div className="np-translate-page" style={{ position: 'relative' }}>
                     <div className="np-tr-head">
                       <div className="cb-tr-langs" style={{ position: 'relative' }}>
@@ -2505,17 +2598,21 @@ export default function LauncherPanel({
                       </div>
                     </div>
                   </div>
-                </div>
+                )}
 
-                {/* PAGE 4: CURRENCY & UNIT CONVERTER */}
-                <div ref={(el) => { pageRefs.current[4] = el; }} className="np-carousel-page">
+                {page.id === 'converter' && (
                   <ConverterPage onPickingChange={setConvPickingSide} />
+                )}
+                {page.id === 'speedtest' && (
+                  <SpeedTestPage />
+                )}
                 </div>
+                ))}
               </motion.div>
             </div>
 
             {/* Pinned Bottom Page Dots (hidden during inline Crop so CropZoomStage has full height) */}
-            {!(hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen) && (
+            {!(activePageId === 'shelf' && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen) && (
               <div
                 ref={dotsRef}
                 className="np-page-dots"
@@ -2523,12 +2620,12 @@ export default function LauncherPanel({
                 aria-label="Notch Pages"
                 onMouseLeave={() => setHoveredDotIdx(null)}
               >
-                {HUB_PAGES.map((page, idx) => {
+                {visiblePages.map((page, idx) => {
                   const active = hubPage === idx;
                   const isHovered = hoveredDotIdx === idx;
                   return (
                     <motion.button
-                      key={page.label}
+                      key={page.id}
                       type="button"
                       layout
                       role="tab"
@@ -2549,20 +2646,20 @@ export default function LauncherPanel({
                         <AnimatePresence>
                           {isHovered && (
                             <motion.span
-                              key={`dot-ico-${idx}`}
+                              key={`dot-ico-${page.id}`}
                               className="np-page-dot-ico"
                               initial={{ opacity: 0, scale: 0.6 }}
                               animate={{ opacity: 1, scale: 1 }}
                               exit={{ opacity: 0, scale: 0.6 }}
                               transition={{ duration: 0.14 }}
                             >
-                              {idx === 0 && (
+                              {page.id === 'home' && (
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                                   <path d="M3 10.5 12 3l9 7.5" />
                                   <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
                                 </svg>
                               )}
-                              {idx === 1 && (
+                              {page.id === 'shelf' && (
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                                   <rect x="3" y="3" width="7" height="7" rx="1.5" />
                                   <rect x="14" y="3" width="7" height="7" rx="1.5" />
@@ -2570,13 +2667,19 @@ export default function LauncherPanel({
                                   <rect x="14" y="14" width="7" height="7" rx="1.5" />
                                 </svg>
                               )}
-                              {idx === 2 && (
+                              {page.id === 'clipboard' && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <rect x="8" y="2" width="8" height="4" rx="1" />
+                                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                                </svg>
+                              )}
+                              {page.id === 'tasks' && (
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                                   <path d="M9 11l3 3L22 4" />
                                   <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
                                 </svg>
                               )}
-                              {idx === 3 && (
+                              {page.id === 'translate' && (
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                                   <path d="m5 8 6 6" />
                                   <path d="m4 14 6-6 2-3" />
@@ -2586,12 +2689,18 @@ export default function LauncherPanel({
                                   <path d="M14 18h6" />
                                 </svg>
                               )}
-                              {idx === 4 && (
+                              {page.id === 'converter' && (
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                                   <path d="m17 2 4 4-4 4" />
                                   <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
                                   <path d="m7 22-4-4 4-4" />
                                   <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                                </svg>
+                              )}
+                              {page.id === 'speedtest' && (
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="m12 14 4-4" />
+                                  <path d="M3.34 19a10 10 0 1 1 17.32 0" />
                                 </svg>
                               )}
                             </motion.span>

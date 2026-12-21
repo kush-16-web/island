@@ -21,6 +21,7 @@ export function IosMenu({
   maxHeight = 168,
   width = 152,
   ariaLabel,
+  triggerLabel,
 }) {
   const rootRef = useRef(null);
   const listRef = useRef(null);
@@ -96,7 +97,7 @@ export function IosMenu({
           aria-expanded={false}
         >
           <motion.span layout="position" className="ios-menu-trigger-label">
-            {activeOption?.label ?? value}
+            {triggerLabel ?? activeOption?.label ?? value}
           </motion.span>
           <motion.svg
             layout="position"
@@ -120,7 +121,7 @@ export function IosMenu({
             aria-hidden="true"
             className={`ios-menu-trigger ios-menu-spacer${triggerClassName ? ` ${triggerClassName}` : ''}`}
           >
-            <span className="ios-menu-trigger-label">{activeOption?.label ?? value}</span>
+            <span className="ios-menu-trigger-label">{triggerLabel ?? activeOption?.label ?? value}</span>
             <svg width="10" height="6" viewBox="0 0 10 6" fill="none" className="ios-menu-chev">
               <path d="m1 1 4 4 4-4" />
             </svg>
