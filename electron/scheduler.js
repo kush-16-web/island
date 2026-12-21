@@ -17,6 +17,11 @@ function cleanLabel(value) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 40) : '';
 }
 
+function cleanSound(value) {
+  const s = typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 32) : '';
+  return s || 'Soft chime';
+}
+
 function cleanDays(value) {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
@@ -53,6 +58,7 @@ class Scheduler extends EventEmitter {
     if (!raw || typeof raw !== 'object') return null;
     const id = typeof raw.id === 'string' && raw.id ? raw.id.slice(0, 64) : newId();
     const label = cleanLabel(raw.label);
+    const sound = cleanSound(raw.sound);
     const createdAt = Number.isFinite(raw.createdAt) ? raw.createdAt : this.now();
 
     if (raw.kind === 'alarm') {
@@ -61,19 +67,19 @@ class Scheduler extends EventEmitter {
       const enabled = raw.enabled !== false;
       let fireAt = Number.isFinite(raw.fireAt) ? raw.fireAt : null;
       if (enabled && fireAt === null) fireAt = nextOccurrence(raw.time, days, this.now());
-      return { id, kind: 'alarm', time: raw.time, days, label, enabled, fireAt: enabled ? fireAt : null, createdAt };
+      return { id, kind: 'alarm', time: raw.time, days, label, sound, enabled, fireAt: enabled ? fireAt : null, createdAt };
     }
 
     if (raw.kind === 'timer') {
       if (!Number.isFinite(raw.fireAt) || !Number.isFinite(raw.durationMs) || raw.durationMs <= 0) return null;
       const durationMs = Math.min(MAX_TIMER_MS, Math.round(raw.durationMs));
       const startedAt = Number.isFinite(raw.startedAt) ? raw.startedAt : raw.fireAt - durationMs;
-      return { id, kind: 'timer', label, durationMs, startedAt, fireAt: raw.fireAt, enabled: true, createdAt, snoozed: raw.snoozed === true };
+      return { id, kind: 'timer', label, sound, durationMs, startedAt, fireAt: raw.fireAt, enabled: true, createdAt, snoozed: raw.snoozed === true };
     }
     return null;
   }
 
-  addAlarm({ time, days = [], label = '' } = {}) {
+  addAlarm({ time, days = [], label = '', sound = 'Soft chime' } = {}) {
     if (typeof time !== 'string' || !TIME_RE.test(time)) throw new Error('Alarm time must look like 07:30');
     this._assertRoom();
     const item = {
@@ -82,6 +88,7 @@ class Scheduler extends EventEmitter {
       time,
       days: cleanDays(days),
       label: cleanLabel(label),
+      sound: cleanSound(sound),
       enabled: true,
       fireAt: null,
       createdAt: this.now(),
@@ -92,7 +99,7 @@ class Scheduler extends EventEmitter {
     return clone(item);
   }
 
-  addTimer({ durationMs, label = '', snoozed = false } = {}) {
+  addTimer({ durationMs, label = '', sound = 'Soft chime', snoozed = false } = {}) {
     if (!Number.isFinite(durationMs) || durationMs < 1000 || durationMs > MAX_TIMER_MS) {
       throw new Error('Timer must be between 1 second and 99 hours');
     }
@@ -103,6 +110,7 @@ class Scheduler extends EventEmitter {
       id: newId(),
       kind: 'timer',
       label: cleanLabel(label),
+      sound: cleanSound(sound),
       durationMs: ms,
       startedAt,
       fireAt: startedAt + ms,
@@ -116,9 +124,9 @@ class Scheduler extends EventEmitter {
   }
 
   // Snoozing is just a short timer that carries the alarm's label.
-  snooze({ label = '', minutes = 5 } = {}) {
+  snooze({ label = '', sound = 'Soft chime', minutes = 5 } = {}) {
     const mins = Math.min(60, Math.max(1, Number(minutes) || 5));
-    return this.addTimer({ durationMs: mins * 60000, label: label || 'Alarm', snoozed: true });
+    return this.addTimer({ durationMs: mins * 60000, label: label || 'Alarm', sound: cleanSound(sound), snoozed: true });
   }
 
   remove(id) {

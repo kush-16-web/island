@@ -62,24 +62,18 @@ function View({ w, h, className = '', children }) {
 
 function CompactView({ mode, media, nextTimer, now, musicColor, playing, width }) {
   const showMedia = mode === 'media' || mode === 'both';
-  const showTimer = mode === 'timer' || mode === 'both';
-  const isBoth = mode === 'both';
+  const showTimer = mode === 'timer';
   const remaining = nextTimer ? nextTimer.fireAt - now : 0;
   const fraction = nextTimer ? remaining / nextTimer.durationMs : 0;
   const middle = showMedia ? media.title : nextTimer && nextTimer.label;
   return (
-    <View w={width} h={SIZE[mode].h} className={`compact ${isBoth ? 'compact--both' : ''}`}>
+    <View w={width} h={SIZE[mode].h} className="compact">
       {showMedia ? (
         <Art src={media.art} seed={`${media.title}${media.artist}`} size={26} radius={8} />
       ) : (
         <Ring fraction={fraction} size={22} color="var(--c-timer)" />
       )}
       <span className="compact__title">{middle}</span>
-      {isBoth && (
-        <div className="compact__mid-eq">
-          <Equalizer color={musicColor} playing={playing} />
-        </div>
-      )}
       {showTimer ? (
         <span className="compact__time">{formatRemaining(remaining)}</span>
       ) : (
@@ -638,6 +632,8 @@ export default function Island() {
   const [activeLauncherUtility, setActiveLauncherUtility] = useState(null);
   const [hubPage, setHubPage] = useState(0);
   const [measuredHubHeight, setMeasuredHubHeight] = useState(null);
+  const [calClockMode, setCalClockMode] = useState('overview');
+  const [schedRightTab, setSchedRightTab] = useState('alarms');
   const [droppedClipboardItem, setDroppedClipboardItem] = useState(null);
   const [isDragOverNotch, setIsDragOverNotch] = useState(false);
   const lastNotchDragTsRef = useRef(0);
@@ -662,13 +658,23 @@ export default function Island() {
         setMeasuredHubHeight(e.detail.height);
       }
     };
+    const onCalClockMode = (e) => {
+      if (typeof e.detail?.mode === 'string') {
+        setCalClockMode(e.detail.mode);
+      }
+      if (typeof e.detail?.rightTab === 'string') {
+        setSchedRightTab(e.detail.rightTab);
+      }
+    };
     window.addEventListener('island:utility-change', onUtilChange);
     window.addEventListener('island:hub-page-change', onHubPageChange);
     window.addEventListener('island:hub-content-height', onHubHeightChange);
+    window.addEventListener('island:cal-clock-mode', onCalClockMode);
     return () => {
       window.removeEventListener('island:utility-change', onUtilChange);
       window.removeEventListener('island:hub-page-change', onHubPageChange);
       window.removeEventListener('island:hub-content-height', onHubHeightChange);
+      window.removeEventListener('island:cal-clock-mode', onCalClockMode);
     };
   }, []);
 
@@ -1042,6 +1048,8 @@ export default function Island() {
     hasConvFile: Boolean(shelfJobs.convFile),
     convCropOpen: Boolean(shelfJobs.convCropOpen),
     measuredHubHeight,
+    calClockMode,
+    schedRightTab,
   });
 
   // Dynamic Liquid Metaballs user preference (dynamic/white/off)
@@ -1332,7 +1340,7 @@ export default function Island() {
 
   useEffect(() => {
     if (ringing) {
-      const res = startChime();
+      const res = startChime(ring?.sound || 'Soft chime');
       if (res && res.ok === false) {
         console.warn('[Island] Audio chime could not play:', res.error);
       }
@@ -1713,6 +1721,42 @@ export default function Island() {
           </motion.div>
         </AnimatePresence>
       </motion.div>
+
+      {/* Detached iOS Live Activities Minimal Bubble (absolute so main island center never shifts; click-only) */}
+      <AnimatePresence>
+        {mode === 'both' && notchState === NOTCH_STATES.COMPACT && !isHidden && !isPeeking && !isDragOverNotch && nextTimer && (
+          <motion.button
+            key="minimal-timer-bubble"
+            type="button"
+            className={`minimal-bubble${isPitchBlack ? ' is-pitch-black' : ''}`}
+            data-hit={true}
+            style={{
+              left: `calc(50% + ${Math.round(width / 2) + 8}px)`,
+              '--accent': media.active ? accent : '#ffffff',
+              '--music-accent': media.active ? musicColor : '#ffffff',
+            }}
+            initial={{ opacity: 0, scale: 0.6 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.6 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('island:open-sched-tab', { detail: { tab: 'timers' } }));
+              openHub('launcher', 'clock');
+            }}
+            title={`${nextTimer.label || 'Timer'} · ${formatRemaining(Math.max(0, nextTimer.fireAt - now))}`}
+            aria-label={`Active timer ${formatRemaining(Math.max(0, nextTimer.fireAt - now))}`}
+          >
+            <Ring
+              fraction={Math.max(0, (nextTimer.fireAt - now) / (nextTimer.durationMs || 1))}
+              size={18}
+              color={media.active ? (musicColor || '#ffffff') : '#ffffff'}
+            />
+            <span className="minimal-bubble__time">
+              {formatRemaining(Math.max(0, nextTimer.fireAt - now))}
+            </span>
+          </motion.button>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

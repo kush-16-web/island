@@ -41,6 +41,48 @@ const ALARM_SOUND_OPTIONS = [
   'Classic alarm',
 ];
 
+function playAlarmPreview(soundName) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!window.__islandAudioCtx) window.__islandAudioCtx = new AudioCtx();
+    const ctx = window.__islandAudioCtx;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+
+    const tone = (freq, start, dur, type = 'sine', peak = 0.08) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + start);
+      gain.gain.setValueAtTime(0.0001, now + start);
+      gain.gain.exponentialRampToValueAtTime(peak, now + start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    };
+
+    if (soundName === 'Digital clock') {
+      tone(880, 0, 0.09, 'square', 0.035);
+      tone(880, 0.14, 0.09, 'square', 0.035);
+    } else if (soundName === 'Gentle bell') {
+      tone(659.25, 0, 0.45, 'sine', 0.08);
+      tone(1318.5, 0, 0.32, 'triangle', 0.03);
+    } else if (soundName === 'Classic alarm') {
+      tone(1046.5, 0, 0.08, 'sawtooth', 0.03);
+      tone(1046.5, 0.12, 0.08, 'sawtooth', 0.03);
+      tone(1046.5, 0.24, 0.08, 'sawtooth', 0.03);
+    } else {
+      // Soft chime
+      tone(523.25, 0, 0.24, 'sine', 0.06);
+      tone(659.25, 0.11, 0.26, 'sine', 0.06);
+      tone(783.99, 0.22, 0.35, 'sine', 0.065);
+    }
+  } catch {}
+}
+
 function WheelPickerColumn({ value, min, max, onChange, padZeros = true }) {
   const range = max - min + 1;
   const wrap = (val) => (((val - min) % range) + range) % range + min;
@@ -299,7 +341,7 @@ export function DigitSpinner({ value, min = 0, max = 59, onChange, label }) {
   );
 }
 
-export default function ClockPanel({ schedule = [], now = Date.now(), onBack, initialMode = 'alarms' }) {
+export default function ClockPanel({ schedule = [], now = Date.now(), onBack, initialMode = 'alarms', embedded = false, initialAddingAlarm = false, lockMode = false }) {
   const [subMode, setSubMode] = useState(initialMode); // 'countdown' | 'alarms'
   const prefersReducedMotion = useReducedMotion();
   const contentTransition = getMotionTransition(MOTION.content, prefersReducedMotion);
@@ -311,13 +353,15 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
   const [pausedTimerState, setPausedTimerState] = useState(null); // { remainingMs, label }
 
   // Alarm Editor State
-  const [isAddingAlarm, setIsAddingAlarm] = useState(false);
+  const [isAddingAlarm, setIsAddingAlarm] = useState(Boolean(initialAddingAlarm));
   const [alarmHour, setAlarmHour] = useState(() => (new Date().getHours() + 1) % 24);
   const [alarmMinute, setAlarmMinute] = useState(0);
   const [alarmDays, setAlarmDays] = useState([]);
   const [alarmLabel, setAlarmLabel] = useState('');
   const [alarmSound, setAlarmSound] = useState('Soft chime');
   const [isSoundDropdownOpen, setIsSoundDropdownOpen] = useState(false);
+  const [timerSound, setTimerSound] = useState('Soft chime');
+  const [isTimerSoundOpen, setIsTimerSoundOpen] = useState(false);
   const [feedbackError, setFeedbackError] = useState('');
 
   const isAddingAlarmRef = useRef(isAddingAlarm);
@@ -366,7 +410,7 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
     const totalMs = (hours * 3600 + minutes * 60 + seconds) * 1000;
     if (totalMs < 1000) return;
     setFeedbackError('');
-    island.scheduler.addTimer({ durationMs: totalMs, label: 'Timer' }).catch((err) => {
+    island.scheduler.addTimer({ durationMs: totalMs, label: 'Timer', sound: timerSound }).catch((err) => {
       setFeedbackError(err.message || 'Could not start timer');
     });
   };
@@ -436,29 +480,56 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
 
   return (
     <div className="clock-experience">
-      {/* Top Segmented Mode Selector [ Countdown | Alarms ] - only displayed in countdown mode */}
+      {/* Top Header for Countdown: < New timer + Eyes when lockMode, or [Countdown | Alarms] */}
       {subMode === 'countdown' && (
-        <div className="clock-segmented-row">
-          <div className="clock-segmented">
+        lockMode ? (
+          <div className="ios-alarm-header" style={{ marginBottom: 4 }}>
             <button
               type="button"
-              className={`clock-segmented__btn${subMode === 'countdown' ? ' is-active' : ''}`}
-              onClick={() => {
-                setSubMode('countdown');
-                setIsAddingAlarm(false);
-              }}
+              className="ios-alarm-header-back"
+              onClick={() => onBack?.()}
+              title="Back to Schedule"
             >
-              Countdown
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 4 }}>
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              <span>New timer</span>
             </button>
             <button
               type="button"
-              className={`clock-segmented__btn${subMode === 'alarms' ? ' is-active' : ''}`}
-              onClick={() => setSubMode('alarms')}
+              className="ios-alarm-header-eyes utilities-eyes-btn"
+              onClick={() => onBack?.()}
+              title="Back to Schedule"
+              aria-label="Back to Schedule"
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}
             >
-              Alarms
+              <CompanionEyes size="sm" mood="idle" />
             </button>
+            <span style={{ width: 32 }} aria-hidden="true" />
           </div>
-        </div>
+        ) : (
+          <div className="clock-segmented-row">
+            <div className="clock-segmented">
+              <button
+                type="button"
+                className={`clock-segmented__btn${subMode === 'countdown' ? ' is-active' : ''}`}
+                onClick={() => {
+                  setSubMode('countdown');
+                  setIsAddingAlarm(false);
+                }}
+              >
+                Countdown
+              </button>
+              <button
+                type="button"
+                className={`clock-segmented__btn${subMode === 'alarms' ? ' is-active' : ''}`}
+                onClick={() => setSubMode('alarms')}
+              >
+                Alarms
+              </button>
+            </div>
+          </div>
+        )
       )}
 
       {feedbackError && <div className="clock-feedback-error">{feedbackError}</div>}
@@ -517,75 +588,91 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                   </div>
                 </div>
               ) : (
-                /* PROPER IOS-LIKE WHEEL PICKER VIEW */
-                <div className="countdown-picker">
-                  <div className="timer-wheel-container">
-                    <WheelPickerWrapper className="timer-wheel-wrapper">
-                      <div className="timer-wheel-col">
-                        <WheelPicker
-                          value={pad(hours)}
-                          onValueChange={(val) => setHours(Number(val))}
-                          options={HOUR_OPTIONS}
-                          infinite
-                          optionItemHeight={30}
-                          visibleCount={16}
-                        />
-                        <span className="timer-wheel-label">hours</span>
-                      </div>
-
-                      <span className="timer-colon-sep">:</span>
-
-                      <div className="timer-wheel-col">
-                        <WheelPicker
-                          value={pad(minutes)}
-                          onValueChange={(val) => setMinutes(Number(val))}
-                          options={MIN_SEC_OPTIONS}
-                          infinite
-                          optionItemHeight={30}
-                          visibleCount={16}
-                        />
-                        <span className="timer-wheel-label">min</span>
-                      </div>
-
-                      <span className="timer-colon-sep">:</span>
-
-                      <div className="timer-wheel-col">
-                        <WheelPicker
-                          value={pad(seconds)}
-                          onValueChange={(val) => setSeconds(Number(val))}
-                          options={MIN_SEC_OPTIONS}
-                          infinite
-                          optionItemHeight={30}
-                          visibleCount={16}
-                        />
-                        <span className="timer-wheel-label">sec</span>
-                      </div>
-                    </WheelPickerWrapper>
+                /* COMPACT SIDE-BY-SIDE TIMER PICKER + SOUND SELECTOR */
+                <div className="np-timer-split">
+                  <div className="ios-wheel-container np-timer-wheels">
+                    <div className="np-timer-wheel-col">
+                      <WheelPickerColumn value={hours} min={0} max={23} onChange={setHours} padZeros />
+                      <span className="timer-wheel-label">hr</span>
+                    </div>
+                    <span className="ios-wheel-colon">:</span>
+                    <div className="np-timer-wheel-col">
+                      <WheelPickerColumn value={minutes} min={0} max={59} onChange={setMinutes} padZeros />
+                      <span className="timer-wheel-label">min</span>
+                    </div>
+                    <span className="ios-wheel-colon">:</span>
+                    <div className="np-timer-wheel-col">
+                      <WheelPickerColumn value={seconds} min={0} max={59} onChange={setSeconds} padZeros />
+                      <span className="timer-wheel-label">sec</span>
+                    </div>
                   </div>
 
-                  {/* Compact Presets */}
-                  <div className="countdown-presets">
-                    {PRESET_TIMERS.map(({ label, minutes: m }) => (
+                  <div className="np-timer-controls">
+                    <div className="countdown-presets">
+                      {PRESET_TIMERS.map(({ label, minutes: m }) => (
+                        <button
+                          key={label}
+                          type="button"
+                          className={`countdown-chip${minutes === m && hours === 0 && seconds === 0 ? ' is-selected' : ''}`}
+                          onClick={() => handleApplyPreset(m)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="ios-alarm-field-card" style={{ position: 'relative' }}>
+                      <span className="ios-alarm-field-label">Sound</span>
                       <button
-                        key={label}
                         type="button"
-                        className={`countdown-chip${minutes === m && hours === 0 && seconds === 0 ? ' is-selected' : ''}`}
-                        onClick={() => handleApplyPreset(m)}
+                        className="ios-alarm-sound-selector"
+                        onClick={() => setIsTimerSoundOpen((o) => !o)}
                       >
-                        {label}
+                        <span className="ios-alarm-sound-name">{timerSound}</span>
+                        <svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ transform: isTimerSoundOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }}>
+                          <path d="m1 1 4 4 4-4" />
+                        </svg>
                       </button>
-                    ))}
-                  </div>
 
-                  {/* Start Button */}
-                  <button
-                    type="button"
-                    className="clock-btn clock-btn--primary clock-btn--start"
-                    onClick={handleStartTimer}
-                    disabled={hours === 0 && minutes === 0 && seconds === 0}
-                  >
-                    <span>Start Timer</span>
-                  </button>
+                      <AnimatePresence>
+                        {isTimerSoundOpen && (
+                          <motion.div
+                            className="ios-alarm-sound-dropdown np-ios-float-menu np-ios-float-menu--up"
+                            initial={{ opacity: 0, scale: 0.92, y: 6 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                            transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                          >
+                            {ALARM_SOUND_OPTIONS.map((snd) => (
+                              <button
+                                key={snd}
+                                type="button"
+                                className={`ios-alarm-sound-option${snd === timerSound ? ' is-selected' : ''}`}
+                                onClick={() => {
+                                  setTimerSound(snd);
+                                  setIsTimerSoundOpen(false);
+                                  playAlarmPreview(snd);
+                                }}
+                              >
+                                {snd === timerSound ? <span className="ios-sound-check">✓</span> : <span className="ios-sound-check-placeholder" />}
+                                <span>{snd}</span>
+                              </button>
+                            ))}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="clock-btn clock-btn--primary clock-btn--start"
+                      style={{ width: '100%', height: 30 }}
+                      onClick={handleStartTimer}
+                      disabled={hours === 0 && minutes === 0 && seconds === 0}
+                    >
+                      <span>Start Timer</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </motion.div>
@@ -604,7 +691,7 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                   type="button"
                   className="ios-alarm-header-btn"
                   onClick={() => {
-                    if (isAddingAlarm) setIsAddingAlarm(false);
+                    if (isAddingAlarm && !initialAddingAlarm) setIsAddingAlarm(false);
                     else onBack?.();
                   }}
                   title={isAddingAlarm ? 'Back to Alarms' : 'Back to Utilities'}
@@ -615,19 +702,21 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                   <span>{isAddingAlarm ? 'New alarm' : 'Alarms'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  className="ios-alarm-header-eyes utilities-eyes-btn"
-                  onClick={() => {
-                    if (isAddingAlarm) setIsAddingAlarm(false);
-                    else onBack?.();
-                  }}
-                  title="Back to Utilities"
-                  aria-label="Back to Utilities"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}
-                >
-                  <CompanionEyes size="sm" mood="idle" />
-                </button>
+                {!embedded && (
+                  <button
+                    type="button"
+                    className="ios-alarm-header-eyes utilities-eyes-btn"
+                    onClick={() => {
+                      if (isAddingAlarm) setIsAddingAlarm(false);
+                      else onBack?.();
+                    }}
+                    title="Back to Utilities"
+                    aria-label="Back to Utilities"
+                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}
+                  >
+                    <CompanionEyes size="sm" mood="idle" />
+                  </button>
+                )}
 
                 <div className="ios-alarm-header-right">
                   {isAddingAlarm ? (
@@ -664,13 +753,13 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                   /* DEDICATED ADD ALARM EDITOR (Images 2 & 4) */
                   <motion.div
                     key="alarm-editor"
-                    className="ios-alarm-editor"
+                    className="ios-alarm-editor ios-alarm-editor--split"
                     initial={{ opacity: 0, x: 20 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 20 }}
                     transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    {/* Wheel Picker Row */}
+                    {/* Left Column: Wheel Picker */}
                     <div className="ios-wheel-container">
                       <WheelPickerColumn
                         value={showAlarmHour}
@@ -728,29 +817,28 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                       )}
                     </div>
 
-                    {/* Repeat Days Row */}
-                    <div className="ios-repeat-group">
-                      <span className="ios-repeat-label">Repeat</span>
-                      <div className="ios-repeat-days">
-                        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            className={`ios-repeat-day-pill${alarmDays.includes(i) ? ' is-active' : ''}`}
-                            onClick={() => {
-                              toggleAlarmDay(i);
-                              playWheelTick();
-                            }}
-                            aria-pressed={alarmDays.includes(i)}
-                          >
-                            {d}
-                          </button>
-                        ))}
+                    {/* Right Column: Repeat + Label + Floating Morphing Sound Menu */}
+                    <div className="ios-alarm-editor-right">
+                      <div className="ios-repeat-group">
+                        <span className="ios-repeat-label">Repeat</span>
+                        <div className="ios-repeat-days">
+                          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              className={`ios-repeat-day-pill${alarmDays.includes(i) ? ' is-active' : ''}`}
+                              onClick={() => {
+                                toggleAlarmDay(i);
+                                playWheelTick();
+                              }}
+                              aria-pressed={alarmDays.includes(i)}
+                            >
+                              {d}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
 
-                    {/* Side-by-Side Label & Sound Rows (Compact & Non-Cropped) */}
-                    <div className="ios-alarm-fields ios-alarm-fields--side-by-side">
                       <div className="ios-alarm-field-card">
                         <span className="ios-alarm-field-label">Label</span>
                         <input
@@ -775,26 +863,33 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                           </svg>
                         </button>
 
-                        {/* Sound Dropdown Menu */}
-                        {isSoundDropdownOpen && (
-                          <div className="ios-alarm-sound-dropdown ios-glass-card">
-                            {ALARM_SOUND_OPTIONS.map((snd) => (
-                              <button
-                                key={snd}
-                                type="button"
-                                className={`ios-alarm-sound-option${snd === alarmSound ? ' is-selected' : ''}`}
-                                onClick={() => {
-                                  setAlarmSound(snd);
-                                  setIsSoundDropdownOpen(false);
-                                  playWheelTick();
-                                }}
-                              >
-                                {snd === alarmSound ? <span className="ios-sound-check">✓</span> : <span className="ios-sound-check-placeholder" />}
-                                <span>{snd}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
+                        <AnimatePresence>
+                          {isSoundDropdownOpen && (
+                            <motion.div
+                              className="ios-alarm-sound-dropdown np-ios-float-menu np-ios-float-menu--up"
+                              initial={{ opacity: 0, scale: 0.92, y: 6 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.92, y: 6 }}
+                              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                            >
+                              {ALARM_SOUND_OPTIONS.map((snd) => (
+                                <button
+                                  key={snd}
+                                  type="button"
+                                  className={`ios-alarm-sound-option${snd === alarmSound ? ' is-selected' : ''}`}
+                                  onClick={() => {
+                                    setAlarmSound(snd);
+                                    setIsSoundDropdownOpen(false);
+                                    playAlarmPreview(snd);
+                                  }}
+                                >
+                                  {snd === alarmSound ? <span className="ios-sound-check">✓</span> : <span className="ios-sound-check-placeholder" />}
+                                  <span>{snd}</span>
+                                </button>
+                              ))}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                     </div>
                   </motion.div>
@@ -851,7 +946,7 @@ export default function ClockPanel({ schedule = [], now = Date.now(), onBack, in
                       )}
                     </div>
 
-                    {alarmsList.length < 3 && (
+                    {!embedded && alarmsList.length < 3 && (
                       <button
                         type="button"
                         className="ios-alarm-main-add-btn"

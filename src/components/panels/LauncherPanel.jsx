@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { getAssistantName } from '../../lib/assistant';
 import { ENABLE_AI_V2 } from '../../lib/featureFlags';
-import { formatRemaining } from '../../lib/format';
+import { formatRemaining, formatAlarmTime, describeDays, untilText } from '../../lib/format';
+import { island } from '../../lib/bridge';
 import { MOTION, getMotionTransition } from '../../lib/motion';
 import { Icon } from '../icons';
 import AudioOutputIcon, { useAudioOutputDevice } from '../AudioOutputIcon';
@@ -13,10 +14,11 @@ import WeatherPanel from '../weather/WeatherPanel';
 import { useWeather } from '../../hooks/useWeather';
 import { getTasks, getTaskStats, addTask, toggleTask, deleteTask } from '../../lib/tasks';
 import { shelfActions, useShelfJobs } from '../../lib/shelf-jobs';
-import { Equalizer } from '../bits';
+import { Equalizer, Switch } from '../bits';
 import TasksView from './TasksView';
 import ClipboardShelfView from './ClipboardShelfView';
 import CropZoomStage from './CropZoomStage';
+import RollingCounter from '../micro/RollingCounter';
 import WeatherCard from '../structured/WeatherCard';
 import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import ThoughtLine from '../micro/ThoughtLine';
@@ -147,6 +149,29 @@ const HUB_PAGES = [
   { id: 'tasks', label: 'Tasks' },
   { id: 'translate', label: 'Translate' },
 ];
+
+const TR_LANGUAGES = [
+  { code: 'auto', label: 'Auto' },
+  { code: 'en', label: 'English' },
+  { code: 'hi', label: 'Hindi' },
+  { code: 'es', label: 'Spanish' },
+  { code: 'fr', label: 'French' },
+  { code: 'de', label: 'German' },
+  { code: 'ja', label: 'Japanese' },
+  { code: 'ko', label: 'Korean' },
+  { code: 'zh-CN', label: 'Chinese' },
+  { code: 'ar', label: 'Arabic' },
+];
+
+const CAL_EVENTS_KEY = 'island_calendar_events_v1';
+function loadCalEvents() {
+  try {
+    const raw = localStorage.getItem(CAL_EVENTS_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
 
 const QUICK_ACTIONS = [
   { id: 'clock', title: 'Clock', Glyph: Icon.Clock },
@@ -433,6 +458,48 @@ export default function LauncherPanel({
   const [trBusy, setTrBusy] = useState(false);
   const [trError, setTrError] = useState('');
   const [trCopied, setTrCopied] = useState(false);
+  const [trPickingSide, setTrPickingSide] = useState(null); // null | 'source' | 'target'
+  const [calEvents, setCalEvents] = useState(loadCalEvents);
+  const [calViewMonth, setCalViewMonth] = useState(() => {
+    const d = new Date();
+    return { year: d.getFullYear(), month: d.getMonth() };
+  });
+  const [calSelectedDate, setCalSelectedDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [calAdding, setCalAdding] = useState(false);
+  const [calNewTitle, setCalNewTitle] = useState('');
+  const [calNewTime, setCalNewTime] = useState('10:00');
+  const [calClockMode, setCalClockMode] = useState('overview'); // 'overview' | 'calendar' | 'clock'
+  const [schedRightTab, setSchedRightTab] = useState('alarms'); // 'alarms' | 'timers'
+
+  useEffect(() => {
+    if (activeUtility === 'clock') setCalClockMode('overview');
+    else if (activeUtility === 'timer' || activeUtility === 'new_alarm') setCalClockMode('clock');
+  }, [activeUtility]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('island:cal-clock-mode', { detail: { mode: calClockMode, rightTab: schedRightTab } }));
+    }
+  }, [calClockMode, schedRightTab]);
+
+  useEffect(() => {
+    const onOpenSchedTab = (e) => {
+      if (e.detail?.tab) {
+        setSchedRightTab(e.detail.tab);
+        setCalClockMode('overview');
+      }
+    };
+    window.addEventListener('island:open-sched-tab', onOpenSchedTab);
+    return () => window.removeEventListener('island:open-sched-tab', onOpenSchedTab);
+  }, []);
+
+  const saveCalEvents = (next) => {
+    setCalEvents(next);
+    try { localStorage.setItem(CAL_EVENTS_KEY, JSON.stringify(next)); } catch {}
+  };
 
   // Keyboard Left/Right page switching across Home · Shelf · Tasks · Translate
   useEffect(() => {
@@ -1061,7 +1128,13 @@ export default function LauncherPanel({
   }, [hubPage, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput]);
 
   return (
-    <div className="utilities-root" style={{ '--accent': (media.active && activeUtility !== 'weather') ? (accentColor || 'var(--c-info)') : 'transparent' }}>
+    <div
+      className="utilities-root"
+      style={{
+        '--accent': (media.active && activeUtility !== 'weather') ? (accentColor || 'var(--c-info)') : 'transparent',
+        '--np-accent': (media.active && activeUtility !== 'weather' && accentColor) ? accentColor : '#ffffff',
+      }}
+    >
       {/* Top Header when viewing a detail utility (except clock, timer, weather, and clipboard which have unified headers) */}
       {activeUtility && activeUtility !== 'clock' && activeUtility !== 'timer' && activeUtility !== 'new_alarm' && activeUtility !== 'weather' && activeUtility !== 'clipboard' && (
         <div className="utilities-header">
@@ -1459,9 +1532,9 @@ export default function LauncherPanel({
                               type="button"
                               custom={stackDir}
                               variants={{
-                                enter: (d) => ({ y: d > 0 ? 84 : -84, opacity: 0.4 }),
+                                enter: (d) => ({ y: d > 0 ? 82 : -82, opacity: 0.4 }),
                                 center: { y: 0, opacity: 1 },
-                                exit: (d) => ({ y: d > 0 ? -84 : 84, opacity: 0.4 }),
+                                exit: (d) => ({ y: d > 0 ? -82 : 82, opacity: 0.4 }),
                               }}
                               initial="enter"
                               animate="center"
@@ -1469,7 +1542,7 @@ export default function LauncherPanel({
                               transition={morphTransition}
                               className="np-stack-card np-stack-cal"
                               onClick={() => selectUtility('clock')}
-                              title="Open Alarms & Timers"
+                              title="Open Calendar & Timers"
                             >
                               <div className="np-stack-cal__head">
                                 <span className="np-stack-cal__month">{shortMonth.toUpperCase()}</span>
@@ -1478,11 +1551,26 @@ export default function LauncherPanel({
                               <div className="np-stack-cal__row">
                                 <Icon.Clock width={13} height={13} className="np-glance-row__icon" />
                                 <span className="np-stack-cal__val">
-                                  {nextTimer
-                                    ? `Timer · ${formatRemaining(nextTimer.fireAt - now)}`
-                                    : nextAlarm
-                                      ? `Alarm · ${nextAlarm.time || nextAlarm.label || 'Set'}`
-                                      : 'No alarms set'}
+                                  {(() => {
+                                    const todayKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+                                    const nextEv = calEvents
+                                      .filter((ev) => ev.date >= todayKey)
+                                      .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))[0];
+                                    if (nextTimer) {
+                                      return (
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                          <span>Timer</span>
+                                          <RollingCounter value={formatRemaining(Math.max(0, nextTimer.fireAt - now))} fontSize={11} fontWeight={700} color="var(--np-accent, #ffffff)" />
+                                        </span>
+                                      );
+                                    }
+                                    if (nextEv) {
+                                      const diffD = Math.max(0, Math.round((new Date(`${nextEv.date}T00:00:00`) - new Date(`${todayKey}T00:00:00`)) / 86400000));
+                                      return `${nextEv.title} · ${diffD === 0 ? nextEv.time : `${diffD}d`}`;
+                                    }
+                                    if (nextAlarm) return `Alarm · ${nextAlarm.time || nextAlarm.label || 'Set'}`;
+                                    return 'No alarms or events';
+                                  })()}
                                 </span>
                               </div>
                             </motion.button>
@@ -2189,28 +2277,19 @@ export default function LauncherPanel({
                   </div>
                 </div>
 
-                {/* PAGE 3: COMPACT LIVE TRANSLATE */}
+                {/* PAGE 3: COMPACT LIVE TRANSLATE WITH FLOATING iOS MORPHING MENU */}
                 <div ref={(el) => { pageRefs.current[3] = el; }} className="np-carousel-page">
-                  <div className="np-translate-page">
+                  <div className="np-translate-page" style={{ position: 'relative' }}>
                     <div className="np-tr-head">
-                      <div className="cb-tr-langs">
-                        <select
-                          className="cb-tr-select"
-                          value={trSourceLang}
-                          onChange={(e) => setTrSourceLang(e.target.value)}
-                          aria-label="Source language"
+                      <div className="cb-tr-langs" style={{ position: 'relative' }}>
+                        <button
+                          type="button"
+                          className={`np-tr-select-pill${trPickingSide === 'source' ? ' is-open' : ''}`}
+                          onClick={() => setTrPickingSide((s) => (s === 'source' ? null : 'source'))}
                         >
-                          <option value="auto">Auto</option>
-                          <option value="en">English</option>
-                          <option value="hi">Hindi</option>
-                          <option value="es">Spanish</option>
-                          <option value="fr">French</option>
-                          <option value="de">German</option>
-                          <option value="ja">Japanese</option>
-                          <option value="ko">Korean</option>
-                          <option value="zh-CN">Chinese</option>
-                          <option value="ar">Arabic</option>
-                        </select>
+                          <span>{TR_LANGUAGES.find((l) => l.code === trSourceLang)?.label || 'Auto'}</span>
+                          <span className="np-tr-chev">⌄</span>
+                        </button>
                         <button
                           type="button"
                           className="cb-tr-swap"
@@ -2226,22 +2305,47 @@ export default function LauncherPanel({
                         >
                           ⇄
                         </button>
-                        <select
-                          className="cb-tr-select"
-                          value={trTargetLang}
-                          onChange={(e) => setTrTargetLang(e.target.value)}
-                          aria-label="Target language"
+                        <button
+                          type="button"
+                          className={`np-tr-select-pill${trPickingSide === 'target' ? ' is-open' : ''}`}
+                          onClick={() => setTrPickingSide((s) => (s === 'target' ? null : 'target'))}
                         >
-                          <option value="hi">Hindi</option>
-                          <option value="en">English</option>
-                          <option value="es">Spanish</option>
-                          <option value="fr">French</option>
-                          <option value="de">German</option>
-                          <option value="ja">Japanese</option>
-                          <option value="ko">Korean</option>
-                          <option value="zh-CN">Chinese</option>
-                          <option value="ar">Arabic</option>
-                        </select>
+                          <span>{TR_LANGUAGES.find((l) => l.code === trTargetLang)?.label || 'Hindi'}</span>
+                          <span className="np-tr-chev">⌄</span>
+                        </button>
+
+                        {/* Floating iOS Glass Language Popover (overlays cleanly without hiding boxes) */}
+                        <AnimatePresence>
+                          {trPickingSide && (
+                            <motion.div
+                              key={`tr-menu-${trPickingSide}`}
+                              className={`np-ios-float-menu np-ios-float-menu--tr${trPickingSide === 'target' ? ' is-right' : ''}`}
+                              initial={{ opacity: 0, scale: 0.92, y: -4 }}
+                              animate={{ opacity: 1, scale: 1, y: 0 }}
+                              exit={{ opacity: 0, scale: 0.92, y: -4 }}
+                              transition={{ type: 'spring', stiffness: 440, damping: 30 }}
+                            >
+                              {TR_LANGUAGES.filter((l) => trPickingSide === 'source' || l.code !== 'auto').map((lang) => {
+                                const selected = (trPickingSide === 'source' ? trSourceLang : trTargetLang) === lang.code;
+                                return (
+                                  <button
+                                    key={lang.code}
+                                    type="button"
+                                    className={`np-tr-lang-opt${selected ? ' is-selected' : ''}`}
+                                    onClick={() => {
+                                      if (trPickingSide === 'source') setTrSourceLang(lang.code);
+                                      else setTrTargetLang(lang.code);
+                                      setTrPickingSide(null);
+                                    }}
+                                  >
+                                    <span>{lang.label}</span>
+                                    {selected && <span className="np-tr-check">✓</span>}
+                                  </button>
+                                );
+                              })}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
 
                       {trOutput && !trBusy && (
@@ -2277,7 +2381,7 @@ export default function LauncherPanel({
                       )}
                     </div>
 
-                    <div className="cb-tr-boxes">
+                    <div className="cb-tr-boxes" onClick={() => trPickingSide && setTrPickingSide(null)}>
                       <div className="cb-tr-box">
                         <textarea
                           className="cb-tr-textarea"
@@ -2372,8 +2476,376 @@ export default function LauncherPanel({
                   transition={contentTransition}
                 >
                   {(activeUtility === 'timer' || activeUtility === 'clock' || activeUtility === 'new_alarm') && (
-                    <div className="utility-pane utility-pane--timer">
-                      <ClockPanel schedule={schedule} now={now} onBack={() => selectUtility(null)} initialMode="alarms" />
+                    <div className="utility-pane np-cal-clock-wrap">
+                      {calClockMode !== 'clock' && (
+                        <div className="np-cal-unified-top">
+                          <button
+                            type="button"
+                            className="cb-util-back"
+                            onClick={() => {
+                              if (calClockMode !== 'overview') setCalClockMode('overview');
+                              else selectUtility(null);
+                            }}
+                            aria-label={calClockMode !== 'overview' ? 'Back to Overview' : 'Back to Home'}
+                          >
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="15 18 9 12 15 6" />
+                            </svg>
+                            <span>{calClockMode !== 'overview' ? 'Back' : 'Home'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="np-top-bar__eyes-btn"
+                            onClick={() => selectUtility(null)}
+                            title="Back to Home"
+                            aria-label="Back to Home"
+                          >
+                            <CompanionEyes size="sm" mood={companionMood} animationsEnabled={companionAnimations} />
+                          </button>
+
+                          <span className="np-cal-unified-lbl">
+                            {calClockMode === 'calendar' ? 'Calendar & Events' : 'Schedule'}
+                          </span>
+                        </div>
+                      )}
+
+                      {calClockMode === 'overview' ? (
+                        <div className="np-sched-split">
+                          {/* Left Borderless Column: Calendar & Upcoming Events */}
+                          <div className="np-sched-col">
+                            <div className="np-sched-head">
+                              <div>
+                                <span className="np-cc-card__eyebrow">{shortMonth.toUpperCase()} {dateObj.getFullYear()}</span>
+                                <h4 className="np-cc-card__title">{shortDay}, {shortMonth} {shortDateNum}</h4>
+                              </div>
+                              <button
+                                type="button"
+                                className="np-sched-plus"
+                                onClick={() => {
+                                  setCalAdding(true);
+                                  setCalClockMode('calendar');
+                                }}
+                                title="Add Event"
+                                aria-label="Add Event"
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            <div className="np-cc-card__list">
+                              {(() => {
+                                const todayKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+                                const upcoming = calEvents
+                                  .filter((ev) => ev.date >= todayKey)
+                                  .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
+                                  .slice(0, 3);
+                                if (upcoming.length === 0) {
+                                  return <span className="np-cc-empty">No upcoming events</span>;
+                                }
+                                return upcoming.map((ev) => {
+                                  const evD = new Date(`${ev.date}T00:00:00`);
+                                  const todayD = new Date(`${todayKey}T00:00:00`);
+                                  const diffDays = Math.max(0, Math.round((evD - todayD) / 86400000));
+                                  return (
+                                    <div key={ev.id} className="np-sched-ev-row">
+                                      <span className="np-cc-item__time">{ev.time}</span>
+                                      <span className="np-cc-item__title">{ev.title}</span>
+                                      <span className="np-cc-item__badge">
+                                        {diffDays === 0 ? 'Today' : (
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                                            <RollingCounter value={diffDays} fontSize={10} fontWeight={600} color="var(--np-accent, #ffffff)" />
+                                            <span>d</span>
+                                          </span>
+                                        )}
+                                      </span>
+                                    </div>
+                                  );
+                                });
+                              })()}
+                            </div>
+
+                            <button
+                              type="button"
+                              className="np-cc-footer-btn"
+                              onClick={() => {
+                                setCalAdding(false);
+                                setCalClockMode('calendar');
+                              }}
+                            >
+                              Open Calendar →
+                            </button>
+                          </div>
+
+                          <div className="np-sched-divider" aria-hidden="true" />
+
+                          {/* Right Borderless Column: Alarms | Timers Pill Toggle + Image-3 Alarms UI */}
+                          <div className="np-sched-col">
+                            <div className="np-sched-head">
+                              <div className="np-sched-tabs" role="tablist" aria-label="Alarms or Timers">
+                                {[
+                                  { id: 'alarms', label: 'Alarms' },
+                                  { id: 'timers', label: 'Timers' },
+                                ].map((t) => (
+                                  <button
+                                    key={t.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={schedRightTab === t.id}
+                                    className={`np-sched-tab${schedRightTab === t.id ? ' is-active' : ''}`}
+                                    onClick={() => setSchedRightTab(t.id)}
+                                  >
+                                    {schedRightTab === t.id && (
+                                      <motion.span
+                                        layoutId="sched-right-glider"
+                                        className="np-conv-glider"
+                                        transition={morphTransition}
+                                      />
+                                    )}
+                                    <span className="np-conv-pill-txt">{t.label}</span>
+                                  </button>
+                                ))}
+                              </div>
+
+                              <button
+                                type="button"
+                                className="np-sched-plus"
+                                onClick={() => setCalClockMode('clock')}
+                                title={schedRightTab === 'alarms' ? 'Add Alarm' : 'Open Timers'}
+                                aria-label="Add"
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            {schedRightTab === 'alarms' ? (
+                              <div className="np-sched-alarms-list">
+                                {(() => {
+                                  const alarms = (schedule || []).filter((i) => i.kind === 'alarm');
+                                  if (alarms.length === 0) {
+                                    return <span className="np-cc-empty">No alarms set — tap + to add</span>;
+                                  }
+                                  return alarms.slice(0, 3).map((item) => (
+                                      <div key={item.id} className={`np-sched-alarm-row${item.enabled === false ? ' is-off' : ''}`}>
+                                        <div className="np-sched-alarm-info">
+                                          <div className="np-sched-alarm-time">
+                                            <span>{formatAlarmTime(item.time)}</span>
+                                          </div>
+                                          <span className="np-sched-alarm-sub">
+                                            {item.label ? `${item.label} · ` : ''}{describeDays(item.days)}
+                                          </span>
+                                        </div>
+                                        <div className="np-sched-alarm-acts">
+                                          <Switch
+                                            checked={item.enabled !== false}
+                                            label={`Toggle alarm at ${formatAlarmTime(item.time)}`}
+                                            onChange={(on) => island.scheduler?.setEnabled?.(item.id, on)}
+                                          />
+                                          <button
+                                            type="button"
+                                            className="np-cal-ev-del"
+                                            onClick={() => island.scheduler?.remove?.(item.id)}
+                                            aria-label="Delete alarm"
+                                            title="Delete alarm"
+                                          >
+                                            ×
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ));
+                                })()}
+                              </div>
+                            ) : (
+                              <div className="np-sched-timers-body">
+                                {nextTimer ? (
+                                  <div className="np-cc-timer-banner">
+                                    <span className="np-cc-timer-lbl">{nextTimer.label || 'Timer'}</span>
+                                    <RollingCounter
+                                      value={formatRemaining(Math.max(0, nextTimer.fireAt - now))}
+                                      fontSize={16}
+                                      fontWeight={700}
+                                      color="#ffffff"
+                                    />
+                                  </div>
+                                ) : (
+                                  <span className="np-cc-empty">No active timer</span>
+                                )}
+                                <div className="np-sched-presets">
+                                  {[5, 10, 25].map((mins) => (
+                                    <button
+                                      key={mins}
+                                      type="button"
+                                      className="np-sched-preset-btn"
+                                      onClick={() => island.scheduler?.addTimer?.({ durationMs: mins * 60 * 1000, label: `${mins}m Timer` })}
+                                    >
+                                      +{mins}m
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : calClockMode === 'calendar' ? (
+                        <div className="np-cal-full-split">
+                          {/* Full-width Left: Month Grid (Past dates disabled) */}
+                          <div className="np-cal-full-grid-col">
+                            {(() => {
+                              const { year, month } = calViewMonth;
+                              const firstDay = new Date(year, month, 1).getDay();
+                              const daysInMonth = new Date(year, month + 1, 0).getDate();
+                              const monthLabel = new Date(year, month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+                              const todayKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+                              return (
+                                <>
+                                  <div className="np-cal-head">
+                                    <span className="np-cal-month-title">{monthLabel}</span>
+                                    <div className="np-cal-nav">
+                                      <button
+                                        type="button"
+                                        className="np-cal-nav-btn"
+                                        onClick={() =>
+                                          setCalViewMonth((m) =>
+                                            m.month === 0 ? { year: m.year - 1, month: 11 } : { year: m.year, month: m.month - 1 }
+                                          )
+                                        }
+                                        aria-label="Previous month"
+                                      >
+                                        ‹
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="np-cal-nav-btn"
+                                        onClick={() =>
+                                          setCalViewMonth((m) =>
+                                            m.month === 11 ? { year: m.year + 1, month: 0 } : { year: m.year, month: m.month + 1 }
+                                          )
+                                        }
+                                        aria-label="Next month"
+                                      >
+                                        ›
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="np-cal-grid">
+                                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+                                      <span key={i} className="np-cal-wd">{d}</span>
+                                    ))}
+                                    {Array.from({ length: firstDay }).map((_, i) => (
+                                      <span key={`e-${i}`} className="np-cal-cell is-empty" />
+                                    ))}
+                                    {Array.from({ length: daysInMonth }).map((_, i) => {
+                                      const dayNum = i + 1;
+                                      const key = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                                      const isPast = key < todayKey;
+                                      const hasEv = calEvents.some((ev) => ev.date === key);
+                                      const isSel = calSelectedDate === key;
+                                      const isToday = todayKey === key;
+                                      return (
+                                        <button
+                                          key={key}
+                                          type="button"
+                                          disabled={isPast}
+                                          className={`np-cal-cell${isSel ? ' is-sel' : ''}${isToday ? ' is-today' : ''}${isPast ? ' is-past' : ''}`}
+                                          onClick={() => !isPast && setCalSelectedDate(key)}
+                                          title={isPast ? 'Past date' : key}
+                                        >
+                                          <span>{dayNum}</span>
+                                          {hasEv && <span className="np-cal-ev-dot" />}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </>
+                              );
+                            })()}
+                          </div>
+
+                          {/* Full-width Right: Selected Date Events + Add Event */}
+                          <div className="np-cal-full-events-col">
+                            <div className="np-cal-ev-head">
+                              <span className="np-cal-ev-date">{calSelectedDate}</span>
+                              <button
+                                type="button"
+                                className="np-cal-add-toggle"
+                                onClick={() => setCalAdding((a) => !a)}
+                              >
+                                {calAdding ? 'Cancel' : '+ Add Event'}
+                              </button>
+                            </div>
+
+                            {calAdding ? (
+                              <form
+                                className="np-cal-add-form np-cal-add-form--col"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const title = calNewTitle.trim();
+                                  const todayKey = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+                                  if (!title || calSelectedDate < todayKey) return;
+                                  saveCalEvents([...calEvents, { id: `ev_${Date.now()}`, date: calSelectedDate, time: calNewTime || '10:00', title }]);
+                                  setCalNewTitle('');
+                                  setCalAdding(false);
+                                }}
+                              >
+                                <input
+                                  type="text"
+                                  className="np-cal-input"
+                                  placeholder="Event title…"
+                                  value={calNewTitle}
+                                  onChange={(e) => setCalNewTitle(e.target.value)}
+                                  autoFocus
+                                />
+                                <div className="np-cal-add-row2">
+                                  <input
+                                    type="text"
+                                    className="np-cal-time"
+                                    placeholder="10:00"
+                                    maxLength={5}
+                                    value={calNewTime}
+                                    onChange={(e) => setCalNewTime(e.target.value)}
+                                  />
+                                  <button type="submit" className="np-cal-save-btn">Save Event</button>
+                                </div>
+                              </form>
+                            ) : (
+                              <div className="np-cal-ev-list">
+                                {(() => {
+                                  const dayEvents = calEvents.filter((ev) => ev.date === calSelectedDate);
+                                  if (dayEvents.length === 0) {
+                                    return <span className="np-cal-ev-empty">No events for {calSelectedDate}</span>;
+                                  }
+                                  return dayEvents.map((ev) => (
+                                    <div key={ev.id} className="np-cal-ev-item">
+                                      <span className="np-cal-ev-time">{ev.time}</span>
+                                      <span className="np-cal-ev-title">{ev.title}</span>
+                                      <button
+                                        type="button"
+                                        className="np-cal-ev-del"
+                                        onClick={() => saveCalEvents(calEvents.filter((x) => x.id !== ev.id))}
+                                        aria-label="Delete event"
+                                      >
+                                        ×
+                                      </button>
+                                    </div>
+                                  ));
+                                })()}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="np-clock-full-col">
+                          <ClockPanel
+                            schedule={schedule}
+                            now={now}
+                            onBack={() => setCalClockMode('overview')}
+                            initialMode={schedRightTab === 'timers' ? 'countdown' : 'alarms'}
+                            initialAddingAlarm={schedRightTab === 'alarms'}
+                            lockMode
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
 

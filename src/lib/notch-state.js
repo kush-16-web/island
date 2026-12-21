@@ -175,6 +175,8 @@ export function computeNotchDimensions({
   hasConvFile = false,
   convCropOpen = false,
   measuredHubHeight = null,
+  calClockMode = 'overview',
+  schedRightTab = 'alarms',
 }) {
   const measure = typeof measureTextFn === 'function' ? measureTextFn : (t) => (t ? t.length * 7 : 60);
 
@@ -206,12 +208,9 @@ export function computeNotchDimensions({
         if (activeUtility === 'new_alarm') {
           hubH = 262;
         } else if (activeUtility === 'clock' || activeUtility === 'timer') {
-          // Content-adaptive height for Alarms (0: 154, 1: 186, 2: 246, 3+: 270 with scroll)
-          const count = alarmCount !== null ? alarmCount : (scheduleCount || 0);
-          if (count === 0) hubH = 154;
-          else if (count === 1) hubH = 186;
-          else if (count === 2) hubH = 246;
-          else hubH = 270;
+          const isCompactTimer = calClockMode === 'clock' && schedRightTab === 'timers';
+          hubW = isCompactTimer ? 440 : 500;
+          hubH = calClockMode === 'overview' ? 210 : (isCompactTimer ? 196 : 284);
         } else if (activeUtility === 'weather') {
           hubH = 290;
         } else if (activeUtility === 'clipboard') {
@@ -306,7 +305,7 @@ export function computeNotchDimensions({
   }
   if (mode === 'both') {
     const textW = Math.ceil(measure(mediaTitle));
-    const w = Math.min(308, Math.max(228, textW + 122));
+    const w = Math.min(260, Math.max(186, textW + 86));
     return { width: w, height: 38, bottomRadius: 16 };
   }
   if (mode === 'timer') {
