@@ -11,11 +11,12 @@ import ClockPanel from '../ClockPanel';
 import IOSWeatherIcon from '../weather/IOSWeatherIcon';
 import WeatherPanel from '../weather/WeatherPanel';
 import { useWeather } from '../../hooks/useWeather';
-import { getTasks, getTaskStats } from '../../lib/tasks';
+import { getTasks, getTaskStats, addTask, toggleTask, deleteTask } from '../../lib/tasks';
 import { shelfActions, useShelfJobs } from '../../lib/shelf-jobs';
 import { Equalizer } from '../bits';
 import TasksView from './TasksView';
 import ClipboardShelfView from './ClipboardShelfView';
+import CropZoomStage from './CropZoomStage';
 import WeatherCard from '../structured/WeatherCard';
 import { copyTextReliable, parseFormattedChatLines, readImageFileAsAttachment, sendChatMessageStream, speakText, stopSpeakingText, transcribeAudioBlob } from '../../lib/ai-chat-client';
 import ThoughtLine from '../micro/ThoughtLine';
@@ -63,6 +64,82 @@ const TranslateGlyph = ({ width = 15, height = 15, className = '' }) => (
     <path d="M14 18h6" />
   </svg>
 );
+
+const ConvertGlyph = ({ width = 12, height = 12 }) => (
+  <svg width={width} height={height} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <polyline points="17 1 21 5 17 9" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <polyline points="7 23 3 19 7 15" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+  </svg>
+);
+
+const ShareGlyph = ({ width = 12, height = 12 }) => (
+  <svg width={width} height={height} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+    <polyline points="16 6 12 2 8 6" />
+    <line x1="12" y1="2" x2="12" y2="15" />
+  </svg>
+);
+
+const CropGlyph = ({ width = 12, height = 12 }) => (
+  <svg width={width} height={height} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+    <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+  </svg>
+);
+
+const FolderGlyph = ({ width = 12, height = 12 }) => (
+  <svg width={width} height={height} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
+const RotateGlyph = ({ width = 12, height = 12 }) => (
+  <svg width={width} height={height} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <polyline points="23 4 23 10 17 10" />
+    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+  </svg>
+);
+
+function toLocalMediaUrl(filePath, mediaBaseUrl) {
+  if (!filePath || !mediaBaseUrl) return '';
+  return `${mediaBaseUrl}&path=${encodeURIComponent(String(filePath))}`;
+}
+
+function getFileLabel(item) {
+  if (!item) return 'File';
+  return item.title || item.name || (item.filePath ? String(item.filePath).split(/[\\/]/).pop() : 'File');
+}
+
+function computeDynamicSkyGradient({ isDay = true, weatherCode = 0, cloudCover = null, solarElevation = null }) {
+  const c = Number(weatherCode) || 0;
+  const rawCloud = typeof cloudCover === 'number' ? (cloudCover > 1 ? cloudCover / 100 : cloudCover) : (c >= 3 ? 0.85 : c >= 1 ? 0.52 : 0.12);
+  const cloud = Math.max(0, Math.min(1, rawCloud));
+  const elev = typeof solarElevation === 'number' ? solarElevation : (isDay ? 25 : -25);
+
+  if (!isDay && elev < -4) {
+    const top = c >= 51 ? '#111827' : '#081024';
+    const bot = c >= 51 ? '#243044' : '#1b2b52';
+    return `linear-gradient(155deg, ${top} 0%, ${bot} 100%)`;
+  }
+  if (elev >= -4 && elev <= 10) {
+    return 'linear-gradient(155deg, #334d7a 0%, #9b6b62 62%, #d48a5c 100%)';
+  }
+  const mixHex = (a, b, t) => {
+    const pa = [parseInt(a.slice(1, 3), 16), parseInt(a.slice(3, 5), 16), parseInt(a.slice(5, 7), 16)];
+    const pb = [parseInt(b.slice(1, 3), 16), parseInt(b.slice(3, 5), 16), parseInt(b.slice(5, 7), 16)];
+    const r = Math.round(pa[0] + (pb[0] - pa[0]) * t);
+    const g = Math.round(pa[1] + (pb[1] - pa[1]) * t);
+    const bl = Math.round(pa[2] + (pb[2] - pa[2]) * t);
+    return `rgb(${r}, ${g}, ${bl})`;
+  };
+  const rainFactor = c >= 51 ? 0.25 : 0;
+  const mist = Math.min(1, cloud * 0.88 + rainFactor + (c >= 2 && c < 51 ? 0.28 : 0));
+  const top = mixHex('#2463c9', c >= 51 ? '#445264' : '#7b8a99', mist);
+  const bot = mixHex('#5ea8f7', c >= 51 ? '#6b7b8e' : '#c6d0da', mist);
+  return `linear-gradient(160deg, ${top} 0%, ${bot} 100%)`;
+}
 
 const HUB_PAGES = [
   { id: null, label: 'Home' },
@@ -141,11 +218,127 @@ export default function LauncherPanel({
 
   const { weather, loading: weatherLoading } = useWeather();
   const shelfJobs = useShelfJobs();
-  const [activeUtility, setActiveUtility] = useState(initialUtility);
+  const [hubPage, setHubPage] = useState(() => {
+    if (initialUtility === 'clipboard') return 1;
+    if (initialUtility === 'tasks') return 2;
+    if (initialUtility === 'translate') return 3;
+    return 0;
+  });
+  const [activeUtility, setActiveUtility] = useState(() => {
+    if (initialUtility === 'clipboard' || initialUtility === 'tasks' || initialUtility === 'translate') return null;
+    return initialUtility;
+  });
   const [droppedClipboardItem, setDroppedClipboardItem] = useState(initialDroppedItem);
+  const [shelfItems, setShelfItems] = useState([]);
+  const [mediaBaseUrl, setMediaBaseUrl] = useState('');
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [stackState, setStackState] = useState({ index: 0, dir: 1 });
+  const stackIndex = stackState.index;
+  const stackDir = stackState.dir;
+  const wheelLockRef = useRef(0);
+  const stackWheelLockRef = useRef(0);
+  const convVideoRef = useRef(null);
+  const convTrackRef = useRef(null);
+  const convHudTimerRef = useRef(null);
+  const topBarRef = useRef(null);
+  const dotsRef = useRef(null);
+  const pageRefs = useRef([]);
+  const [convVidPlaying, setConvVidPlaying] = useState(true);
+  const [convVidMuted, setConvVidMuted] = useState(true);
+  const [convVidProgress, setConvVidProgress] = useState(0);
+  const [convVidHudVisible, setConvVidHudVisible] = useState(true);
+  const [convScrubbing, setConvScrubbing] = useState(false);
+
+  const bumpConvHud = useCallback(() => {
+    setConvVidHudVisible(true);
+    if (convHudTimerRef.current) clearTimeout(convHudTimerRef.current);
+    convHudTimerRef.current = setTimeout(() => {
+      setConvVidHudVisible(false);
+    }, 1000);
+  }, []);
 
   useEffect(() => {
-    if (initialUtility !== undefined && initialUtility !== null) {
+    if (hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convFile) {
+      bumpConvHud();
+    }
+    return () => {
+      if (convHudTimerRef.current) clearTimeout(convHudTimerRef.current);
+    };
+  }, [hubPage, shelfJobs.subTab, shelfJobs.convFile, bumpConvHud]);
+
+  useEffect(() => {
+    if (!convScrubbing) return undefined;
+    const seekAtClientX = (clientX) => {
+      const v = convVideoRef.current;
+      const track = convTrackRef.current;
+      if (!v || !track || !v.duration) return;
+      const rect = track.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      v.currentTime = pct * v.duration;
+      setConvVidProgress(pct * 100);
+    };
+    const onMove = (e) => {
+      seekAtClientX(e.clientX);
+      bumpConvHud();
+    };
+    const onUp = () => setConvScrubbing(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [convScrubbing, bumpConvHud]);
+
+  useEffect(() => {
+    window.island?.converter?.getMediaBaseUrl?.().then((u) => {
+      if (u) setMediaBaseUrl(u);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('island:hub-page-change', { detail: { hubPage } }));
+    }
+  }, [hubPage]);
+
+  useEffect(() => {
+    let mounted = true;
+    window.island?.shelf?.list?.().then((res) => {
+      if (mounted && Array.isArray(res?.items)) setShelfItems(res.items);
+      else if (mounted && Array.isArray(res)) setShelfItems(res);
+    }).catch(() => {});
+    const unsub = window.island?.on?.('shelf:changed', (payload) => {
+      if (Array.isArray(payload?.items)) setShelfItems(payload.items);
+      else if (Array.isArray(payload)) setShelfItems(payload);
+      else {
+        window.island?.shelf?.list?.().then((res) => {
+          if (mounted && Array.isArray(res?.items)) setShelfItems(res.items);
+          else if (mounted && Array.isArray(res)) setShelfItems(res);
+        }).catch(() => {});
+      }
+    });
+    return () => {
+      mounted = false;
+      unsub?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (initialUtility === undefined || initialUtility === null) return;
+    if (initialUtility === 'clipboard') {
+      setHubPage(1);
+      setActiveUtility(null);
+    } else if (initialUtility === 'tasks') {
+      setHubPage(2);
+      setActiveUtility(null);
+    } else if (initialUtility === 'translate') {
+      setHubPage(3);
+      setActiveUtility(null);
+    } else {
       setActiveUtility(initialUtility);
     }
   }, [initialUtility]);
@@ -153,12 +346,41 @@ export default function LauncherPanel({
   useEffect(() => {
     if (initialDroppedItem) {
       setDroppedClipboardItem(initialDroppedItem);
+      setHubPage(1);
+      setActiveUtility(null);
     }
   }, [initialDroppedItem]);
 
   const selectUtility = (id) => {
+    if (id === 'clipboard') {
+      setHubPage(1);
+      setActiveUtility(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('island:utility-change', { detail: { activeUtility: null } }));
+      }
+      return;
+    }
+    if (id === 'tasks') {
+      setHubPage(2);
+      setActiveUtility(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('island:utility-change', { detail: { activeUtility: null } }));
+      }
+      return;
+    }
+    if (id === 'translate') {
+      setHubPage(3);
+      setActiveUtility(null);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('island:utility-change', { detail: { activeUtility: null } }));
+      }
+      return;
+    }
+    if (id === null) {
+      setHubPage(0);
+    }
     setActiveUtility(id);
-    if (id !== 'clipboard' && id !== 'assistant' && shelfJobs.pinned) {
+    if (id !== 'assistant' && shelfJobs.pinned) {
       shelfActions.setPinned(false);
     }
     if (typeof window !== 'undefined') {
@@ -169,10 +391,24 @@ export default function LauncherPanel({
   useEffect(() => {
     const handleExternalUtil = (e) => {
       if (e.detail?.activeUtility !== undefined) {
-        setActiveUtility(e.detail.activeUtility);
+        const u = e.detail.activeUtility;
+        if (u === 'clipboard') {
+          setHubPage(1);
+          setActiveUtility(null);
+        } else if (u === 'tasks') {
+          setHubPage(2);
+          setActiveUtility(null);
+        } else if (u === 'translate') {
+          setHubPage(3);
+          setActiveUtility(null);
+        } else {
+          setActiveUtility(u);
+        }
       }
       if (e.detail?.droppedItem) {
         setDroppedClipboardItem(e.detail.droppedItem);
+        setHubPage(1);
+        setActiveUtility(null);
       }
     };
     window.addEventListener('island:utility-change', handleExternalUtil);
@@ -203,22 +439,21 @@ export default function LauncherPanel({
     const onKeyDown = (e) => {
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (activeUtility !== null) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      const curIdx = HUB_PAGES.findIndex((p) => p.id === activeUtility);
-      if (curIdx === -1 && activeUtility !== null) return;
       e.preventDefault();
-      const idx = curIdx === -1 ? 0 : curIdx;
-      const nextIdx = e.key === 'ArrowRight'
-        ? (idx + 1) % HUB_PAGES.length
-        : (idx - 1 + HUB_PAGES.length) % HUB_PAGES.length;
-      selectUtility(HUB_PAGES[nextIdx].id);
+      setHubPage((prev) =>
+        e.key === 'ArrowRight'
+          ? (prev + 1) % HUB_PAGES.length
+          : (prev - 1 + HUB_PAGES.length) % HUB_PAGES.length
+      );
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeUtility]);
 
   useEffect(() => {
-    if (activeUtility !== 'translate') return;
+    if (hubPage !== 3 && activeUtility !== 'translate') return;
     const text = trInput.trim();
     if (!text) {
       setTrOutput('');
@@ -795,6 +1030,35 @@ export default function LauncherPanel({
   const displayCity = activeW?.city || 'Surat';
   const displayCode = activeW?.weatherCode ?? 0;
   const isDay = activeW?.isDay ?? true;
+  const rawHi = activeW?.high ?? activeW?.tempMax ?? activeW?.forecast?.daily?.[0]?.high;
+  const rawLo = activeW?.low ?? activeW?.tempMin ?? activeW?.forecast?.daily?.[0]?.low;
+  const displayHi = rawHi != null ? Math.round(rawHi) : null;
+  const displayLo = rawLo != null ? Math.round(rawLo) : null;
+
+  useEffect(() => {
+    if (activeUtility !== null) return undefined;
+    const measure = () => {
+      const pageEl = pageRefs.current[hubPage];
+      const innerEl = pageEl?.firstElementChild;
+      if (!innerEl) return;
+      const topH = topBarRef.current?.offsetHeight || 22;
+      const dotsH = (hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen)
+        ? 0
+        : (dotsRef.current?.offsetHeight || 16);
+      const innerH = innerEl.scrollHeight || innerEl.getBoundingClientRect().height || 94;
+      const totalH = Math.ceil(topH + innerH + dotsH + 48);
+      window.dispatchEvent(new CustomEvent('island:hub-content-height', { detail: { height: totalH } }));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    const innerEl = pageRefs.current[hubPage]?.firstElementChild;
+    if (ro && innerEl) ro.observe(innerEl);
+    const t = setTimeout(measure, 60);
+    return () => {
+      clearTimeout(t);
+      ro?.disconnect();
+    };
+  }, [hubPage, activeUtility, shelfJobs.subTab, shelfJobs.convFile, shelfJobs.convCropOpen, shelfItems.length, tasks?.length, trOutput, trInput]);
 
   return (
     <div className="utilities-root" style={{ '--accent': (media.active && activeUtility !== 'weather') ? (accentColor || 'var(--c-info)') : 'transparent' }}>
@@ -865,272 +1129,1218 @@ export default function LauncherPanel({
               gap: 8,
             }}
           >
-            {/* Minimal Top Bar: Time & Date (Left) · Eyes (Center) · Controls & Studio (Right) */}
-            <div className="np-top-bar">
+            {/* Minimal Top Bar: Time & Date/Page (Left) · Clickable Eyes -> Home (Center) · Context Right */}
+            <div ref={topBarRef} className="np-top-bar">
               <div className="np-top-bar__left">
                 <span className="np-top-bar__time">{timeStr}</span>
-                <span className="np-top-bar__date">{shortDay}, {shortMonth} {shortDateNum}</span>
+                <span className="np-top-bar__date">
+                  {hubPage === 0 ? `${shortDay}, ${shortMonth} ${shortDateNum}` : HUB_PAGES[hubPage]?.label}
+                </span>
               </div>
 
-              <div className="np-top-bar__eyes">
+              <button
+                type="button"
+                className="np-top-bar__eyes-btn"
+                onClick={() => setHubPage(0)}
+                title={hubPage === 0 ? 'Island' : 'Back to Home'}
+                aria-label="Go to Home"
+              >
                 <CompanionEyes size="sm" mood={companionMood} animationsEnabled={companionAnimations} />
-              </div>
+              </button>
 
               <div className="np-top-bar__right">
-                <button
-                  type="button"
-                  className="np-top-icon-btn"
-                  onClick={() => selectUtility('controls')}
-                  title="Controls & Settings"
-                  aria-label="Controls"
-                >
-                  <Icon.Sliders width={13} height={13} />
-                </button>
-                <button
-                  type="button"
-                  className="np-top-icon-btn"
-                  onClick={() => {
-                    window.island?.openWorkspace?.();
-                    onClose?.();
-                  }}
-                  title="Open Island Studio"
-                  aria-label="Open Studio"
-                >
-                  <Icon.Sparkles width={13} height={13} />
-                </button>
-              </div>
-            </div>
-
-            {/* Page 1 (Home): Left Image-2 Music Player · Right Clean Today Glance */}
-            <div className="np-home-split">
-              {/* Left: Exact Image-2 Now Playing */}
-              <div className="np-player">
-                {media.active ? (
+                {hubPage === 1 ? (
+                  <div className="np-shelf-modes" role="tablist" aria-label="Shelf Modes">
+                    {[
+                      { id: 'clips', label: 'Files' },
+                      { id: 'convert', label: 'Convert' },
+                      { id: 'share', label: 'Share' },
+                      { id: 'download', label: 'Download' },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={shelfJobs.subTab === m.id}
+                        className={`np-shelf-mode-btn${shelfJobs.subTab === m.id ? ' is-active' : ''}`}
+                        onClick={() => shelfActions.setSubTab(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
                   <>
                     <button
                       type="button"
-                      className="np-player__art-btn"
-                      onClick={() => setTab?.('playing')}
-                      title="Open Expanded Player"
-                      aria-label="Open Expanded Player"
+                      className="np-top-icon-btn"
+                      onClick={() => selectUtility('controls')}
+                      title="Controls & Settings"
+                      aria-label="Controls"
                     >
-                      {media.art ? (
-                        <img src={media.art} alt="" className="np-player__art-img" />
-                      ) : (
-                        <div className="np-player__art-fallback">
-                          <Icon.Music width={26} height={26} />
-                        </div>
-                      )}
+                      <Icon.Sliders width={13} height={13} />
                     </button>
-
-                    <div className="np-player__body">
-                      <div className="np-player__head">
-                        <button
-                          type="button"
-                          className="np-player__meta-btn"
-                          onClick={() => setTab?.('playing')}
-                          title="Open Expanded Player"
-                        >
-                          <span className="np-player__title">{media.title || 'Unknown Track'}</span>
-                          <span className="np-player__artist">{media.artist || 'Unknown Artist'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="np-player__output"
-                          onClick={() => setTab?.('playing')}
-                          title={audioOutput.label ? `${audioOutput.label} · Open Player` : 'Open Player'}
-                          aria-label="Audio Output & Player"
-                        >
-                          <AudioOutputIcon kind={audioOutput.kind} size={14} />
-                        </button>
-                      </div>
-
-                      <div className="np-player__transport">
-                        <button
-                          type="button"
-                          className="np-player__btn"
-                          onClick={() => sendMediaControl('previous')}
-                          title="Previous Track"
-                          aria-label="Previous Track"
-                        >
-                          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
-                          </svg>
-                        </button>
-                        <button
-                          type="button"
-                          className="np-player__btn np-player__btn--play"
-                          onClick={() => sendMediaControl('playpause')}
-                          title={isPlaying ? 'Pause' : 'Play'}
-                          aria-label={isPlaying ? 'Pause' : 'Play'}
-                        >
-                          {isPlaying ? (
-                            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <rect x="6" y="4.5" width="4.5" height="15" rx="1.3" />
-                              <rect x="13.5" y="4.5" width="4.5" height="15" rx="1.3" />
-                            </svg>
-                          ) : (
-                            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
-                            </svg>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className="np-player__btn"
-                          onClick={() => sendMediaControl('next')}
-                          title="Next Track"
-                          aria-label="Next Track"
-                        >
-                          <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
+                    <button
+                      type="button"
+                      className="np-top-icon-btn"
+                      onClick={() => {
+                        window.island?.openWorkspace?.();
+                        onClose?.();
+                      }}
+                      title="Open Island Studio"
+                      aria-label="Open Studio"
+                    >
+                      <Icon.Sparkles width={13} height={13} />
+                    </button>
                   </>
-                ) : (
-                  <>
-                    <div className="np-player__art-btn is-idle">
-                      {lastPlayed?.art ? (
-                        <img src={lastPlayed.art} alt="" className="np-player__art-img" />
-                      ) : (
-                        <div className="np-player__art-fallback">
-                          <Icon.Music width={24} height={24} />
-                        </div>
-                      )}
-                    </div>
+                )}
+              </div>
+            </div>
 
-                    <div className="np-player__body">
-                      <div className="np-player__head">
-                        <div className="np-player__meta-btn is-idle">
-                          <span className="np-player__title">
-                            {lastPlayed?.title || 'No Music Playing'}
-                          </span>
-                          <span className="np-player__artist">
-                            {lastPlayed?.artist ? `Last · ${lastPlayed.artist}` : 'Play audio to control'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {lastPlayed?.title && (
-                        <div className="np-player__transport np-player__transport--idle">
+            {/* True Horizontal 4-Page Carousel: Home · Shelf · Tasks · Translate */}
+            <div
+              className="np-carousel-viewport"
+              onWheel={(e) => {
+                if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 18) {
+                  const nowTs = Date.now();
+                  if (nowTs - wheelLockRef.current < 320) return;
+                  wheelLockRef.current = nowTs;
+                  setHubPage((prev) =>
+                    e.deltaX > 0
+                      ? Math.min(HUB_PAGES.length - 1, prev + 1)
+                      : Math.max(0, prev - 1)
+                  );
+                }
+              }}
+            >
+              <motion.div
+                className="np-carousel-track"
+                animate={{ x: `-${hubPage * 100}%` }}
+                transition={morphTransition}
+              >
+                {/* PAGE 0: HOME (Image-2 Music Player + Borderless Today Glance) */}
+                <div ref={(el) => { pageRefs.current[0] = el; }} className="np-carousel-page">
+                  <div className="np-home-split">
+                    <div className="np-player">
+                      {media.active ? (
+                        <>
                           <button
                             type="button"
-                            className="np-player__btn np-player__btn--play"
-                            onClick={() => {
-                              const q = `${lastPlayed.title} ${lastPlayed.artist || ''}`.trim();
-                              window.island?.media?.openUrl?.(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`);
-                            }}
-                            title={`Play "${lastPlayed.title}" on YouTube Music`}
-                            aria-label={`Play ${lastPlayed.title}`}
+                            className="np-player__art-btn"
+                            onClick={() => setTab?.('playing')}
+                            title="Open Expanded Player"
+                            aria-label="Open Expanded Player"
                           >
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
-                            </svg>
+                            {media.art ? (
+                              <img src={media.art} alt="" className="np-player__art-img" />
+                            ) : (
+                              <div className="np-player__art-fallback">
+                                <Icon.Music width={26} height={26} />
+                              </div>
+                            )}
+                          </button>
+
+                          <div className="np-player__body">
+                            <div className="np-player__head">
+                              <button
+                                type="button"
+                                className="np-player__meta-btn"
+                                onClick={() => setTab?.('playing')}
+                                title="Open Expanded Player"
+                              >
+                                <span className="np-player__title">{media.title || 'Unknown Track'}</span>
+                                <span className="np-player__artist">{media.artist || 'Unknown Artist'}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                className="np-player__output"
+                                onClick={() => setTab?.('playing')}
+                                title={audioOutput.label ? `${audioOutput.label} · Open Player` : 'Open Player'}
+                                aria-label="Audio Output & Player"
+                              >
+                                <AudioOutputIcon kind={audioOutput.kind} size={14} />
+                              </button>
+                            </div>
+
+                            <div className="np-player__transport">
+                              <button
+                                type="button"
+                                className="np-player__btn"
+                                onClick={() => sendMediaControl('previous')}
+                                title="Previous Track"
+                                aria-label="Previous Track"
+                              >
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                className="np-player__btn np-player__btn--play"
+                                onClick={() => sendMediaControl('playpause')}
+                                title={isPlaying ? 'Pause' : 'Play'}
+                                aria-label={isPlaying ? 'Pause' : 'Play'}
+                              >
+                                {isPlaying ? (
+                                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <rect x="6" y="4.5" width="4.5" height="15" rx="1.3" />
+                                    <rect x="13.5" y="4.5" width="4.5" height="15" rx="1.3" />
+                                  </svg>
+                                ) : (
+                                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                                  </svg>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                className="np-player__btn"
+                                onClick={() => sendMediaControl('next')}
+                                title="Next Track"
+                                aria-label="Next Track"
+                              >
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="np-player__art-btn is-idle">
+                            {lastPlayed?.art ? (
+                              <img src={lastPlayed.art} alt="" className="np-player__art-img" />
+                            ) : (
+                              <div className="np-player__art-fallback">
+                                <Icon.Music width={24} height={24} />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="np-player__body">
+                            <div className="np-player__head">
+                              <div className="np-player__meta-btn is-idle">
+                                <span className="np-player__title">
+                                  {lastPlayed?.title || 'No Music Playing'}
+                                </span>
+                                <span className="np-player__artist">
+                                  {lastPlayed?.artist ? `Last · ${lastPlayed.artist}` : 'Play audio to control'}
+                                </span>
+                              </div>
+
+                              <button
+                                type="button"
+                                className="np-player__output"
+                                onClick={() => setTab?.('playing')}
+                                title={audioOutput.label ? `${audioOutput.label} · Open Player` : 'Open Player'}
+                                aria-label="Audio Output & Player"
+                              >
+                                <AudioOutputIcon kind={audioOutput.kind} size={14} />
+                              </button>
+                            </div>
+
+                            <div className="np-player__transport">
+                              <button
+                                type="button"
+                                className="np-player__btn is-dim"
+                                onClick={() => sendMediaControl('previous')}
+                                title="Previous Track"
+                                aria-label="Previous Track"
+                              >
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M11.5 12L20 17.5v-11L11.5 12zm-9 0L11 17.5v-11L2.5 12z" />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                className="np-player__btn np-player__btn--play"
+                                onClick={() => {
+                                  if (lastPlayed?.title) {
+                                    const q = `${lastPlayed.title} ${lastPlayed.artist || ''}`.trim();
+                                    window.island?.media?.openUrl?.(`https://music.youtube.com/search?q=${encodeURIComponent(q)}`);
+                                  } else {
+                                    sendMediaControl('playpause');
+                                  }
+                                }}
+                                title={lastPlayed?.title ? `Play "${lastPlayed.title}" on YouTube Music` : 'Play'}
+                                aria-label={lastPlayed?.title ? `Play ${lastPlayed.title}` : 'Play'}
+                              >
+                                <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M7.5 4.8a1 1 0 0 1 1.52-.85l10.2 6.2a1 1 0 0 1 0 1.7l-10.2 6.2a1 1 0 0 1-1.52-.85V4.8z" />
+                                </svg>
+                              </button>
+                              <button
+                                type="button"
+                                className="np-player__btn is-dim"
+                                onClick={() => sendMediaControl('next')}
+                                title="Next Track"
+                                aria-label="Next Track"
+                              >
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                  <path d="M12.5 12L4 6.5v11l8.5-5.5zm9 0L13 6.5v11l8.5-5.5z" />
+                                </svg>
+                              </button>
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="np-home-divider" aria-hidden="true" />
+
+                    <div
+                      className="np-glance np-glance--stack"
+                      onWheel={(e) => {
+                        if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && Math.abs(e.deltaY) > 10) {
+                          e.stopPropagation();
+                          const nowTs = Date.now();
+                          if (nowTs - stackWheelLockRef.current < 260) return;
+                          stackWheelLockRef.current = nowTs;
+                          const dir = e.deltaY > 0 ? 1 : -1;
+                          setStackState((prev) => ({
+                            index: (prev.index + dir + 3) % 3,
+                            dir,
+                          }));
+                        }
+                      }}
+                    >
+                      <div className="np-stack-viewport">
+                        <AnimatePresence initial={false} mode="popLayout" custom={stackDir}>
+                          {stackIndex === 0 && (
+                            <motion.button
+                              key="stack-weather"
+                              type="button"
+                              custom={stackDir}
+                              variants={{
+                                enter: (d) => ({ y: d > 0 ? 82 : -82, opacity: 0.4 }),
+                                center: { y: 0, opacity: 1 },
+                                exit: (d) => ({ y: d > 0 ? -82 : 82, opacity: 0.4 }),
+                              }}
+                              initial="enter"
+                              animate="center"
+                              exit="exit"
+                              transition={morphTransition}
+                              className="np-weather-live-card np-stack-card"
+                              style={{
+                                background: computeDynamicSkyGradient({
+                                  isDay,
+                                  weatherCode: displayCode,
+                                  cloudCover: activeW?.cloudCover,
+                                  solarElevation: activeW?.astronomy?.solarElevation,
+                                }),
+                              }}
+                              onClick={() => selectUtility('weather')}
+                              title="Open Weather (Scroll for Calendar & Tasks)"
+                            >
+                              <div className="np-weather-live-card__scrim" aria-hidden="true" />
+                              <div className="np-weather-live-card__col">
+                                <div className="np-weather-live-card__top">
+                                  <div className="np-weather-live-card__left">
+                                    <IOSWeatherIcon code={displayCode} isDay={isDay} size={20} animated />
+                                    <span className="np-weather-live-card__temp">{displayTemp}°</span>
+                                  </div>
+                                  <span className="np-weather-live-card__city">{displayCity}</span>
+                                </div>
+                                <div className="np-weather-live-card__bottom">
+                                  <span className="np-weather-live-card__cond">{displayCond}</span>
+                                  {displayHi != null && displayLo != null && (
+                                    <span className="np-weather-live-card__hilo">H:{displayHi}° L:{displayLo}°</span>
+                                  )}
+                                </div>
+                              </div>
+                            </motion.button>
+                          )}
+
+                          {stackIndex === 1 && (
+                            <motion.button
+                              key="stack-cal"
+                              type="button"
+                              custom={stackDir}
+                              variants={{
+                                enter: (d) => ({ y: d > 0 ? 84 : -84, opacity: 0.4 }),
+                                center: { y: 0, opacity: 1 },
+                                exit: (d) => ({ y: d > 0 ? -84 : 84, opacity: 0.4 }),
+                              }}
+                              initial="enter"
+                              animate="center"
+                              exit="exit"
+                              transition={morphTransition}
+                              className="np-stack-card np-stack-cal"
+                              onClick={() => selectUtility('clock')}
+                              title="Open Alarms & Timers"
+                            >
+                              <div className="np-stack-cal__head">
+                                <span className="np-stack-cal__month">{shortMonth.toUpperCase()}</span>
+                                <span className="np-stack-cal__day">{shortDay} {shortDateNum}</span>
+                              </div>
+                              <div className="np-stack-cal__row">
+                                <Icon.Clock width={13} height={13} className="np-glance-row__icon" />
+                                <span className="np-stack-cal__val">
+                                  {nextTimer
+                                    ? `Timer · ${formatRemaining(nextTimer.fireAt - now)}`
+                                    : nextAlarm
+                                      ? `Alarm · ${nextAlarm.time || nextAlarm.label || 'Set'}`
+                                      : 'No alarms set'}
+                                </span>
+                              </div>
+                            </motion.button>
+                          )}
+
+                          {stackIndex === 2 && (
+                            <motion.button
+                              key="stack-tasks"
+                              type="button"
+                              custom={stackDir}
+                              variants={{
+                                enter: (d) => ({ y: d > 0 ? 84 : -84, opacity: 0.4 }),
+                                center: { y: 0, opacity: 1 },
+                                exit: (d) => ({ y: d > 0 ? -84 : 84, opacity: 0.4 }),
+                              }}
+                              initial="enter"
+                              animate="center"
+                              exit="exit"
+                              transition={morphTransition}
+                              className="np-stack-card np-stack-tasks np-stack-tasks--ring"
+                              onClick={() => setHubPage(2)}
+                              title="Open Tasks"
+                            >
+                              {(() => {
+                                const doneCount = tasks.filter((t) => t.completed || t.done).length;
+                                const totalCount = tasks.length;
+                                const pct = totalCount > 0 ? doneCount / totalCount : 0;
+                                const r = 18;
+                                const circ = 2 * Math.PI * r;
+                                return (
+                                  <>
+                                    <div className="np-tasks-ring-wrap">
+                                      <svg width="46" height="46" viewBox="0 0 46 46" className="np-tasks-ring-svg">
+                                        <circle cx="23" cy="23" r={r} className="np-tasks-ring-bg" />
+                                        <circle
+                                          cx="23"
+                                          cy="23"
+                                          r={r}
+                                          className="np-tasks-ring-fg"
+                                          strokeDasharray={circ}
+                                          strokeDashoffset={circ * (1 - pct)}
+                                        />
+                                      </svg>
+                                      <span className="np-tasks-ring-txt">
+                                        {doneCount}/{totalCount}
+                                      </span>
+                                    </div>
+                                    <div className="np-tasks-ring-meta">
+                                      <span className="np-stack-tasks__title">Tasks</span>
+                                      <span className="np-stack-tasks__sub">
+                                        {topTask ? (topTask.title || topTask.text) : 'All caught up'}
+                                      </span>
+                                    </div>
+                                  </>
+                                );
+                              })()}
+                            </motion.button>
+                          )}
+                        </AnimatePresence>
+                      </div>
+
+                      {/* Vertical Smart Stack Dots */}
+                      <div className="np-stack-dots" role="tablist" aria-label="Right Widget Stack">
+                        {['Weather', 'Calendar', 'Tasks'].map((lbl, idx) => (
+                          <button
+                            key={lbl}
+                            type="button"
+                            role="tab"
+                            aria-selected={stackIndex === idx}
+                            className={`np-stack-dot-btn${stackIndex === idx ? ' is-active' : ''}`}
+                            onClick={() =>
+                              setStackState((prev) => ({
+                                index: idx,
+                                dir: idx >= prev.index ? 1 : -1,
+                              }))
+                            }
+                            title={lbl}
+                            aria-label={lbl}
+                          >
+                            <span className="np-stack-dot" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* PAGE 1: CONTEXT-AWARE COMPACT SHELF (Files · Convert · Share · Download) */}
+                <div ref={(el) => { pageRefs.current[1] = el; }} className="np-carousel-page">
+                  {shelfJobs.subTab === 'convert' ? (
+                    <div className="np-conv-page">
+                      {!shelfJobs.convFile ? (
+                        <div className="np-conv-empty">
+                          <div className="np-conv-empty__head">
+                            <span className="np-shelf-drop__title">Select a file to convert</span>
+                            <button
+                              type="button"
+                              className="np-shelf-btn"
+                              onClick={() => shelfActions.pickFile()}
+                            >
+                              + Choose File
+                            </button>
+                          </div>
+                          {shelfItems.filter((i) => i.filePath).length > 0 && (
+                            <div className="np-conv-picks">
+                              {shelfItems.filter((i) => i.filePath).slice(0, 4).map((item) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className="np-conv-pick-chip"
+                                  onClick={() => shelfActions.selectConvFile(item)}
+                                >
+                                  {item.name || item.title}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ) : shelfJobs.convCropOpen && (shelfJobs.convInfo?.kind === 'image' || shelfJobs.convInfo?.kind === 'video') ? (
+                        <div className="np-conv-crop-wrap">
+                          <CropZoomStage
+                            kind={shelfJobs.convInfo.kind}
+                            src={
+                              shelfJobs.convInfo.kind === 'video'
+                                ? toLocalMediaUrl(shelfJobs.convFile.filePath, mediaBaseUrl)
+                                : (shelfJobs.convFile.previewUrl || toLocalMediaUrl(shelfJobs.convFile.filePath, mediaBaseUrl))
+                            }
+                            rotateDeg={shelfJobs.convRotate || 0}
+                            crop={shelfJobs.convCrop}
+                            onCropChange={(c) => shelfActions.setConvCrop(c)}
+                            onNaturalSize={(sz) => shelfActions.setConvNaturalSize(sz)}
+                            onDone={() => shelfActions.setConvCropOpen(false)}
+                          />
+                        </div>
+                      ) : (
+                        <div className="np-conv-grid">
+                          <div className="np-conv-preview-col">
+                            {(() => {
+                              const crop = shelfJobs.convCrop;
+                              const hasCrop = Boolean(crop && (crop.x > 0.002 || crop.y > 0.002 || crop.w < 0.996 || crop.h < 0.996));
+                              const isVid = shelfJobs.convInfo?.kind === 'video';
+                              const isImg = shelfJobs.convInfo?.kind === 'image' || Boolean(shelfJobs.convFile.previewUrl);
+                              const hudShown = !isVid || !convVidPlaying || convVidHudVisible || convScrubbing;
+                              const mediaSrc = isVid
+                                ? toLocalMediaUrl(shelfJobs.convFile.filePath, mediaBaseUrl)
+                                : (shelfJobs.convRemoveBg && shelfJobs.convBgPreviewUrl
+                                  ? shelfJobs.convBgPreviewUrl
+                                  : (shelfJobs.convFile.previewUrl || toLocalMediaUrl(shelfJobs.convFile.filePath, mediaBaseUrl)));
+                              const cropImgStyle = hasCrop
+                                ? {
+                                    position: 'absolute',
+                                    left: `${-(crop.x / crop.w) * 100}%`,
+                                    top: `${-(crop.y / crop.h) * 100}%`,
+                                    width: `${(1 / crop.w) * 100}%`,
+                                    height: `${(1 / crop.h) * 100}%`,
+                                    maxWidth: 'none',
+                                    maxHeight: 'none',
+                                    objectFit: 'fill',
+                                    transform: shelfJobs.convRotate ? `rotate(${shelfJobs.convRotate}deg)` : undefined,
+                                  }
+                                : (shelfJobs.convRotate ? { transform: `rotate(${shelfJobs.convRotate}deg)` } : undefined);
+                              return (
+                                <>
+                                <div
+                                  className="np-conv-preview-stage"
+                                  onPointerMove={bumpConvHud}
+                                  onPointerEnter={bumpConvHud}
+                                >
+                                  {isVid ? (
+                                    <video
+                                      ref={convVideoRef}
+                                      src={mediaSrc}
+                                      className="np-conv-preview-media"
+                                      style={cropImgStyle}
+                                      muted={convVidMuted}
+                                      loop
+                                      autoPlay
+                                      playsInline
+                                      onPlay={() => {
+                                        setConvVidPlaying(true);
+                                        bumpConvHud();
+                                      }}
+                                      onPause={() => {
+                                        setConvVidPlaying(false);
+                                        setConvVidHudVisible(true);
+                                      }}
+                                      onTimeUpdate={(e) => {
+                                        if (convScrubbing) return;
+                                        const v = e.currentTarget;
+                                        if (v.duration > 0) setConvVidProgress((v.currentTime / v.duration) * 100);
+                                      }}
+                                    />
+                                  ) : isImg ? (
+                                    <img
+                                      src={mediaSrc}
+                                      alt=""
+                                      className="np-conv-preview-media"
+                                      style={cropImgStyle}
+                                    />
+                                  ) : (
+                                    <span className="np-shelf-card__badge">
+                                      {(shelfJobs.convFile.ext || 'FILE').toUpperCase().replace('.', '')}
+                                    </span>
+                                  )}
+
+                                  {/* Top Overlay: Title only (auto-hides after 1s on video) */}
+                                  <div className={`np-conv-overlay-top${hudShown ? '' : ' is-hidden'}`}>
+                                    <span className="np-conv-title-pill" title={getFileLabel(shelfJobs.convFile)}>
+                                      {getFileLabel(shelfJobs.convFile)}
+                                    </span>
+                                  </div>
+
+                                  {/* Bottom Overlay: Video Player Bar (auto-hides after 1s, draggable scrub) */}
+                                  {isVid && (
+                                    <div className={`np-conv-vid-bar${hudShown ? '' : ' is-hidden'}`}>
+                                      <button
+                                        type="button"
+                                        className="np-conv-vid-btn"
+                                        onClick={() => {
+                                          const v = convVideoRef.current;
+                                          if (!v) return;
+                                          if (v.paused) v.play();
+                                          else v.pause();
+                                          bumpConvHud();
+                                        }}
+                                        aria-label={convVidPlaying ? 'Pause' : 'Play'}
+                                      >
+                                        {convVidPlaying ? (
+                                          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                                            <rect x="6" y="4" width="4.5" height="16" rx="1" />
+                                            <rect x="13.5" y="4" width="4.5" height="16" rx="1" />
+                                          </svg>
+                                        ) : (
+                                          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
+                                            <path d="M7 4v16l13-8z" />
+                                          </svg>
+                                        )}
+                                      </button>
+
+                                      <div
+                                        ref={convTrackRef}
+                                        className={`np-conv-vid-track${convScrubbing ? ' is-dragging' : ''}`}
+                                        onPointerDown={(e) => {
+                                          e.preventDefault();
+                                          const v = convVideoRef.current;
+                                          if (v && v.duration) {
+                                            const rect = e.currentTarget.getBoundingClientRect();
+                                            const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                                            v.currentTime = pct * v.duration;
+                                            setConvVidProgress(pct * 100);
+                                          }
+                                          setConvScrubbing(true);
+                                          bumpConvHud();
+                                        }}
+                                      >
+                                        <div className="np-conv-vid-fill" style={{ width: `${convVidProgress}%` }} />
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        className="np-conv-vid-btn"
+                                        onClick={() => {
+                                          setConvVidMuted((m) => !m);
+                                          bumpConvHud();
+                                        }}
+                                        aria-label={convVidMuted ? 'Unmute' : 'Mute'}
+                                      >
+                                        {convVidMuted ? (
+                                          <Icon.VolumeX width={11} height={11} />
+                                        ) : (
+                                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                                          </svg>
+                                        )}
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Always-Visible Action Bar Under Preview: Rotate · Crop · Change */}
+                                <div className="np-conv-preview-actions">
+                                  {isImg && (
+                                    <button
+                                      type="button"
+                                      className="np-conv-action-pill"
+                                      onClick={() => shelfActions.rotateConvImage()}
+                                      title="Rotate 90°"
+                                    >
+                                      <RotateGlyph width={11} height={11} />
+                                      <span>Rotate</span>
+                                    </button>
+                                  )}
+                                  {(isImg || isVid) && (
+                                    <button
+                                      type="button"
+                                      className={`np-conv-action-pill${hasCrop ? ' is-active' : ''}`}
+                                      onClick={() => shelfActions.setConvCropOpen(true)}
+                                      title={hasCrop ? 'Edit Crop' : 'Crop'}
+                                    >
+                                      <CropGlyph width={11} height={11} />
+                                      <span>{hasCrop ? 'Cropped' : 'Crop'}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="np-conv-action-pill"
+                                    onClick={() => shelfActions.pickFile()}
+                                    title="Change File"
+                                  >
+                                    <FolderGlyph width={11} height={11} />
+                                    <span>Change</span>
+                                  </button>
+                                </div>
+                              </>
+                            );
+                          })()}
+                          </div>
+
+                          <div className="np-conv-right">
+                            <div className="np-conv-formats">
+                              {(shelfJobs.convInfo?.targets || []).slice(0, 8).map((fmt) => {
+                                const isSel = shelfJobs.targetFmt === fmt;
+                                return (
+                                  <button
+                                    key={fmt}
+                                    type="button"
+                                    className={`np-conv-fmt-pill${isSel ? ' is-active' : ''}`}
+                                    onClick={() => shelfActions.setTargetFmt(fmt)}
+                                  >
+                                    {isSel && (
+                                      <motion.span
+                                        layoutId="notch-conv-fmt-glider"
+                                        className="np-conv-glider"
+                                        transition={morphTransition}
+                                      />
+                                    )}
+                                    <span className="np-conv-pill-txt">{fmt.toUpperCase()}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="np-conv-opts">
+                              <span className="np-conv-opt-label">Quality</span>
+                              <div className="np-conv-qual-pills">
+                                {[
+                                  { label: 'Low', val: 60 },
+                                  { label: 'Med', val: 80 },
+                                  { label: 'High', val: 92 },
+                                ].map((q) => {
+                                  const isSel = shelfJobs.convQuality === q.val;
+                                  return (
+                                    <button
+                                      key={q.label}
+                                      type="button"
+                                      className={`np-conv-qual-btn${isSel ? ' is-active' : ''}`}
+                                      onClick={() => shelfActions.setConvQuality(q.val)}
+                                    >
+                                      {isSel && (
+                                        <motion.span
+                                          layoutId="notch-conv-qual-glider"
+                                          className="np-conv-glider np-conv-glider--qual"
+                                          transition={morphTransition}
+                                        />
+                                      )}
+                                      <span className="np-conv-pill-txt">{q.label}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {shelfJobs.convInfo?.kind === 'image' && (
+                              <div className="np-conv-img-row">
+                                <button
+                                  type="button"
+                                  className={`np-conv-bg-btn${shelfJobs.convRemoveBg ? ' is-active' : ''}`}
+                                  onClick={() => shelfActions.toggleConvRemoveBg()}
+                                  disabled={shelfJobs.convBgBusy}
+                                >
+                                  {shelfJobs.convBgBusy ? 'Removing BG…' : shelfJobs.convRemoveBg ? '✓ Remove BG' : 'Remove BG'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`np-conv-bg-btn${shelfJobs.convWidth ? ' is-active' : ''}`}
+                                  onClick={() => {
+                                    const sizes = [0, 1920, 1280, 720];
+                                    const next = sizes[(sizes.indexOf(shelfJobs.convWidth || 0) + 1) % sizes.length];
+                                    shelfActions.setConvWidth(next);
+                                  }}
+                                  title="Cycle max width"
+                                >
+                                  {shelfJobs.convWidth ? `${shelfJobs.convWidth}px` : 'Orig Size'}
+                                </button>
+                              </div>
+                            )}
+
+                            <div className="np-conv-run-row">
+                              <button
+                                type="button"
+                                className="np-conv-run-btn"
+                                disabled={!shelfJobs.targetFmt || shelfJobs.convRunning}
+                                onClick={() => shelfActions.runConvert('copy')}
+                              >
+                                {shelfJobs.convRunning
+                                  ? `Converting ${Math.round(shelfJobs.convProgress || 0)}%`
+                                  : `Convert to ${(shelfJobs.targetFmt || '').toUpperCase()}`}
+                              </button>
+                              <button
+                                type="button"
+                                className="np-conv-sub-btn"
+                                disabled={!shelfJobs.targetFmt || shelfJobs.convRunning}
+                                onClick={() => shelfActions.runConvert('overwrite')}
+                                title="Overwrite original (keeps backup for Revert)"
+                              >
+                                Overwrite
+                              </button>
+                              {shelfJobs.convHasRevert && (
+                                <button
+                                  type="button"
+                                  className="np-conv-sub-btn"
+                                  onClick={() => shelfActions.revertConvFile()}
+                                  title="Revert to original backup"
+                                >
+                                  Revert
+                                </button>
+                              )}
+                            </div>
+
+                            {shelfJobs.convResult && !shelfJobs.convError && (
+                              <span className="np-conv-status is-ok">✓ Saved converted file</span>
+                            )}
+                            {shelfJobs.convError && (
+                              <span className="np-conv-status is-err">{shelfJobs.convError}</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : shelfJobs.subTab === 'share' ? (
+                    <div className="np-share-page">
+                      <div className="np-conv-file-row">
+                        <span className="np-conv-file-name">
+                          {shelfJobs.shareFile?.name || 'Pick a file to share on LAN'}
+                        </span>
+                        <button
+                          type="button"
+                          className="np-shelf-btn"
+                          onClick={async () => {
+                            const f = await shelfActions.pickFile();
+                            if (f) shelfActions.selectShareFile(f);
+                          }}
+                        >
+                          {shelfJobs.shareFile ? 'Change' : '+ File'}
+                        </button>
+                      </div>
+
+                      {shelfJobs.lanStatus?.url ? (
+                        <div className="np-share-active">
+                          <span className="np-share-url">{shelfJobs.lanStatus.url}</span>
+                          <div className="np-shelf-drop__actions">
+                            <button
+                              type="button"
+                              className="np-shelf-btn"
+                              onClick={() => navigator.clipboard?.writeText(shelfJobs.lanStatus.url)}
+                            >
+                              Copy Link
+                            </button>
+                            <button
+                              type="button"
+                              className="np-shelf-clear"
+                              onClick={() => shelfActions.stopLanShare()}
+                            >
+                              Stop
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="np-conv-run-btn"
+                          disabled={!shelfJobs.shareFile?.filePath || shelfJobs.lanBusy}
+                          onClick={() => shelfActions.startLanShare()}
+                        >
+                          {shelfJobs.lanBusy ? 'Starting…' : 'Start Local Wi-Fi Share'}
+                        </button>
+                      )}
+                    </div>
+                  ) : shelfJobs.subTab === 'download' ? (
+                    <div className="np-dl-page">
+                      <div className="np-tasks-add">
+                        <input
+                          type="text"
+                          className="np-tasks-input"
+                          placeholder="Paste YouTube, Reels, X, Reddit, or MP4 link…"
+                          value={shelfJobs.dlUrl}
+                          onChange={(e) => shelfActions.setDlUrl(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="np-shelf-btn"
+                          onClick={async () => {
+                            const txt = await window.island?.shelf?.readClipboardText?.();
+                            if (txt) shelfActions.setDlUrl(txt);
+                          }}
+                        >
+                          Paste
+                        </button>
+                        <button
+                          type="button"
+                          className="np-tasks-add-btn"
+                          disabled={!shelfJobs.dlUrl?.trim() || shelfJobs.dlRunning}
+                          onClick={() => shelfActions.startDownload()}
+                        >
+                          {shelfJobs.dlRunning ? `${Math.round(shelfJobs.dlProgress || 0)}%` : 'Download'}
+                        </button>
+                      </div>
+                      {shelfJobs.dlError && (
+                        <span className="np-conv-status is-err">{shelfJobs.dlError}</span>
+                      )}
+                      {shelfJobs.dlResult && !shelfJobs.dlError && (
+                        <span className="np-conv-status is-ok">✓ Downloaded to Shelf</span>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      className="np-shelf-col"
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const files = Array.from(e.dataTransfer?.files || []);
+                        const paths = files.map((f) => window.island?.shelf?.getFilePath?.(f) || f.path).filter(Boolean);
+                        if (paths.length) shelfActions.dropFiles(paths);
+                      }}
+                    >
+                      <div className="np-shelf-topbar">
+                        <span className="np-shelf-drop__title">Drop files or links anywhere</span>
+                        <div className="np-shelf-drop__actions">
+                          <button
+                            type="button"
+                            className="np-shelf-btn"
+                            onClick={() => window.island?.shelf?.pasteClipboard?.()}
+                          >
+                            Paste
+                          </button>
+                          <button
+                            type="button"
+                            className="np-shelf-btn"
+                            onClick={() => shelfActions.pickFile()}
+                          >
+                            + File
+                          </button>
+                          {shelfItems.length > 0 && (
+                            <button
+                              type="button"
+                              className="np-shelf-clear"
+                              onClick={() => window.island?.shelf?.clear?.('all')}
+                            >
+                              Clear ({shelfItems.length})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {shelfItems.length === 0 ? (
+                        <div className="np-shelf-empty">
+                          No stashed files or clips yet. Drop anything here or click Paste.
+                        </div>
+                      ) : (
+                        <div className="np-shelf-grid">
+                          {shelfItems.slice(0, 18).map((item) => {
+                            const label = getFileLabel(item);
+                            const ext = (item.ext || (item.kind === 'text' ? 'TXT' : 'FILE')).toUpperCase().replace('.', '');
+                            const isImg = /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(label) || item.category === 'images';
+                            const isVid = /\.(mp4|webm|mov|mkv)$/i.test(label) || item.category === 'videos';
+                            const thumbSrc = item.previewUrl || item.thumbDataUrl || (isImg && item.filePath ? toLocalMediaUrl(item.filePath, mediaBaseUrl) : '');
+                            return (
+                              <div key={item.id} className="np-shelf-tile">
+                                <button
+                                  type="button"
+                                  className="np-shelf-tile__preview"
+                                  onClick={() => {
+                                    if (item.filePath) window.island?.shelf?.open?.(item.id);
+                                    else window.island?.shelf?.copy?.(item.id);
+                                  }}
+                                  title={label}
+                                >
+                                  {thumbSrc ? (
+                                    <img src={thumbSrc} alt="" className="np-shelf-tile__img" />
+                                  ) : isVid && item.filePath && mediaBaseUrl ? (
+                                    <video
+                                      src={toLocalMediaUrl(item.filePath, mediaBaseUrl)}
+                                      className="np-shelf-tile__img"
+                                      muted
+                                      playsInline
+                                    />
+                                  ) : (
+                                    <span className="np-shelf-card__badge">{ext.slice(0, 4)}</span>
+                                  )}
+                                </button>
+
+                                <div className="np-shelf-tile__hover">
+                                  {item.filePath && (
+                                    <button
+                                      type="button"
+                                      className="np-shelf-tile__act"
+                                      onClick={() => {
+                                        shelfActions.selectConvFile(item);
+                                        shelfActions.setSubTab('convert');
+                                      }}
+                                      title="Convert"
+                                      aria-label={`Convert ${label}`}
+                                    >
+                                      <ConvertGlyph width={11} height={11} />
+                                    </button>
+                                  )}
+                                  {item.filePath && (
+                                    <button
+                                      type="button"
+                                      className="np-shelf-tile__act"
+                                      onClick={() => {
+                                        shelfActions.selectShareFile(item);
+                                        shelfActions.setSubTab('share');
+                                      }}
+                                      title="Share"
+                                      aria-label={`Share ${label}`}
+                                    >
+                                      <ShareGlyph width={11} height={11} />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="np-shelf-tile__act is-del"
+                                    onClick={() => window.island?.shelf?.remove?.(item.id)}
+                                    title="Remove"
+                                    aria-label={`Remove ${label}`}
+                                  >
+                                    ×
+                                  </button>
+                                </div>
+
+                                <span className="np-shelf-tile__name">{label}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* PAGE 2: COMPACT TASKS */}
+                <div ref={(el) => { pageRefs.current[2] = el; }} className="np-carousel-page">
+                  <div className="np-tasks-page">
+                    <form
+                      className="np-tasks-add"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const val = newTaskTitle.trim();
+                        if (!val) return;
+                        addTask(val);
+                        setNewTaskTitle('');
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="np-tasks-input"
+                        placeholder="Add a quick task…"
+                        value={newTaskTitle}
+                        onChange={(e) => setNewTaskTitle(e.target.value)}
+                      />
+                      <button type="submit" className="np-tasks-add-btn" disabled={!newTaskTitle.trim()}>
+                        Add
+                      </button>
+                    </form>
+
+                    <div className="np-tasks-list">
+                      {tasks.length === 0 ? (
+                        <div className="np-shelf-empty">All caught up — add a task above.</div>
+                      ) : (
+                        tasks.slice(0, 12).map((t) => (
+                          <div key={t.id} className={`np-task-row${t.completed ? ' is-done' : ''}`}>
+                            <button
+                              type="button"
+                              className="np-task-toggle"
+                              onClick={() => toggleTask(t.id)}
+                            >
+                              <span className="np-task-check">{t.completed ? '✓' : ''}</span>
+                              <span className="np-task-title">{t.title || t.text}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="np-task-del"
+                              onClick={() => deleteTask(t.id)}
+                              aria-label="Delete task"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* PAGE 3: COMPACT LIVE TRANSLATE */}
+                <div ref={(el) => { pageRefs.current[3] = el; }} className="np-carousel-page">
+                  <div className="np-translate-page">
+                    <div className="np-tr-head">
+                      <div className="cb-tr-langs">
+                        <select
+                          className="cb-tr-select"
+                          value={trSourceLang}
+                          onChange={(e) => setTrSourceLang(e.target.value)}
+                          aria-label="Source language"
+                        >
+                          <option value="auto">Auto</option>
+                          <option value="en">English</option>
+                          <option value="hi">Hindi</option>
+                          <option value="es">Spanish</option>
+                          <option value="fr">French</option>
+                          <option value="de">German</option>
+                          <option value="ja">Japanese</option>
+                          <option value="ko">Korean</option>
+                          <option value="zh-CN">Chinese</option>
+                          <option value="ar">Arabic</option>
+                        </select>
+                        <button
+                          type="button"
+                          className="cb-tr-swap"
+                          onClick={() => {
+                            if (trSourceLang === 'auto') return;
+                            const prev = trSourceLang;
+                            setTrSourceLang(trTargetLang);
+                            setTrTargetLang(prev);
+                            if (trOutput) setTrInput(trOutput);
+                          }}
+                          disabled={trSourceLang === 'auto'}
+                          aria-label="Swap languages"
+                        >
+                          ⇄
+                        </button>
+                        <select
+                          className="cb-tr-select"
+                          value={trTargetLang}
+                          onChange={(e) => setTrTargetLang(e.target.value)}
+                          aria-label="Target language"
+                        >
+                          <option value="hi">Hindi</option>
+                          <option value="en">English</option>
+                          <option value="es">Spanish</option>
+                          <option value="fr">French</option>
+                          <option value="de">German</option>
+                          <option value="ja">Japanese</option>
+                          <option value="ko">Korean</option>
+                          <option value="zh-CN">Chinese</option>
+                          <option value="ar">Arabic</option>
+                        </select>
+                      </div>
+
+                      {trOutput && !trBusy && (
+                        <div className="np-tr-inline-acts">
+                          <button
+                            type="button"
+                            className="cb-tr-act-btn"
+                            onClick={() => {
+                              try {
+                                navigator.clipboard?.writeText(trOutput);
+                                setTrCopied(true);
+                                setTimeout(() => setTrCopied(false), 1400);
+                              } catch {}
+                            }}
+                          >
+                            {trCopied ? 'Copied' : 'Copy'}
+                          </button>
+                          <button
+                            type="button"
+                            className="cb-tr-act-btn"
+                            onClick={() => {
+                              try {
+                                window.speechSynthesis?.cancel();
+                                const u = new SpeechSynthesisUtterance(trOutput);
+                                u.lang = trTargetLang;
+                                window.speechSynthesis?.speak(u);
+                              } catch {}
+                            }}
+                          >
+                            Speak
                           </button>
                         </div>
                       )}
                     </div>
-                  </>
-                )}
-              </div>
 
-              <div className="np-home-divider" aria-hidden="true" />
+                    <div className="cb-tr-boxes">
+                      <div className="cb-tr-box">
+                        <textarea
+                          className="cb-tr-textarea"
+                          placeholder="Type or paste to translate…"
+                          value={trInput}
+                          onChange={(e) => setTrInput(e.target.value)}
+                          rows={2}
+                        />
+                        {trInput && (
+                          <button
+                            type="button"
+                            className="cb-tr-clear"
+                            onClick={() => {
+                              setTrInput('');
+                              setTrOutput('');
+                              setTrError('');
+                            }}
+                            aria-label="Clear text"
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
 
-              {/* Right: Clean Borderless Today Glance */}
-              <div className="np-glance">
-                <motion.button
-                  type="button"
-                  layoutId="utility-surface-weather"
-                  className="np-glance-row"
-                  onClick={() => selectUtility('weather')}
-                  transition={morphTransition}
-                  title="Open Weather"
-                >
-                  <IOSWeatherIcon code={displayCode} isDay={isDay} size={18} animated />
-                  <span className="np-glance-row__main">{displayTemp}°</span>
-                  <span className="np-glance-row__sub">{displayCond}</span>
-                </motion.button>
-
-                <button
-                  type="button"
-                  className="np-glance-row"
-                  onClick={() => selectUtility('clock')}
-                  title="Open Alarms & Timers"
-                >
-                  <Icon.Clock width={14} height={14} className="np-glance-row__icon" />
-                  <span className="np-glance-row__main">
-                    {nextTimer
-                      ? formatRemaining(nextTimer.fireAt - now)
-                      : nextAlarm
-                        ? (nextAlarm.time || nextAlarm.label || 'Alarm')
-                        : 'Alarms'}
-                  </span>
-                  <span className="np-glance-row__sub">
-                    {nextTimer ? (nextTimer.label || 'Timer') : nextAlarm ? 'Next' : 'None set'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  className="np-glance-row"
-                  onClick={() => selectUtility('tasks')}
-                  title="Open Tasks"
-                >
-                  <span className={`np-glance-dot${topTask ? '' : ' is-muted'}`} />
-                  <span className="np-glance-row__text">
-                    {topTask ? (topTask.title || topTask.text) : 'No pending tasks'}
-                  </span>
-                  {pendingTasks.length > 0 && (
-                    <span className="np-glance-row__badge">{pendingTasks.length}</span>
-                  )}
-                </button>
-              </div>
+                      <div className="cb-tr-box cb-tr-box--out">
+                        <div className="cb-tr-output">
+                          {trBusy ? (
+                            <span className="cb-tr-placeholder">Translating…</span>
+                          ) : trError ? (
+                            <span className="cb-tr-error">{trError}</span>
+                          ) : trOutput ? (
+                            trOutput
+                          ) : (
+                            <span className="cb-tr-placeholder">Translation appears here…</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
             </div>
 
-            {/* Bottom Page Dots (Home · Shelf · Tasks · Translate) */}
-            <div className="np-page-dots" role="tablist" aria-label="Notch Pages">
-              {HUB_PAGES.map((page) => {
-                const active = activeUtility === page.id;
-                return (
-                  <button
-                    key={page.label}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    className={`np-page-dot-btn${active ? ' is-active' : ''}`}
-                    onClick={() => selectUtility(page.id)}
-                    title={page.label}
-                    aria-label={page.label}
-                  >
-                    <span className="np-page-dot" />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Thin Bottom Edge Progress Line */}
-            {media.active && media.durationMs > 0 && (
-              <div
-                ref={musicSeekRef}
-                className={`np-edge-progress${draggingBar === 'seek' ? ' is-dragging' : ''}`}
-                role="slider"
-                aria-label="Seek track"
-                aria-valuemin={0}
-                aria-valuemax={media.durationMs}
-                aria-valuenow={effectivePosMs}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  commitMusicSeek(e.clientX, true);
-                  setDraggingBar('seek');
-                }}
-              >
-                <div
-                  className="np-edge-progress__fill"
-                  style={{ width: `${Math.min(100, (effectivePosMs / media.durationMs) * 100)}%` }}
-                />
+            {/* Pinned Bottom Page Dots (hidden during inline Crop so CropZoomStage has full height) */}
+            {!(hubPage === 1 && shelfJobs.subTab === 'convert' && shelfJobs.convCropOpen) && (
+              <div ref={dotsRef} className="np-page-dots" role="tablist" aria-label="Notch Pages">
+                {HUB_PAGES.map((page, idx) => {
+                  const active = hubPage === idx;
+                  return (
+                    <button
+                      key={page.label}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`np-page-dot-btn${active ? ' is-active' : ''}`}
+                      onClick={() => setHubPage(idx)}
+                      title={page.label}
+                      aria-label={page.label}
+                    >
+                      <span className="np-page-dot" />
+                    </button>
+                  );
+                })}
               </div>
             )}
           </motion.div>
@@ -1140,9 +2350,12 @@ export default function LauncherPanel({
             {activeUtility && (
               <motion.div
                 key={`utility-active-${(activeUtility === 'new_alarm' || activeUtility === 'timer') ? 'clock' : activeUtility}`}
-                layoutId={`utility-surface-${(activeUtility === 'new_alarm' || activeUtility === 'timer') ? 'clock' : activeUtility}`} /* layoutId={`utility-surface-${activeUtility}`} */
+                layoutId={activeUtility === 'weather' ? undefined : `utility-surface-${(activeUtility === 'new_alarm' || activeUtility === 'timer') ? 'clock' : activeUtility}`}
                 className="utility-surface"
-                transition={morphTransition}
+                initial={activeUtility === 'weather' ? { opacity: 0, scale: 0.96 } : undefined}
+                animate={activeUtility === 'weather' ? { opacity: 1, scale: 1 } : undefined}
+                exit={activeUtility === 'weather' ? { opacity: 0, scale: 0.96 } : undefined}
+                transition={activeUtility === 'weather' ? contentTransition : morphTransition}
                 style={{
                   position: 'absolute',
                   inset: 0,

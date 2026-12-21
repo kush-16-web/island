@@ -170,6 +170,11 @@ export function computeNotchDimensions({
   activeUtility = null,
   clipboardMeta = null,
   isDropTarget = false,
+  hubPage = 0,
+  shelfSubTab = 'clips',
+  hasConvFile = false,
+  convCropOpen = false,
+  measuredHubHeight = null,
 }) {
   const measure = typeof measureTextFn === 'function' ? measureTextFn : (t) => (t ? t.length * 7 : 60);
 
@@ -197,7 +202,7 @@ export function computeNotchDimensions({
     let hubH = 280;
     switch (tab) {
       case 'launcher':
-        hubW = 490;
+        hubW = 500;
         if (activeUtility === 'new_alarm') {
           hubH = 262;
         } else if (activeUtility === 'clock' || activeUtility === 'timer') {
@@ -217,8 +222,20 @@ export function computeNotchDimensions({
           hubH = 250;
         } else if (activeUtility === 'controls') {
           hubH = 240;
+        } else if (hubPage === 1 && convCropOpen) {
+          hubW = 520;
+          hubH = 336;
+        } else if (typeof measuredHubHeight === 'number' && measuredHubHeight > 120) {
+          hubW = hubPage === 1 ? 520 : 500;
+          hubH = Math.max(156, Math.min(360, Math.round(measuredHubHeight)));
+        } else if (hubPage === 1) {
+          hubW = 520;
+          hubH = (shelfSubTab === 'convert' && hasConvFile) || shelfSubTab === 'download' ? 276 : 220;
+        } else if (hubPage === 2 || hubPage === 3) {
+          hubW = 500;
+          hubH = 224;
         } else {
-          hubH = 178;
+          hubH = 166;
         }
         break;
       case 'voice':
@@ -259,7 +276,7 @@ export function computeNotchDimensions({
       default:
         hubH = 280;
     }
-    return { width: hubW, height: hubH, bottomRadius: 26 };
+    return { width: hubW, height: hubH, bottomRadius: tab === 'launcher' ? 26 : 26 };
   }
 
   // Hover Preview state: restrained contextual card

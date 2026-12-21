@@ -636,6 +636,8 @@ export default function Island() {
   const [dock, setDock] = useState({ edge: 'top', preset: 'center', align: 'center' });
   const [visibilityMode, setVisibilityMode] = useState('always');
   const [activeLauncherUtility, setActiveLauncherUtility] = useState(null);
+  const [hubPage, setHubPage] = useState(0);
+  const [measuredHubHeight, setMeasuredHubHeight] = useState(null);
   const [droppedClipboardItem, setDroppedClipboardItem] = useState(null);
   const [isDragOverNotch, setIsDragOverNotch] = useState(false);
   const lastNotchDragTsRef = useRef(0);
@@ -650,8 +652,24 @@ export default function Island() {
         setDroppedClipboardItem(e.detail.droppedItem);
       }
     };
+    const onHubPageChange = (e) => {
+      if (typeof e.detail?.hubPage === 'number') {
+        setHubPage(e.detail.hubPage);
+      }
+    };
+    const onHubHeightChange = (e) => {
+      if (typeof e.detail?.height === 'number') {
+        setMeasuredHubHeight(e.detail.height);
+      }
+    };
     window.addEventListener('island:utility-change', onUtilChange);
-    return () => window.removeEventListener('island:utility-change', onUtilChange);
+    window.addEventListener('island:hub-page-change', onHubPageChange);
+    window.addEventListener('island:hub-content-height', onHubHeightChange);
+    return () => {
+      window.removeEventListener('island:utility-change', onUtilChange);
+      window.removeEventListener('island:hub-page-change', onHubPageChange);
+      window.removeEventListener('island:hub-content-height', onHubHeightChange);
+    };
   }, []);
 
   // Bulletproof watchdog: clears drop-hover immediately if cursor leaves notch or drag cancels outside
@@ -973,7 +991,7 @@ export default function Island() {
   const getDynamicHubHeight = () => {
     switch (tab) {
       case 'launcher':
-        return 178;
+        return 166;
       case 'voice':
         return 340;
       case 'playing':
@@ -1019,6 +1037,11 @@ export default function Island() {
     activeUtility: activeLauncherUtility,
     clipboardMeta,
     isDropTarget: isDragOverNotch,
+    hubPage,
+    shelfSubTab: shelfJobs.subTab,
+    hasConvFile: Boolean(shelfJobs.convFile),
+    convCropOpen: Boolean(shelfJobs.convCropOpen),
+    measuredHubHeight,
   });
 
   // Dynamic Liquid Metaballs user preference (dynamic/white/off)

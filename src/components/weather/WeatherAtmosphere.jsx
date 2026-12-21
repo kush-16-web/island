@@ -76,13 +76,11 @@ export default function WeatherAtmosphere({
       if (!renderer || !canvas) return;
       const targetHost = container || canvas.parentElement || canvas;
       const hostRect = targetHost.getBoundingClientRect();
-      // During the initial 40x40 -> 520x352 Framer Motion morph, avoid reallocating the
-      // WebGL backbuffer at tiny intermediate sizes (causes flicker & rectangular seam).
       const rawW = Math.round(wOverride || hostRect.width || canvas.clientWidth || targetHost.clientWidth || 520);
       const rawH = Math.round(hOverride || hostRect.height || canvas.clientHeight || targetHost.clientHeight || 352);
-      const w = rawW < 240 ? 520 : rawW;
-      const h = rawH < 180 ? 352 : rawH;
-      if (w > 0 && h > 0 && (Math.abs(w - lastW) >= 4 || Math.abs(h - lastH) >= 4)) {
+      const w = Math.max(40, rawW);
+      const h = Math.max(40, rawH);
+      if (w > 0 && h > 0 && (Math.abs(w - lastW) >= 2 || Math.abs(h - lastH) >= 2)) {
         lastW = w;
         lastH = h;
         renderer.resize(w, h);
@@ -90,7 +88,7 @@ export default function WeatherAtmosphere({
     };
 
     // Perform immediate synchronization & render first frame before starting loop
-    syncDimensions(520, 352);
+    syncDimensions();
     renderer.start();
 
     // ResizeObserver tracks settled size changes without per-frame WebGL buffer thrashing
@@ -99,7 +97,7 @@ export default function WeatherAtmosphere({
       resizeObserver = new ResizeObserver((entries) => {
         for (const entry of entries) {
           const { width, height } = entry.contentRect || {};
-          if (width >= 240 && height >= 180) {
+          if (width > 10 && height > 10) {
             syncDimensions(width, height);
           }
         }
@@ -107,8 +105,8 @@ export default function WeatherAtmosphere({
       resizeObserver.observe(container);
     }
 
-    // One-shot post-morph sync after Framer Motion settles (~340ms)
-    const settleTimer = setTimeout(() => syncDimensions(), 340);
+    // One-shot post-morph sync after Framer Motion settles (~380ms)
+    const settleTimer = setTimeout(() => syncDimensions(), 380);
 
     const handleWindowResize = () => syncDimensions();
     window.addEventListener('resize', handleWindowResize);

@@ -19717,3 +19717,1763 @@ button:hover .lucide-icon--bell {
   background: rgba(255, 255, 255, 0.85);
   border-radius: 999px;
 }
+
+
+/* ============================================================================
+   TRUE HORIZONTAL 4-PAGE CAROUSEL + COMPACT SHELF / TASKS / TRANSLATE
+   ============================================================================ */
+
+.np-carousel-viewport {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+.np-carousel-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+}
+
+.np-carousel-page {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* Page 1: Compact Shelf */
+.np-shelf-page {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  height: 100%;
+  padding: 2px 0;
+}
+
+.np-shelf-drop {
+  flex: 0 0 142px;
+  border-radius: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+}
+
+.np-shelf-drop__title {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.np-shelf-drop__actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.np-shelf-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.np-shelf-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.np-shelf-clear {
+  border: none;
+  background: transparent;
+  color: rgba(248, 113, 113, 0.8);
+  font-size: 10px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.np-shelf-clear:hover {
+  color: #f87171;
+}
+
+.np-shelf-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.np-shelf-empty {
+  margin: auto;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.45);
+  text-align: center;
+  padding: 0 12px;
+}
+
+.np-shelf-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  flex-shrink: 0;
+}
+
+.np-shelf-card__main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.np-shelf-card__badge {
+  font-size: 9px;
+  font-weight: 700;
+  color: #93c5fd;
+  background: rgba(96, 165, 250, 0.16);
+  padding: 1px 5px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+
+.np-shelf-card__name {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-shelf-card__del {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.np-shelf-card__del:hover {
+  color: #f87171;
+}
+
+/* Page 2: Compact Tasks */
+.np-tasks-page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 2px 0;
+}
+
+.np-tasks-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.np-tasks-input {
+  flex: 1;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.np-tasks-input::placeholder {
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.np-tasks-add-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.np-tasks-add-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.np-tasks-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.np-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.045);
+  flex-shrink: 0;
+}
+
+.np-task-row.is-done .np-task-title {
+  text-decoration: line-through;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.np-task-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.np-task-check {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.np-task-row.is-done .np-task-check {
+  background: #60a5fa;
+  border-color: #60a5fa;
+}
+
+.np-task-title {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-task-del {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.38);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.np-task-del:hover {
+  color: #f87171;
+}
+
+/* Page 3: Compact Translate */
+.np-translate-page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  padding: 2px 0;
+}
+
+.np-tr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.np-tr-inline-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+
+/* ============================================================================
+   EYES-TO-HOME + CONTEXT-AWARE SHELF MODES (CONVERT / SHARE / DOWNLOAD)
+   ============================================================================ */
+
+.np-top-bar__eyes-btn {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: none;
+  background: transparent;
+  padding: 4px 8px;
+  cursor: pointer;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.np-top-bar__eyes-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.np-shelf-modes {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.np-shelf-mode-btn {
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.np-shelf-mode-btn:hover {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.np-shelf-mode-btn.is-active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.np-shelf-card__act {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.np-shelf-card__act:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+/* Inline Convert */
+.np-conv-page,
+.np-share-page,
+.np-dl-page {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 4px 0;
+}
+
+.np-conv-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+}
+
+.np-conv-empty__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.np-conv-picks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.np-conv-pick-chip {
+  max-width: 150px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.np-conv-pick-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.np-conv-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 0.95fr;
+  gap: 12px;
+  height: 100%;
+  align-items: center;
+}
+
+.np-conv-left,
+.np-conv-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.np-conv-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.np-conv-file-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-conv-change {
+  border: none;
+  background: transparent;
+  color: #7eb8ff;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.np-conv-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.np-conv-fmt-pill {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.np-conv-fmt-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.np-conv-fmt-pill.is-active {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #ffffff;
+}
+
+.np-conv-opts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.np-conv-opt-label {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.np-conv-qual-pills {
+  display: flex;
+  gap: 4px;
+}
+
+.np-conv-qual-btn,
+.np-conv-bg-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.np-conv-qual-btn.is-active,
+.np-conv-bg-btn.is-active {
+  background: rgba(96, 165, 250, 0.24);
+  border-color: rgba(96, 165, 250, 0.48);
+  color: #dbeafe;
+}
+
+.np-conv-run-btn {
+  height: 30px;
+  border-radius: 10px;
+  border: none;
+  background: #ffffff;
+  color: #0b0b0e;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.14s ease, transform 0.12s ease;
+}
+
+.np-conv-run-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.np-conv-run-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.np-conv-run-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.np-conv-status {
+  font-size: 11px;
+  text-align: center;
+}
+
+.np-conv-status.is-ok {
+  color: #4ade80;
+}
+
+.np-conv-status.is-err {
+  color: #f87171;
+}
+
+.np-share-active {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(96, 165, 250, 0.12);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+}
+
+.np-share-url {
+  font-size: 11px;
+  color: #bfdbfe;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+/* ============================================================================
+   3-COLUMN THUMBNAIL SHELF + LIVE PREVIEW CONVERTER
+   ============================================================================ */
+
+.np-shelf-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: 2px 0;
+}
+
+.np-shelf-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.035);
+  flex-shrink: 0;
+}
+
+.np-shelf-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 2px;
+  align-content: start;
+}
+
+.np-shelf-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 10px;
+  padding: 5px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.np-shelf-tile:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.np-shelf-tile__preview {
+  width: 100%;
+  height: 58px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: none;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.np-shelf-tile__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.np-shelf-tile__hover {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.np-shelf-tile:hover .np-shelf-tile__hover {
+  opacity: 1;
+}
+
+.np-shelf-tile__act {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 16, 22, 0.78);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.88);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.np-shelf-tile__act:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.np-shelf-tile__act.is-del:hover {
+  background: rgba(239, 68, 68, 0.35);
+  color: #fecaca;
+}
+
+.np-shelf-tile__name {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.84);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+}
+
+/* Convert Live Preview Column */
+.np-conv-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  justify-content: center;
+}
+
+.np-conv-preview-box {
+  width: 100%;
+  height: 112px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.np-conv-preview-media {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+
+/* ============================================================================
+   BORDERLESS CONVERT PREVIEW + VIDEO BAR + GLIDING FROSTED PILLS
+   ============================================================================ */
+
+.np-conv-preview-stage {
+  position: relative;
+  width: 100%;
+  height: 152px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.np-conv-preview-stage .np-conv-preview-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  border-radius: 12px;
+}
+
+.np-conv-overlay-top {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  right: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.np-conv-title-pill {
+  max-width: 145px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(10, 12, 18, 0.62);
+  backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-conv-overlay-acts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.np-conv-icon-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(10, 12, 18, 0.62);
+  backdrop-filter: blur(10px);
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.np-conv-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+/* Video Player Bar */
+.np-conv-vid-bar {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 7px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(10, 12, 18, 0.66);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.np-conv-vid-btn {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.np-conv-vid-track {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.np-conv-vid-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+/* Gliding Frosted Pills (Unified Theme — No Blue) */
+.np-conv-fmt-pill,
+.np-conv-qual-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.np-conv-fmt-pill.is-active,
+.np-conv-qual-btn.is-active {
+  background: transparent !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+}
+
+.np-conv-glider {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.18);
+  z-index: 0;
+}
+
+.np-conv-pill-txt {
+  position: relative;
+  z-index: 1;
+}
+
+.np-conv-bg-btn.is-active {
+  background: rgba(255, 255, 255, 0.18) !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
+  color: #ffffff !important;
+}
+
+
+/* ============================================================================
+   AUTO-HIDE VIDEO HUD + DRAGGABLE SCRUB + INLINE CROP + OVERWRITE/REVERT
+   ============================================================================ */
+
+.np-conv-overlay-top,
+.np-conv-vid-bar {
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.np-conv-overlay-top.is-hidden {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+
+.np-conv-vid-bar.is-hidden {
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+}
+
+.np-conv-vid-track {
+  position: relative;
+  transition: height 0.12s ease;
+}
+
+.np-conv-vid-track:hover,
+.np-conv-vid-track.is-dragging {
+  height: 5px;
+}
+
+.np-conv-icon-btn.is-active {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffffff;
+}
+
+.np-conv-crop-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.np-conv-img-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.np-conv-run-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.np-conv-run-row .np-conv-run-btn {
+  flex: 1;
+}
+
+.np-conv-sub-btn {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.np-conv-sub-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.np-conv-sub-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+
+/* Always-Visible Action Bar Under Convert Preview */
+.np-conv-preview-stage {
+  height: 126px !important;
+}
+
+.np-conv-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.np-conv-action-pill {
+  flex: 1;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 10.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.np-conv-action-pill:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.np-conv-action-pill.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+
+/* Fit CropZoomStage cleanly inside Notch Convert when convCropOpen is true */
+.np-conv-crop-wrap {
+  justify-content: space-between;
+  padding: 2px 0 6px;
+}
+
+.np-conv-crop-wrap .shelf-crop-stage,
+.np-conv-crop-wrap .crop-stage {
+  max-height: 215px;
+}
+
+
+/* Tighter Hub Padding + Full Unclipped CropZoomStage */
+.ios-launcher-hub {
+  padding: 10px 14px 8px !important;
+}
+
+.np-conv-crop-wrap .shelf-crop-editor {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.np-conv-crop-wrap .shelf-crop-viewport {
+  flex: 1;
+  min-height: 0;
+  height: auto !important;
+  max-height: 196px;
+}
+
+.np-conv-crop-wrap .shelf-crop-bottom {
+  flex-shrink: 0;
+}
+
+
+/* ============================================================================
+   IDLE 3-BUTTON PLAYER + LIVE WEATHER MINI-CARD + FULL WEATHER SCRIM
+   ============================================================================ */
+
+.np-player__btn.is-dim {
+  opacity: 0.42;
+}
+
+.np-player__btn.is-dim:hover {
+  opacity: 0.85;
+}
+
+.np-weather-live-card {
+  position: relative;
+  width: 100%;
+  height: 36px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(20, 26, 40, 0.65);
+  padding: 0 9px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.14s ease;
+}
+
+.np-weather-live-card:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  transform: translateY(-0.5px);
+}
+
+.np-weather-live-card__bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.np-weather-live-card__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(10, 14, 24, 0.48) 0%, rgba(10, 14, 24, 0.28) 100%);
+}
+
+.np-weather-live-card__content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.np-weather-live-card__left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.np-weather-live-card__temp {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.np-weather-live-card__right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.np-weather-live-card__cond {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+}
+
+.np-weather-live-card__city {
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  line-height: 1.1;
+}
+
+/* Full Weather View Readability Scrim (over bright clouds) */
+.weather-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 14, 24, 0.42) 0%,
+    rgba(10, 14, 24, 0.14) 46%,
+    rgba(10, 14, 24, 0.44) 100%
+  );
+}
+
+.weather-surface > *:not(.weather-atmosphere) {
+  position: relative;
+  z-index: 2;
+}
+
+.weather-surface__hero-text,
+.weather-surface__condition-text,
+.weather-surface__hilo-text,
+.weather-surface__forecast-subtitle {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.38);
+}
+
+.weather-surface__tabs,
+.weather-surface__inline-metrics {
+  background: rgba(12, 16, 28, 0.28) !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+
+/* Option A: 500x200 Home with 68px Live Weather Card + 2 Alarms/Tasks Chips */
+.np-home-divider {
+  height: 92px;
+}
+
+.np-glance {
+  height: 100px;
+  gap: 7px;
+  justify-content: space-between;
+}
+
+.np-weather-live-card {
+  height: 67px;
+  border-radius: 12px;
+  padding: 8px 11px;
+  align-items: center;
+}
+
+.np-weather-live-card__temp {
+  font-size: 21px;
+  letter-spacing: -0.03em;
+}
+
+.np-weather-live-card__cond {
+  font-size: 11px;
+  max-width: 108px;
+}
+
+.np-weather-live-card__city {
+  font-size: 9.5px;
+  margin-top: 2px;
+}
+
+.np-glance-chips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+}
+
+.np-glance-chip-btn {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.045);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.np-glance-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+
+/* Concentric 26px Outer Radius (14px Inner + 12px Padding) + 84px Full Weather Card + Top Chips */
+.ios-launcher-hub {
+  padding: 10px 12px 6px !important;
+}
+
+.np-top-bar {
+  margin-bottom: 6px;
+}
+
+.np-home-divider {
+  height: 76px;
+}
+
+.np-glance {
+  height: 84px;
+  justify-content: center;
+}
+
+.np-weather-live-card {
+  height: 84px;
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.np-weather-live-card__temp {
+  font-size: 23px;
+}
+
+.np-top-chip-btn {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.055);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 10px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.np-top-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+
+/* Transparent AirPlay Icon (Hover Only) + Auto-Sizing Inner Page Containers */
+.np-player__output {
+  background: transparent !important;
+}
+
+.np-player__output:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
+.np-carousel-page {
+  justify-content: flex-start !important;
+}
+
+.np-shelf-col,
+.np-tasks-page,
+.np-translate-page,
+.np-conv-page,
+.np-share-page,
+.np-dl-page {
+  height: auto !important;
+  max-height: 250px;
+}
+
+.np-shelf-grid {
+  max-height: 185px;
+}
+
+.np-tasks-list {
+  max-height: 165px;
+}
+
+
+/* ============================================================================
+   UNCLIPPED HOME SPLIT + 3-CARD VERTICAL SMART STACK WITH VERTICAL DOTS
+   ============================================================================ */
+
+.np-home-split {
+  padding: 4px 2px !important;
+}
+
+.np-glance--stack {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 6px;
+  height: 84px;
+}
+
+.np-stack-viewport {
+  flex: 1;
+  min-width: 0;
+  height: 84px;
+  border-radius: 14px;
+  overflow: hidden;
+  position: relative;
+}
+
+.np-stack-track {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  will-change: transform;
+}
+
+.np-stack-card {
+  width: 100%;
+  height: 84px !important;
+  flex-shrink: 0;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* Atmosphere Base Gradient inside Weather Mini-Card (reuses WeatherAtmosphere tokens) */
+.np-weather-live-card.weather-atmosphere--daylight.is-clear .weather-atmosphere__base-gradient {
+  background: linear-gradient(145deg, #2563eb 0%, #38bdf8 100%);
+}
+
+.np-weather-live-card.weather-atmosphere--daylight.is-cloudy .weather-atmosphere__base-gradient {
+  background: linear-gradient(145deg, #3b6998 0%, #7c9cb8 100%);
+}
+
+.np-weather-live-card.weather-atmosphere--daylight.is-rain .weather-atmosphere__base-gradient {
+  background: linear-gradient(145deg, #28354d 0%, #4b5e7a 100%);
+}
+
+.np-weather-live-card.weather-atmosphere--night .weather-atmosphere__base-gradient {
+  background: linear-gradient(145deg, #0b132b 0%, #1c2e5a 100%);
+}
+
+/* Stack 1: iOS Calendar & Alarms */
+.np-stack-cal {
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.np-stack-cal:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.np-stack-cal__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.np-stack-cal__month {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f87171;
+  letter-spacing: 0.05em;
+}
+
+.np-stack-cal__day {
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+}
+
+.np-stack-cal__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.np-stack-cal__val {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Stack 2: Tasks Rounded Progress Bar */
+.np-stack-tasks {
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.np-stack-tasks:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.np-stack-tasks__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.np-stack-tasks__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.np-stack-tasks__count {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #93c5fd;
+}
+
+.np-stack-tasks__bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.np-stack-tasks__fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #60a5fa, #93c5fd);
+  transition: width 0.3s ease;
+}
+
+.np-stack-tasks__sub {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+/* Vertical Smart Stack Dots */
+.np-stack-dots {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.np-stack-dot-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 3px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.np-stack-dot {
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  transition: height 0.2s ease, background 0.2s ease;
+}
+
+.np-stack-dot-btn:hover .np-stack-dot {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.np-stack-dot-btn.is-active .np-stack-dot {
+  height: 10px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+
+/* ============================================================================
+   UNCLIPPED HOME + 2-ROW WEATHER CARD + TASKS CIRCULAR RING
+   ============================================================================ */
+
+.np-home-split {
+  min-height: 94px;
+  padding: 5px 2px !important;
+}
+
+.np-player__art-btn,
+.np-stack-viewport,
+.np-stack-card {
+  box-sizing: border-box;
+}
+
+/* 2-Row Weather Mini-Card (No Overlap) */
+.np-weather-live-card__col {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.np-weather-live-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.np-weather-live-card__temp {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.np-weather-live-card__city {
+  font-size: 10px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 72px;
+}
+
+.np-weather-live-card__bottom {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.np-weather-live-card__cond {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.np-weather-live-card__hilo {
+  font-size: 9.5px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* Tasks Circular Progress Ring */
+.np-stack-tasks--ring {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 11px;
+  padding: 10px 12px;
+}
+
+.np-tasks-ring-wrap {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.np-tasks-ring-svg {
+  transform: rotate(-90deg);
+}
+
+.np-tasks-ring-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 4;
+}
+
+.np-tasks-ring-fg {
+  fill: none;
+  stroke: #60a5fa;
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.35s ease;
+}
+
+.np-tasks-ring-txt {
+  position: absolute;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.np-tasks-ring-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+}
+
+
+/* ============================================================================
+   FIX CLIPPING ON ALL PAGES + AIRPLAY HOVER + CRISP CALENDAR GLASS
+   ============================================================================ */
+
+.np-player__art-btn,
+.np-player__body,
+.np-glance--stack,
+.np-stack-viewport,
+.np-stack-card {
+  height: 82px !important;
+}
+
+.np-player__output:hover {
+  background: transparent !important;
+  color: #ffffff;
+  transform: scale(1.08);
+}
+
+.np-stack-cal {
+  background: rgba(14, 16, 22, 0.68) !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.np-stack-cal:hover {
+  background: rgba(22, 25, 34, 0.78) !important;
+}
+
+
+/* Stop ResizeObserver feedback loop on Home (.np-home-split must not flex-grow) */
+.np-home-split {
+  flex: 0 0 auto !important;
+  height: auto !important;
+}
+
+
+/* Match Image 2 AirPlay hover (exact color transition, no scale or background) */
+.np-player__output {
+  color: rgba(255, 255, 255, 0.56) !important;
+  background: transparent !important;
+}
+
+.np-player__output:hover {
+  color: #ffffff !important;
+  background: transparent !important;
+  transform: none !important;
+}
