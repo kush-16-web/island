@@ -176,13 +176,18 @@ public static class OsdHookNative {
 
     private const int WH_KEYBOARD_LL = 13;
     private const int WM_KEYDOWN = 0x0100;
+    private const int WM_KEYUP = 0x0101;
     private const int WM_SYSKEYDOWN = 0x0104;
+    private const int WM_SYSKEYUP = 0x0105;
     private const int VK_VOLUME_MUTE = 0xAD;
     private const int VK_VOLUME_DOWN = 0xAE;
     private const int VK_VOLUME_UP = 0xAF;
-    private const int VK_SHIFT = 0x10;
     private const int VK_CONTROL = 0x11;
+    private const int VK_LCONTROL = 0xA2;
+    private const int VK_RCONTROL = 0xA3;
     private const int VK_MENU = 0x12;
+    private const int VK_LMENU = 0xA4;
+    private const int VK_RMENU = 0xA5;
     private const int VK_UP = 0x26;
     private const int VK_DOWN = 0x28;
 
@@ -207,44 +212,49 @@ public static class OsdHookNative {
     [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr GetModuleHandle(string lpModuleName);
 
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int vKey);
-
     private static LowLevelKeyboardProc _procDelegate;
     private static IntPtr _hookId = IntPtr.Zero;
     private static DateTime _lastBoundaryUtc = DateTime.MinValue;
+    private static bool _altDown = false;
+    private static bool _ctrlDown = false;
 
     private static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
-        if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN)) {
-            int vk = Marshal.ReadInt32(lParam);
+        if (nCode >= 0) {
+            bool isDown = (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN);
+            bool isUp = (wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP);
+            if (isDown || isUp) {
+                int vk = Marshal.ReadInt32(lParam);
+                if (vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) {
+                    _altDown = isDown;
+                } else if (vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL) {
+                    _ctrlDown = isDown;
+                }
 
-            if (vk == VK_VOLUME_UP) {
-                CoreAudioReader.AdjustScalar(0.02f);
-                EmitBoundaryIfAtEdge(true);
-                return (IntPtr)1;
-            }
-            if (vk == VK_VOLUME_DOWN) {
-                CoreAudioReader.AdjustScalar(-0.02f);
-                EmitBoundaryIfAtEdge(false);
-                return (IntPtr)1;
-            }
-            if (vk == VK_VOLUME_MUTE) {
-                CoreAudioReader.ToggleMute();
-                return (IntPtr)1;
-            }
-
-            if (vk == VK_UP || vk == VK_DOWN) {
-                bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-                bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
-                bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-                if (ctrl && alt && !shift) {
-                    int delta = vk == VK_UP ? 5 : -5;
-                    int newVal = WmiBrightnessHelper.AdjustBrightness(delta);
-                    if (newVal >= 0) {
-                        Console.Out.WriteLine("{\"type\":\"brightness\",\"value\":" + newVal + ",\"delta\":" + delta + ",\"muted\":false}");
-                        Console.Out.Flush();
+                if (isDown) {
+                    if (vk == VK_VOLUME_UP) {
+                        CoreAudioReader.AdjustScalar(0.02f);
+                        EmitBoundaryIfAtEdge(true);
+                        return (IntPtr)1;
                     }
-                    return (IntPtr)1;
+                    if (vk == VK_VOLUME_DOWN) {
+                        CoreAudioReader.AdjustScalar(-0.02f);
+                        EmitBoundaryIfAtEdge(false);
+                        return (IntPtr)1;
+                    }
+                    if (vk == VK_VOLUME_MUTE) {
+                        CoreAudioReader.ToggleMute();
+                        return (IntPtr)1;
+                    }
+
+                    if ((vk == VK_UP || vk == VK_DOWN) && _altDown && !_ctrlDown) {
+                        int delta = vk == VK_UP ? 5 : -5;
+                        int newVal = WmiBrightnessHelper.AdjustBrightness(delta);
+                        if (newVal >= 0) {
+                            Console.Out.WriteLine("{\"type\":\"brightness\",\"value\":" + newVal + ",\"delta\":" + delta + ",\"muted\":false}");
+                            Console.Out.Flush();
+                        }
+                        return (IntPtr)1;
+                    }
                 }
             }
         }
