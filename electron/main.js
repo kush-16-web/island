@@ -1558,6 +1558,7 @@ function wireIpc() {
     // Real Windows System Controls (Wi-Fi, Bluetooth, Brightness, Master Volume)
     const systemControls = new SystemControlsService();
     systemControls.getStatus().catch(() => {});
+    osdMonitor.restoreOsdSync();
     osdMonitor.start((payload) => send('island:osd-update', payload));
     handle('sys:get-status', () => systemControls.getStatus());
     handle('sys:set-brightness', (val) => systemControls.setBrightness(val));
@@ -2113,6 +2114,7 @@ function wireIpc() {
     // Windows Power & Battery Listener (Charging & Low Battery <= 20% / <= 10%)
     let warned20 = false;
     let warned10 = false;
+    let lastKnownPower = null;
     const readBatteryInfo = () => new Promise((resolve) => {
       if (process.platform !== 'win32') return resolve(null);
       const { execFile } = require('child_process');
@@ -2124,9 +2126,10 @@ function wireIpc() {
           const pct = Number(d?.EstimatedChargeRemaining);
           const status = Number(d?.BatteryStatus);
           if (!Number.isFinite(pct)) return resolve(null);
-          // BatteryStatus 2 = AC / charging
           const onBattery = status !== 2 && powerMonitor.isOnBatteryPower();
-          resolve({ percent: Math.max(0, Math.min(100, Math.round(pct))), onBattery, isCharging: !onBattery });
+          const info = { percent: Math.max(0, Math.min(100, Math.round(pct))), onBattery, isCharging: !onBattery };
+          lastKnownPower = info;
+          resolve(info);
         } catch {
           resolve(null);
         }
@@ -2154,19 +2157,24 @@ function wireIpc() {
       }
     };
 
-    powerMonitor.on('on-ac', async () => {
-      const info = await readBatteryInfo();
-      const percent = info?.percent ?? 100;
-      if (percent > 20) warned20 = false;
-      if (percent > 10) warned10 = false;
-      send('island:power-event', { type: 'charging', percent, isCharging: true });
+    powerMonitor.on('on-ac', () => {
+      const cachedPct = lastKnownPower?.percent ?? null;
+      if (cachedPct != null && cachedPct > 20) warned20 = false;
+      if (cachedPct != null && cachedPct > 10) warned10 = false;
+      // Emit immediately with cached percent (or null so renderer uses live navigator.getBattery)
+      send('island:power-event', { type: 'charging', percent: cachedPct, isCharging: true });
+      readBatteryInfo().then((info) => {
+        if (info) send('island:power-event', { type: 'power-status', isCharging: true, percent: info.percent });
+      });
     });
 
-    powerMonitor.on('on-battery', async () => {
-      const info = await readBatteryInfo();
-      send('island:power-event', { type: 'power-status', isCharging: false, percent: info?.percent ?? 100 });
+    powerMonitor.on('on-battery', () => {
+      send('island:power-event', { type: 'power-status', isCharging: false, percent: lastKnownPower?.percent ?? null });
       checkBatteryThresholds();
     });
+
+    // Warm battery cache once on startup
+    readBatteryInfo();
 
     const batteryPoll = setInterval(checkBatteryThresholds, 30000);
     app.on('will-quit', () => clearInterval(batteryPoll));

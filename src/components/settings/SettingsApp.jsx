@@ -158,6 +158,7 @@ export default function SettingsApp() {
       return {
         muted: localStorage.getItem('island:power-sound-muted') === 'true',
         showOsdPercent: localStorage.getItem('island:show-osd-percent') === 'true',
+        showBatteryPercent: localStorage.getItem('island:show-battery-percent') !== 'false',
         chargingUrl: localStorage.getItem('island:power-sound-charging-url') || '',
         chargingName: localStorage.getItem('island:power-sound-charging-name') || 'Default Chime',
         lowUrl: localStorage.getItem('island:power-sound-low-url') || '',
@@ -967,6 +968,31 @@ export default function SettingsApp() {
                         role="switch"
                         aria-checked={powerSounds.showOsdPercent}
                         aria-label="Show Volume and Brightness Percentage"
+                      >
+                        <span className="settings-toggle__thumb" />
+                      </button>
+                    </div>
+
+                    <div className="settings-item-row">
+                      <div className="settings-item-row__text">
+                        <span className="settings-item-row__label">Show Battery Percentage</span>
+                        <span className="settings-item-row__sub">Display battery % inside the resting Notch battery icon</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={`settings-toggle${powerSounds.showBatteryPercent ? ' is-on' : ''}`}
+                        onClick={() => {
+                          const nextVal = !powerSounds.showBatteryPercent;
+                          setPowerSounds((p) => ({ ...p, showBatteryPercent: nextVal }));
+                          try {
+                            localStorage.setItem('island:show-battery-percent', String(nextVal));
+                            window.dispatchEvent(new CustomEvent('island:osd-prefs-changed'));
+                          } catch {}
+                          flashSaved();
+                        }}
+                        role="switch"
+                        aria-checked={powerSounds.showBatteryPercent}
+                        aria-label="Show Battery Percentage"
                       >
                         <span className="settings-toggle__thumb" />
                       </button>

@@ -1,3 +1,4 @@
+param([int]$ParentPid = 0)
 $ErrorActionPreference = 'SilentlyContinue'
 
 $code = @'
@@ -54,11 +55,11 @@ public static class OsdHookNative {
     [DllImport("user32.dll")]
     private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
 
+    [DllImport("user32.dll")]
+    private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
+
     [DllImport("gdi32.dll")]
     private static extern IntPtr CreateRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
@@ -108,9 +109,10 @@ public static class OsdHookNative {
     private static void SuppressWindow(IntPtr hwnd) {
         if (!IsTargetOsdWindow(hwnd)) return;
 
-        int cloak = 1;
-        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref cloak, Marshal.SizeOf(typeof(int)));
-        ShowWindow(hwnd, 0);
+        IntPtr emptyRgn = CreateRectRgn(0, 0, 0, 0);
+        if (emptyRgn != IntPtr.Zero) {
+            SetWindowRgn(hwnd, emptyRgn, true);
+        }
 
         lock (_lock) {
             _suppressed.Add(hwnd);
@@ -131,26 +133,53 @@ public static class OsdHookNative {
         }, IntPtr.Zero);
     }
 
-    public static void StartHookLoop() {
+    public static void StartParentWatchdog(int parentPid) {
+        if (parentPid <= 0) return;
+        var t = new System.Threading.Thread(() => {
+            try {
+                var parent = Process.GetProcessById(parentPid);
+                parent.WaitForExit();
+            } catch {}
+            RestoreAndUnhook();
+            Environment.Exit(0);
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+
+    public static void StartHookLoop(int parentPid) {
         _procDelegate = new WinEventDelegate(WinEventCallback);
         _hookCreate = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE, IntPtr.Zero, _procDelegate, 0, 0, WINEVENT_OUTOFCONTEXT);
         _hookShow = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, _procDelegate, 0, 0, WINEVENT_OUTOFCONTEXT);
         _hookLoc = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, IntPtr.Zero, _procDelegate, 0, 0, WINEVENT_OUTOFCONTEXT);
         SweepExisting();
+        StartParentWatchdog(parentPid);
         AppDomain.CurrentDomain.ProcessExit += (s, e) => RestoreAndUnhook();
         Application.Run();
+    }
+
+    public static void ExitLoop() {
+        RestoreAndUnhook();
+        try { Application.Exit(); } catch {}
     }
 
     public static void RestoreAndUnhook() {
         if (_hookCreate != IntPtr.Zero) { UnhookWinEvent(_hookCreate); _hookCreate = IntPtr.Zero; }
         if (_hookShow != IntPtr.Zero) { UnhookWinEvent(_hookShow); _hookShow = IntPtr.Zero; }
         if (_hookLoc != IntPtr.Zero) { UnhookWinEvent(_hookLoc); _hookLoc = IntPtr.Zero; }
+        try {
+            EnumWindows((hWnd, lParam) => {
+                if (IsTargetOsdWindow(hWnd)) {
+                    lock (_lock) { _suppressed.Add(hWnd); }
+                }
+                return true;
+            }, IntPtr.Zero);
+        } catch {}
         lock (_lock) {
             foreach (var h in _suppressed) {
                 try {
-                    int uncloak = 0;
-                    DwmSetWindowAttribute(h, DWMWA_CLOAK, ref uncloak, Marshal.SizeOf(typeof(int)));
-                    ShowWindow(h, 5);
+                    SetWindowRgn(h, IntPtr.Zero, true);
+                    RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, 0x0485);
                 } catch {}
             }
             _suppressed.Clear();
@@ -228,6 +257,7 @@ public static class CoreAudioReader {
 Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition $code -Language CSharp | Out-Null
 
 $bgScript = {
+    param([int]$WatchPid)
     $lastVol = -1
     $lastMuted = $false
     $lastBri = -1
@@ -251,6 +281,14 @@ $bgScript = {
     $lastBri = Get-Brightness
 
     while ($true) {
+        if ($WatchPid -gt 0) {
+            try {
+                $null = [System.Diagnostics.Process]::GetProcessById($WatchPid)
+            } catch {
+                [OsdHookNative]::ExitLoop()
+                break
+            }
+        }
         $nowDt = [DateTime]::UtcNow
         $triggered = $false
 
@@ -320,12 +358,28 @@ $bgScript = {
     }
 }
 
-$psWorker = [PowerShell]::Create().AddScript($bgScript)
+$psWorker = [PowerShell]::Create().AddScript($bgScript).AddArgument($ParentPid)
 $psWorker.BeginInvoke() | Out-Null
 
+$stdinWorker = [PowerShell]::Create().AddScript({
+    try {
+        while ($true) {
+            $line = [Console]::In.ReadLine()
+            if ($null -eq $line -or $line.Trim() -eq 'quit') {
+                [OsdHookNative]::ExitLoop()
+                break
+            }
+        }
+    } catch {
+        [OsdHookNative]::ExitLoop()
+    }
+})
+$stdinWorker.BeginInvoke() | Out-Null
+
 try {
-    [OsdHookNative]::StartHookLoop()
+    [OsdHookNative]::StartHookLoop($ParentPid)
 } finally {
     try { $psWorker.Dispose() } catch {}
+    try { $stdinWorker.Dispose() } catch {}
     [OsdHookNative]::RestoreAndUnhook()
 }

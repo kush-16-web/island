@@ -23729,6 +23729,43 @@ button:hover .lucide-icon--bell {
   font-variant-numeric: tabular-nums;
 }
 
+.power-pill--low {
+  padding: 0 14px;
+}
+
+.power-pill__low-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.power-pill__sub {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.52);
+  line-height: 1.1;
+}
+
+.power-pill__low-halo {
+  position: relative;
+  width: 44px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 69, 58, 0.16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.power-pill__low-ring {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 69, 58, 0.55);
+  pointer-events: none;
+}
+
 .power-pill__ring-wrap {
   position: relative;
   width: 22px;

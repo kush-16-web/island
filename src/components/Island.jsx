@@ -158,56 +158,51 @@ function CompactVoiceView({ voice, width }) {
   );
 }
 
-function IosBatteryCapsule({ percent = 100, color = '#30D158', charging = false, size = 'lg', animateFromZero = false }) {
+function IosBatteryCapsule({ percent = 100, color = '#30D158', trackColor = 'rgba(48, 209, 88, 0.28)', charging = false, size = 'lg', animateFromZero = false }) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
   const isSm = size === 'sm';
   const w = isSm ? 18 : 28;
-  const h = isSm ? 9 : 14;
+  const h = isSm ? 9 : 13;
   const rx = isSm ? 2.5 : 4;
-  const strokeW = isSm ? 1 : 1.5;
   const nubW = isSm ? 1.5 : 2;
   const nubH = isSm ? 4 : 5;
-  const pad = isSm ? 1.6 : 2.4;
-  const maxFillW = Math.max(0, w - pad * 2);
-  const targetW = (maxFillW * pct) / 100;
+  const clipId = `ios-bat-clip-${size}-${charging ? 'c' : 'b'}`;
+  const targetW = (w * pct) / 100;
 
   return (
     <span className={`ios-bat-cap${isSm ? ' is-sm' : ''}`} style={{ width: w + nubW + 2, height: h }}>
       <svg width={w + nubW + 2} height={h} viewBox={`0 0 ${w + nubW + 2} ${h}`} style={{ display: 'block' }}>
+        <defs>
+          <clipPath id={clipId}>
+            <rect x="0" y="0" width={w} height={h} rx={rx} />
+          </clipPath>
+        </defs>
+        <rect x="0" y="0" width={w} height={h} rx={rx} fill={trackColor} />
+        <g clipPath={`url(#${clipId})`}>
+          <motion.rect
+            x="0"
+            y="0"
+            height={h}
+            fill={color}
+            initial={animateFromZero ? { width: 0 } : false}
+            animate={{ width: targetW }}
+            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          />
+        </g>
         <rect
-          x={strokeW / 2}
-          y={strokeW / 2}
-          width={w - strokeW}
-          height={h - strokeW}
-          rx={rx}
-          fill="none"
-          stroke="rgba(255, 255, 255, 0.38)"
-          strokeWidth={strokeW}
-        />
-        <rect
-          x={w + 0.5}
+          x={w + 1}
           y={(h - nubH) / 2}
           width={nubW}
           height={nubH}
           rx={0.8}
-          fill="rgba(255, 255, 255, 0.42)"
-        />
-        <motion.rect
-          x={pad}
-          y={pad}
-          height={h - pad * 2}
-          rx={isSm ? 1.2 : 2}
-          fill={color}
-          initial={animateFromZero ? { width: 0 } : false}
-          animate={{ width: targetW }}
-          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          fill={trackColor}
         />
       </svg>
-      {charging && (
+      {charging && isSm && (
         <span className="ios-bat-bolt-wrap" aria-hidden="true">
           <motion.svg
-            width={isSm ? 7 : 10}
-            height={isSm ? 7 : 10}
+            width={7}
+            height={7}
             viewBox="0 0 24 24"
             fill="#ffffff"
             initial={{ scale: 0.4, opacity: 0 }}
@@ -226,32 +221,54 @@ function PowerPillView({ power, width }) {
   if (!power) return null;
   const isCharging = power.type === 'charging';
   const pct = Math.max(0, Math.min(100, Math.round(Number(power.percent) || 0)));
-  const lowColor = power.level === 'critical' || pct <= 10 ? '#FF453A' : '#FF9F0A';
+  const lowColor = power.level === 'critical' || pct <= 10 ? '#FF453A' : '#FF5A4E';
+  const lowTrack = 'rgba(255, 69, 58, 0.3)';
+
+  if (isCharging) {
+    return (
+      <View w={width} h={36} className="power-pill">
+        <div className="power-pill__inner">
+          <span className="power-pill__label">Charging</span>
+          <div className="power-pill__right">
+            <span className="power-pill__pct" style={{ color: '#30D158' }}>
+              {pct}%
+            </span>
+            <IosBatteryCapsule
+              percent={pct}
+              color="#30D158"
+              trackColor="rgba(48, 209, 88, 0.28)"
+              size="lg"
+              animateFromZero
+            />
+          </div>
+        </div>
+      </View>
+    );
+  }
 
   return (
-    <View w={width} h={36} className="power-pill">
+    <View w={width} h={50} className="power-pill power-pill--low">
       <motion.div
         key={`power-${power.seq}`}
         className="power-pill__inner"
-        animate={!isCharging ? { x: [0, -4, 4, -2, 2, 0] } : { x: 0 }}
+        animate={{ x: [0, -4, 4, -2, 2, 0] }}
         transition={{ duration: 0.36, ease: 'easeOut' }}
       >
-        <span className="power-pill__label">
-          {isCharging ? 'Charging' : 'Low Battery'}
-        </span>
-        <div className="power-pill__right">
-          <span
-            className="power-pill__pct"
-            style={{ color: isCharging ? '#30D158' : lowColor }}
-          >
-            {pct}%
-          </span>
+        <div className="power-pill__low-text">
+          <span className="power-pill__label">{pct}% Battery</span>
+          <span className="power-pill__sub">Plug in charger</span>
+        </div>
+        <div className="power-pill__low-halo">
+          <motion.span
+            className="power-pill__low-ring"
+            animate={{ scale: [0.85, 1.15, 0.85], opacity: [0.45, 0.12, 0.45] }}
+            transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+          />
           <IosBatteryCapsule
             percent={pct}
-            color={isCharging ? '#30D158' : lowColor}
-            charging={isCharging}
+            color={lowColor}
+            trackColor={lowTrack}
             size="lg"
-            animateFromZero={isCharging}
           />
         </div>
       </motion.div>
@@ -879,32 +896,38 @@ export default function Island() {
   const powerTimerRef = useRef(null);
   const powerSeqRef = useRef(0);
   const [powerStatus, setPowerStatus] = useState({ isCharging: false, percent: 100 });
+  const lastChargingTriggerRef = useRef(0);
   const [showOsdPercent, setShowOsdPercent] = useState(() => {
     try { return localStorage.getItem('island:show-osd-percent') === 'true'; } catch { return false; }
   });
 
   useEffect(() => {
-    const onOsdPref = () => {
-      try { setShowOsdPercent(localStorage.getItem('island:show-osd-percent') === 'true'); } catch {}
+    let batRef = null;
+    const resolvePct = (rawPct) => {
+      if (typeof rawPct === 'number' && Number.isFinite(rawPct)) return rawPct;
+      if (batRef && typeof batRef.level === 'number') return Math.round(batRef.level * 100);
+      if (typeof battery?.level === 'number') return Math.round(battery.level);
+      return 100;
     };
-    window.addEventListener('island:osd-prefs-changed', onOsdPref);
-    window.island?.power?.getStatus?.().then((st) => {
-      if (st && typeof st.isCharging === 'boolean') {
-        setPowerStatus({ isCharging: st.isCharging, percent: st.percent ?? 100 });
-      }
-    }).catch(() => {});
-    const unsub = window.island?.power?.onEvent?.((evt) => {
+
+    const triggerPowerHud = (evt) => {
       if (!evt) return;
+      const pct = resolvePct(evt.percent);
       if (typeof evt.isCharging === 'boolean') {
-        setPowerStatus({ isCharging: evt.isCharging, percent: evt.percent ?? 100 });
+        setPowerStatus({ isCharging: evt.isCharging, percent: pct });
       } else if (evt.type === 'charging') {
-        setPowerStatus({ isCharging: true, percent: evt.percent ?? 100 });
+        setPowerStatus({ isCharging: true, percent: pct });
       } else if (evt.type === 'low-battery') {
-        setPowerStatus({ isCharging: false, percent: evt.percent ?? 20 });
+        setPowerStatus({ isCharging: false, percent: pct });
       }
       if (evt.type !== 'charging' && evt.type !== 'low-battery') return;
+      if (evt.type === 'charging') {
+        const nowTs = Date.now();
+        if (nowTs - lastChargingTriggerRef.current < 2500) return;
+        lastChargingTriggerRef.current = nowTs;
+      }
       powerSeqRef.current += 1;
-      setPowerHud({ ...evt, seq: powerSeqRef.current });
+      setPowerHud({ ...evt, percent: pct, seq: powerSeqRef.current });
       try {
         const muted = localStorage.getItem('island:power-sound-muted') === 'true';
         const customUrl = evt.type === 'charging'
@@ -916,9 +939,42 @@ export default function Island() {
       powerTimerRef.current = setTimeout(() => {
         setPowerHud(null);
       }, evt.type === 'charging' ? 2500 : 3500);
-    });
+    };
+
+    const onOsdPref = () => {
+      try { setShowOsdPercent(localStorage.getItem('island:show-osd-percent') === 'true'); } catch {}
+    };
+    window.addEventListener('island:osd-prefs-changed', onOsdPref);
+
+    let hasBattery = false;
+    window.island?.power?.getStatus?.().then((st) => {
+      if (st && typeof st.isCharging === 'boolean') {
+        hasBattery = true;
+        setPowerStatus({ isCharging: st.isCharging, percent: st.percent ?? resolvePct(null) });
+      }
+    }).catch(() => {});
+
+    // Instant in-process Chromium Battery API listener (guarded so Desktop PCs with no battery never trigger)
+    const onBatChargingChange = () => {
+      if (!batRef || !hasBattery) return;
+      const pct = Math.round((batRef.level ?? 1) * 100);
+      if (batRef.charging) {
+        triggerPowerHud({ type: 'charging', percent: pct, isCharging: true });
+      } else {
+        setPowerStatus({ isCharging: false, percent: pct });
+      }
+    };
+    if (typeof navigator !== 'undefined' && navigator.getBattery) {
+      navigator.getBattery().then((b) => {
+        batRef = b;
+        b.addEventListener('chargingchange', onBatChargingChange);
+      }).catch(() => {});
+    }
+
+    const unsub = window.island?.power?.onEvent?.(triggerPowerHud);
     return () => {
       window.removeEventListener('island:osd-prefs-changed', onOsdPref);
+      if (batRef) batRef.removeEventListener('chargingchange', onBatChargingChange);
       if (typeof unsub === 'function') unsub();
       if (powerTimerRef.current) clearTimeout(powerTimerRef.current);
     };
@@ -1348,7 +1404,7 @@ export default function Island() {
     mode,
     isPeeking,
     mediaTitle: media?.title || '',
-    timerLabel: nextTimer?.label || '',
+    timerLabel: mode === 'power' ? (powerHud?.type || 'charging') : (nextTimer?.label || ''),
     activityLabel: liveActivity?.label || '',
     tab,
     isLyricsFull,

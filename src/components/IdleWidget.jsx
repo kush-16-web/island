@@ -24,6 +24,18 @@ export function IdleWidget({
   activeTimer = null,
   compact = false,
 }) {
+  const [showBatteryPct, setShowBatteryPct] = React.useState(() => {
+    try { return localStorage.getItem('island:show-battery-percent') !== 'false'; } catch { return true; }
+  });
+
+  React.useEffect(() => {
+    const onPref = () => {
+      try { setShowBatteryPct(localStorage.getItem('island:show-battery-percent') !== 'false'); } catch {}
+    };
+    window.addEventListener('island:osd-prefs-changed', onPref);
+    return () => window.removeEventListener('island:osd-prefs-changed', onPref);
+  }, []);
+
   if (!type || type === 'none') return null;
 
   switch (type) {
@@ -75,33 +87,69 @@ export function IdleWidget({
       const level = Math.max(0, Math.min(100, Math.round(battery?.level ?? 85)));
       const isCharging = Boolean(battery?.charging);
       const isLow = level <= 20 && !isCharging;
+      const fillCol = isCharging ? '#30D158' : isLow ? '#FF453A' : '#ffffff';
+      const trackCol = isCharging ? 'rgba(48, 209, 88, 0.28)' : isLow ? 'rgba(255, 69, 58, 0.3)' : 'rgba(255, 255, 255, 0.22)';
+      const w = showBatteryPct ? 26 : 20;
+      const h = showBatteryPct ? 12 : 10;
+      const rx = showBatteryPct ? 3.5 : 3;
+      const fillW = (w * level) / 100;
+      const innerTextDark = level >= 45 || isCharging;
       return (
         <span
-          className={`idle-widget idle-widget--battery ios-battery ${isCharging ? 'ios-battery--charging' : ''} ${isLow ? 'ios-battery--low' : ''}`}
+          className="idle-widget idle-widget--battery"
+          style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}
           title={`Battery: ${level}%${isCharging ? ' (Charging)' : ''}`}
         >
-          <span className="ios-battery__capsule">
+          <svg width={w + 3} height={h} viewBox={`0 0 ${w + 3} ${h}`} style={{ display: 'block' }}>
+            <defs>
+              <clipPath id="idle-bat-clip">
+                <rect x="0" y="0" width={w} height={h} rx={rx} />
+              </clipPath>
+            </defs>
+            <rect x="0" y="0" width={w} height={h} rx={rx} fill={trackCol} />
+            <g clipPath="url(#idle-bat-clip)">
+              <rect x="0" y="0" width={fillW} height={h} fill={fillCol} />
+            </g>
+            <rect x={w + 0.8} y={showBatteryPct ? 3.8 : 3} width="1.5" height={showBatteryPct ? 4.4 : 4} rx="0.7" fill={trackCol} />
+            {!showBatteryPct && isCharging && (
+              <polygon
+                points="11.2 1.2 6.8 5.6 9.8 5.6 8.8 8.8 13.2 4.4 10.2 4.4"
+                fill="#ffffff"
+                stroke="#0b0b0e"
+                strokeWidth="1.4"
+                strokeLinejoin="round"
+                style={{ paintOrder: 'stroke' }}
+              />
+            )}
+          </svg>
+          {showBatteryPct && (
             <span
-              className="ios-battery__fill"
-              style={{ width: `${Math.max(4, level)}%` }}
-            />
-            <span className={`ios-battery__label ${level >= 45 || isCharging ? 'ios-battery__label--dark' : 'ios-battery__label--light'}`}>
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                width: w,
+                height: h,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 1,
+                fontSize: 8.5,
+                fontWeight: 800,
+                letterSpacing: '-0.02em',
+                fontVariantNumeric: 'tabular-nums',
+                color: innerTextDark ? '#0b0b0e' : '#ffffff',
+                pointerEvents: 'none',
+              }}
+            >
               {isCharging && (
-                <svg
-                  className="ios-battery__bolt"
-                  viewBox="0 0 10 14"
-                  width={5.5}
-                  height={8}
-                  fill="currentColor"
-                  aria-hidden="true"
-                >
+                <svg width="5.5" height="7.5" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true">
                   <path d="M5.5 0L0 7.5H4L3 14L10 5.5H5.5L6.5 0H5.5Z" />
                 </svg>
               )}
               <span>{level}</span>
             </span>
-            <span className="ios-battery__cap" />
-          </span>
+          )}
         </span>
       );
     }
