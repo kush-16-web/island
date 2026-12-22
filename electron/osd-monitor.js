@@ -1,50 +1,7 @@
 'use strict';
 
-const { execFileSync, spawn } = require('child_process');
+const { spawn } = require('child_process');
 const path = require('path');
-
-const RESTORE_PS = `
-Add-Type -TypeDefinition '
-using System;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class OsdSweepRestore {
-  public delegate bool EnumProc(IntPtr h, IntPtr l);
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
-  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
-  [DllImport("user32.dll")] public static extern int SetWindowRgn(IntPtr h, IntPtr r, bool b);
-  [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr h, IntPtr u, IntPtr r, uint f);
-  public static void Run() {
-    EnumWindows((h, l) => {
-      var sb = new StringBuilder(128);
-      GetClassName(h, sb, sb.Capacity);
-      string cls = sb.ToString();
-      if (cls != "XamlExplorerHostIslandWindow" && cls != "NativeHWNDHost") return true;
-      if (cls == "XamlExplorerHostIslandWindow") {
-        var t = new StringBuilder(64);
-        GetWindowText(h, t, t.Capacity);
-        if (!string.IsNullOrEmpty(t.ToString())) return true;
-        RECT rc;
-        if (!GetWindowRect(h, out rc)) return true;
-        int w = rc.R - rc.L, ht = rc.B - rc.T;
-        if (w < 180 || w > 360 || ht < 40 || ht > 120) return true;
-        uint pid = 0; GetWindowThreadProcessId(h, out pid);
-        try { if (!Process.GetProcessById((int)pid).ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase)) return true; } catch { return true; }
-      }
-      SetWindowRgn(h, IntPtr.Zero, true);
-      RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, 0x0485);
-      return true;
-    }, IntPtr.Zero);
-  }
-}
-' -Language CSharp | Out-Null
-[OsdSweepRestore]::Run()
-`;
 
 class OsdMonitorService {
   constructor() {
@@ -53,17 +10,6 @@ class OsdMonitorService {
     this._buf = '';
     this._onUpdate = null;
     this._stopping = false;
-  }
-
-  restoreOsdSync() {
-    if (process.platform !== 'win32') return;
-    try {
-      execFileSync(
-        'powershell.exe',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', RESTORE_PS],
-        { windowsHide: true, timeout: 2500, stdio: 'ignore' }
-      );
-    } catch {}
   }
 
   start(onUpdate) {
@@ -119,7 +65,6 @@ class OsdMonitorService {
         } catch {}
       }, 600).unref?.();
     }
-    this.restoreOsdSync();
   }
 }
 

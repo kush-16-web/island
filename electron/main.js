@@ -1558,7 +1558,6 @@ function wireIpc() {
     // Real Windows System Controls (Wi-Fi, Bluetooth, Brightness, Master Volume)
     const systemControls = new SystemControlsService();
     systemControls.getStatus().catch(() => {});
-    osdMonitor.restoreOsdSync();
     osdMonitor.start((payload) => send('island:osd-update', payload));
     handle('sys:get-status', () => systemControls.getStatus());
     handle('sys:set-brightness', (val) => systemControls.setBrightness(val));

@@ -945,6 +945,7 @@ export default function Island() {
       try { setShowOsdPercent(localStorage.getItem('island:show-osd-percent') === 'true'); } catch {}
     };
     window.addEventListener('island:osd-prefs-changed', onOsdPref);
+    window.addEventListener('storage', onOsdPref);
 
     let hasBattery = false;
     window.island?.power?.getStatus?.().then((st) => {
@@ -974,6 +975,7 @@ export default function Island() {
     const unsub = window.island?.power?.onEvent?.(triggerPowerHud);
     return () => {
       window.removeEventListener('island:osd-prefs-changed', onOsdPref);
+      window.removeEventListener('storage', onOsdPref);
       if (batRef) batRef.removeEventListener('chargingchange', onBatChargingChange);
       if (typeof unsub === 'function') unsub();
       if (powerTimerRef.current) clearTimeout(powerTimerRef.current);

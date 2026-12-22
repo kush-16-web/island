@@ -33,7 +33,11 @@ export function IdleWidget({
       try { setShowBatteryPct(localStorage.getItem('island:show-battery-percent') !== 'false'); } catch {}
     };
     window.addEventListener('island:osd-prefs-changed', onPref);
-    return () => window.removeEventListener('island:osd-prefs-changed', onPref);
+    window.addEventListener('storage', onPref);
+    return () => {
+      window.removeEventListener('island:osd-prefs-changed', onPref);
+      window.removeEventListener('storage', onPref);
+    };
   }, []);
 
   if (!type || type === 'none') return null;

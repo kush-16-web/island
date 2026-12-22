@@ -270,7 +270,11 @@ export default function LauncherPanel({
       setStackPrefs(loadSmartStackPrefs());
     };
     window.addEventListener('island:layout-prefs-changed', onPrefsChanged);
-    return () => window.removeEventListener('island:layout-prefs-changed', onPrefsChanged);
+    window.addEventListener('storage', onPrefsChanged);
+    return () => {
+      window.removeEventListener('island:layout-prefs-changed', onPrefsChanged);
+      window.removeEventListener('storage', onPrefsChanged);
+    };
   }, []);
 
   const { weather, loading: weatherLoading } = useWeather();
