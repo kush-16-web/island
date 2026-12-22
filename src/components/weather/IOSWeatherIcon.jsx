@@ -88,16 +88,16 @@ export function IOSWeatherIcon({
 }
 
 // ============================================================================
-// 1. SUN (Apple / Windows 11 Volumetric Glowing 3D Orb)
+// 1. SUN (SF Symbol Multicolor: sun.max.fill)
 // ============================================================================
 export function SFSunIcon({ size = 24, monochrome = false, className = '', ...props }) {
   const gradId = `sf-sun-grad-${size}-${monochrome ? 'm' : 'c'}`;
-  const auraId = `sf-sun-aura-${size}-${monochrome ? 'm' : 'c'}`;
+  const rayColor = monochrome ? '#FFFFFF' : '#FFD60A';
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 48 48"
+      viewBox="0 0 24 24"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
@@ -105,54 +105,30 @@ export function SFSunIcon({ size = 24, monochrome = false, className = '', ...pr
       {...props}
     >
       <defs>
-        <radialGradient id={gradId} cx="36%" cy="32%" r="68%">
+        <linearGradient id={gradId} x1="7" y1="6" x2="17" y2="18" gradientUnits="userSpaceOnUse">
           {monochrome ? (
             <>
               <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="65%" stopColor="#F4F4F5" />
-              <stop offset="100%" stopColor="#D4D4D8" />
+              <stop offset="100%" stopColor="#E4E4E7" />
             </>
           ) : (
             <>
-              <stop offset="0%" stopColor="#FFF275" />
-              <stop offset="30%" stopColor="#FFAE19" />
-              <stop offset="70%" stopColor="#F97316" />
-              <stop offset="100%" stopColor="#EA580C" />
+              <stop offset="0%" stopColor="#FFE44D" />
+              <stop offset="100%" stopColor="#FFCC00" />
             </>
           )}
-        </radialGradient>
-        <radialGradient id={auraId} cx="50%" cy="50%" r="50%">
-          {monochrome ? (
-            <>
-              <stop offset="0%" stopColor="rgba(255, 255, 255, 0.25)" />
-              <stop offset="65%" stopColor="rgba(255, 255, 255, 0.08)" />
-              <stop offset="100%" stopColor="rgba(255, 255, 255, 0)" />
-            </>
-          ) : (
-            <>
-              <stop offset="0%" stopColor="rgba(249, 115, 22, 0.45)" />
-              <stop offset="65%" stopColor="rgba(249, 115, 22, 0.15)" />
-              <stop offset="100%" stopColor="rgba(249, 115, 22, 0)" />
-            </>
-          )}
-        </radialGradient>
+        </linearGradient>
       </defs>
-      {/* Soft atmospheric ambient glow */}
-      <circle cx="24" cy="24" r="21" fill={`url(#${auraId})`} />
-      {/* 3D Volumetric Sun Sphere */}
-      <circle cx="24" cy="24" r="14" fill={`url(#${gradId})`} />
-      {/* Subtle organic light sheen */}
-      <ellipse cx="20" cy="18" rx="6" ry="4" fill={monochrome ? 'rgba(255, 255, 255, 0.35)' : 'rgba(255, 255, 255, 0.28)'} transform="rotate(-20 20 18)" />
-      {/* Radiant Apple Ray Accents */}
-      <g stroke={monochrome ? '#FFFFFF' : '#FFAE19'} strokeWidth="2.2" strokeLinecap="round" opacity={monochrome ? '0.9' : '0.8'}>
-        <line x1="24" y1="3.5" x2="24" y2="6.5" />
-        <line x1="24" y1="41.5" x2="24" y2="44.5" />
-        <line x1="3.5" y1="24" x2="6.5" y2="24" />
-        <line x1="41.5" y1="24" x2="44.5" y2="24" />
-        <line x1="9.5" y1="9.5" x2="11.8" y2="11.8" />
-        <line x1="36.2" y1="36.2" x2="38.5" y2="38.5" />
-        <line x1="9.5" y1="38.5" x2="11.8" y2="36.2" />
-        <line x1="36.2" y1="11.8" x2="38.5" y2="9.5" />
+      <circle cx="12" cy="12" r="5" fill={`url(#${gradId})`} />
+      <g stroke={rayColor} strokeWidth="1.9" strokeLinecap="round">
+        <line x1="12" y1="2.2" x2="12" y2="4.2" />
+        <line x1="12" y1="19.8" x2="12" y2="21.8" />
+        <line x1="2.2" y1="12" x2="4.2" y2="12" />
+        <line x1="19.8" y1="12" x2="21.8" y2="12" />
+        <line x1="5.07" y1="5.07" x2="6.49" y2="6.49" />
+        <line x1="17.51" y1="17.51" x2="18.93" y2="18.93" />
+        <line x1="5.07" y1="18.93" x2="6.49" y2="17.51" />
+        <line x1="17.51" y1="6.49" x2="18.93" y2="5.07" />
       </g>
     </svg>
   );
@@ -194,15 +170,16 @@ export function SFMoonIcon({ size = 24, monochrome = false, className = '', ...p
 }
 
 // ============================================================================
-// 3. CLOUD SUN (SF Symbol: cloud.sun.fill)
+// 3. CLOUD SUN (SF Symbol Multicolor: cloud.sun.fill)
 // ============================================================================
 export function SFCloudSunIcon({ size = 24, monochrome = false, className = '', ...props }) {
   const gradId = `sf-cloud-sun-${size}-${monochrome ? 'm' : 'c'}`;
+  const rayColor = monochrome ? '#FFFFFF' : '#FFD60A';
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 48 48"
+      viewBox="0 0 24 24"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
@@ -210,34 +187,32 @@ export function SFCloudSunIcon({ size = 24, monochrome = false, className = '', 
       {...props}
     >
       <defs>
-        <radialGradient id={gradId} cx="36%" cy="32%" r="68%">
+        <linearGradient id={gradId} x1="12" y1="5" x2="19" y2="12" gradientUnits="userSpaceOnUse">
           {monochrome ? (
             <>
               <stop offset="0%" stopColor="#FFFFFF" />
-              <stop offset="100%" stopColor="#D4D4D8" />
+              <stop offset="100%" stopColor="#E4E4E7" />
             </>
           ) : (
             <>
-              <stop offset="0%" stopColor="#FFF275" />
-              <stop offset="30%" stopColor="#FFAE19" />
-              <stop offset="70%" stopColor="#F97316" />
-              <stop offset="100%" stopColor="#EA580C" />
+              <stop offset="0%" stopColor="#FFE44D" />
+              <stop offset="100%" stopColor="#FFCC00" />
             </>
           )}
-        </radialGradient>
+        </linearGradient>
       </defs>
-      {/* Sun Background */}
-      <circle cx="31" cy="17" r="8" fill={`url(#${gradId})`} />
-      <g stroke={monochrome ? '#FFFFFF' : '#FFAE19'} strokeWidth="2.2" strokeLinecap="round" opacity="0.85">
-        <line x1="31" y1="4.5" x2="31" y2="7.5" />
-        <line x1="39.8" y1="8.2" x2="37.6" y2="10.4" />
-        <line x1="43.5" y1="17" x2="40.5" y2="17" />
-        <line x1="22.2" y1="8.2" x2="24.4" y2="10.4" />
+      {/* Sun Behind Cloud */}
+      <circle cx="15.5" cy="8.5" r="3.6" fill={`url(#${gradId})`} />
+      <g stroke={rayColor} strokeWidth="1.6" strokeLinecap="round">
+        <line x1="15.5" y1="2.2" x2="15.5" y2="3.5" />
+        <line x1="21.8" y1="8.5" x2="20.5" y2="8.5" />
+        <line x1="20" y1="4" x2="19" y2="5" />
+        <line x1="11" y1="4" x2="12" y2="5" />
       </g>
-      {/* Front Cloud */}
+      {/* Front White Cloud */}
       <path
-        d="M16.5 38C12.9 38 10 35.1 10 31.5C10 28.2 12.4 25.4 15.6 25C16.5 20.5 20.4 17 25.2 17C30.7 17 35.3 21.3 35.6 26.8C38.6 27.3 41 29.9 41 33C41 36.3 38.3 39 35 39L16.5 38Z"
-        fill={monochrome ? 'rgba(255, 255, 255, 0.96)' : 'rgba(255, 255, 255, 0.92)'}
+        d="M7.5 19.5C5.29 19.5 3.5 17.71 3.5 15.5C3.5 13.48 5.01 11.81 6.97 11.55C7.54 8.95 9.85 7 12.6 7C15.79 7 18.38 9.52 18.5 12.68C20.21 13.05 21.5 14.57 21.5 16.4C21.5 18.39 19.89 20 17.9 20L7.5 19.5Z"
+        fill="rgba(255, 255, 255, 0.96)"
       />
     </svg>
   );

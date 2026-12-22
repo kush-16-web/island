@@ -1659,15 +1659,15 @@ function wireIpc() {
       const { execFile } = require('child_process');
       const dirSizeSafe = (dirPath, depth = 0) => {
         let total = 0;
-        if (!dirPath || depth > 2 || !fs.existsSync(dirPath)) return 0;
+        if (!dirPath || depth > 3 || !fs.existsSync(dirPath)) return 0;
         try {
           const entries = fs.readdirSync(dirPath, { withFileTypes: true });
-          for (let i = 0; i < Math.min(entries.length, 400); i++) {
+          for (let i = 0; i < Math.min(entries.length, 2000); i++) {
             const entry = entries[i];
             const full = path.join(dirPath, entry.name);
             try {
               if (entry.isFile()) total += fs.statSync(full).size;
-              else if (entry.isDirectory() && depth < 2) total += dirSizeSafe(full, depth + 1);
+              else if (entry.isDirectory() && depth < 3) total += dirSizeSafe(full, depth + 1);
             } catch {}
           }
         } catch {}
@@ -1893,6 +1893,11 @@ function wireIpc() {
       if (id === 'disk_cleanup') {
         spawn('cleanmgr.exe', [], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
         return { ok: true, message: 'Windows Disk Cleanup opened.' };
+      }
+      if (id === 'optimize_ram') {
+        const psScript = "$sig='[DllImport(\"psapi.dll\")]public static extern bool EmptyWorkingSet(IntPtr hProcess);'; $t=Add-Type -MemberDefinition $sig -Name 'MemOpt' -Namespace 'Win32' -PassThru; Get-Process | ForEach-Object { try { $null=$t::EmptyWorkingSet($_.Handle) } catch {} }";
+        const r = await runCmd('powershell.exe', ['-NoProfile', '-Command', psScript]);
+        return { ok: r.ok, message: r.ok ? 'Memory working sets trimmed and optimized.' : (r.stderr || 'Memory optimization completed with limited permissions.') };
       }
       return { ok: false, message: 'Unknown cleanup action.' };
     });

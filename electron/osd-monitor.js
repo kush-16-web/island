@@ -22,9 +22,14 @@ class OsdMonitorService {
       const proc = spawn(
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', this.scriptPath, '-ParentPid', String(process.pid)],
-        { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }
+        { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
       );
       this._buf = '';
+      proc.stderr.setEncoding('utf8');
+      proc.stderr.on('data', (errChunk) => {
+        const msg = String(errChunk || '').trim();
+        if (msg) console.error('[osd-monitor]', msg);
+      });
       proc.stdout.setEncoding('utf8');
       proc.stdout.on('data', (chunk) => {
         this._buf += chunk;

@@ -1032,6 +1032,29 @@
   width: 100vw;
   box-sizing: border-box;
   overflow: hidden;
+  background: #101013;
+  transition: background 0.35s ease;
+}
+
+.bento-settings .qg-titlebar {
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.bento-settings.is-dynamic .bento-sidebar {
+  background: color-mix(in srgb, var(--qg-album-color, #141416) 7%, rgba(16, 16, 20, 0.82));
+  backdrop-filter: blur(26px) saturate(150%);
+}
+
+.bento-settings.is-dynamic .bento-nav-btn.is-active {
+  background: color-mix(in srgb, var(--qg-album-color, #ffffff) 18%, rgba(255, 255, 255, 0.1));
+  border-color: color-mix(in srgb, var(--qg-album-color, #ffffff) 28%, rgba(255, 255, 255, 0.14));
+}
+
+.bento-settings.is-dynamic .bento-card {
+  background: color-mix(in srgb, var(--qg-album-color, #18181b) 5%, rgba(22, 22, 26, 0.84));
+  border-color: color-mix(in srgb, var(--qg-album-color, #ffffff) 14%, rgba(255, 255, 255, 0.08));
+  backdrop-filter: blur(18px);
 }
 
 .bento-shell {
@@ -1044,7 +1067,9 @@
 .bento-sidebar {
   width: 236px;
   flex-shrink: 0;
-  background: rgba(20, 20, 22, 0.92);
+  background: rgba(18, 18, 22, 0.72);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
@@ -1080,9 +1105,16 @@
   min-width: 0;
   border: none;
   outline: none;
+  box-shadow: none;
   background: transparent;
   color: #ffffff;
   font-size: 12px;
+}
+
+.bento-search-input:focus,
+.bento-search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .bento-search-kbd {
@@ -1268,7 +1300,7 @@
 }
 
 .bento-content {
-  max-width: 940px;
+  max-width: 1240px;
 }
 
 .bento-page-title {
@@ -1298,10 +1330,12 @@
 }
 
 .bento-card {
-  background: #18181b;
+  background: rgba(24, 24, 28, 0.66);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 14px;
-  overflow: hidden;
+  overflow: visible;
   transition: border-color 0.25s ease, background 0.25s ease;
 }
 
@@ -1431,6 +1465,7 @@
 }
 
 .bento-seg-btn {
+  position: relative;
   border: none;
   background: transparent;
   color: rgba(255, 255, 255, 0.65);
@@ -1442,9 +1477,21 @@
 }
 
 .bento-seg-btn.is-active {
-  background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
   font-weight: 600;
+}
+
+.bento-seg-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.16);
+  z-index: 0;
+}
+
+.bento-seg-lbl {
+  position: relative;
+  z-index: 1;
 }
 
 .bento-btn {
@@ -1468,6 +1515,17 @@
   color: #0b0b0e;
   border-color: #ffffff;
   font-weight: 600;
+}
+
+.bento-btn.is-primary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(255, 255, 255, 0.86);
+  color: #0b0b0e;
+}
+
+.bento-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .bento-select,
@@ -1516,4 +1574,328 @@
 
 .ios-green-switch.is-on .ios-green-switch__thumb {
   transform: translateX(16px);
+}
+
+/* ==========================================================================
+   Storage & Cleaner — Concept 1 (macOS Sequoia Hero + Flat Hairline Lists)
+   ========================================================================== */
+.bento-storage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bento-hero-storage {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bento-hero-storage__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bento-hero-storage__title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.bento-hero-storage__cap {
+  font-size: 13px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.bento-hero-storage__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bento-hero-bar {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  height: 18px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  padding: 2px;
+  gap: 2px;
+  box-sizing: border-box;
+}
+
+.bento-hero-bar.is-scanning::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.36) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: bentoScanSweep 0.9s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes bentoScanSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.bento-scan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bento-inline-pill.is-scanning {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.28);
+  background: rgba(96, 165, 250, 0.1);
+}
+
+.bento-scan-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #60a5fa;
+  animation: bentoPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes bentoPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+.bento-hairline-size.is-scanning-val {
+  animation: bentoPulse 0.8s ease-in-out infinite;
+}
+
+.bento-hero-bar__used {
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #3b82f6 0%, #60a5fa 60%, #e5e7eb 100%);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bento-hero-bar__junk {
+  height: 100%;
+  border-radius: 4px;
+  background: #FF9F0A;
+  color: #0b0b0e;
+  font-size: 10px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  white-space: nowrap;
+  min-width: fit-content;
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bento-hero-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bento-inline-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.72);
+  font-variant-numeric: tabular-nums;
+}
+
+.bento-inline-pill.is-clean {
+  color: #30D158;
+  border-color: rgba(48, 209, 88, 0.25);
+  background: rgba(48, 209, 88, 0.08);
+}
+
+.bento-inline-pill--action {
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.bento-inline-pill--action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.bento-inline-pill__dot {
+  opacity: 0.45;
+}
+
+.bento-inline-pill__cta {
+  color: #FF9F0A;
+  font-weight: 600;
+}
+
+.bento-card__head--flex {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+}
+
+.bento-hairline-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.bento-hairline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  transition: background 0.16s ease;
+}
+
+.bento-hairline-row:last-child {
+  border-bottom: none;
+}
+
+.bento-hairline-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.bento-hairline-row.is-muted {
+  opacity: 0.56;
+}
+
+.bento-hairline-row.is-muted:hover {
+  opacity: 0.9;
+}
+
+.bento-hairline-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bento-hairline-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bento-cleaner-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bento-cleaner-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bento-cleaner-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.46);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bento-cleaner-acts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.bento-hairline-size {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.bento-hairline-size.is-amber {
+  color: #FF9F0A;
+  font-weight: 600;
+}
+
+.bento-hairline-size.is-clean {
+  color: rgba(255, 255, 255, 0.36);
+}
+
+.bento-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.78);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.bento-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.bento-icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.bento-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bento-spin {
+  animation: bentoSpin 0.8s linear infinite;
+}
+
+@keyframes bentoSpin {
+  to { transform: rotate(360deg); }
+}
+
+.bento-cleaner-empty {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.bento-cleaner-msg {
+  margin: 0 14px 12px;
 }

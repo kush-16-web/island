@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
 import Titlebar from '../common/Titlebar';
+import { IosMenu } from '../ui/IosMenu';
 import { useThemeMode } from '../common/useThemeMode';
 import { useWindowState } from '../common/useWindowState';
 import { getIdleNotchPrefs, setIdleNotchPrefs, IDLE_PRESETS, IDLE_WIDGET_OPTIONS } from '../../lib/idle-prefs';
@@ -20,14 +22,44 @@ import { playPowerSound } from '../../lib/audio/power-chime';
 import '../common/quiet-glass.css';
 import './settings-window.css';
 
+const SidebarIcon = {
+  General: (p) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...p}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </svg>
+  ),
+  Notch: (p) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...p}>
+      <rect x="2" y="4" width="20" height="16" rx="3" />
+      <rect x="8" y="4" width="8" height="3.2" rx="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  ),
+  Battery: (p) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...p}>
+      <rect x="2" y="7" width="17" height="10" rx="2.5" />
+      <line x1="22" y1="10.5" x2="22" y2="13.5" />
+      <rect x="4.8" y="9.5" width="8" height="5" rx="1" fill="currentColor" stroke="none" />
+    </svg>
+  ),
+  Storage: (p) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" {...p}>
+      <rect x="3" y="4" width="18" height="16" rx="3" />
+      <line x1="3" y1="14" x2="21" y2="14" />
+      <circle cx="7.5" cy="17" r="1" fill="currentColor" stroke="none" />
+      <line x1="12" y1="17" x2="17" y2="17" />
+    </svg>
+  ),
+};
+
 const NAV_GROUPS = [
   {
     id: 'core',
     label: 'CORE',
     items: [
-      { id: 'general', label: 'General', icon: Icon.Home },
-      { id: 'notch', label: 'Notch & Widgets', icon: Icon.Sliders },
-      { id: 'battery', label: 'Battery & HUDs', icon: Icon.Zap || Icon.Sun },
+      { id: 'general', label: 'General', icon: SidebarIcon.General },
+      { id: 'notch', label: 'Notch & Widgets', icon: SidebarIcon.Notch },
+      { id: 'battery', label: 'Battery & HUDs', icon: SidebarIcon.Battery },
     ],
   },
   {
@@ -43,10 +75,37 @@ const NAV_GROUPS = [
     id: 'system',
     label: 'SYSTEM',
     items: [
-      { id: 'storage', label: 'Storage & Cleaner', icon: Icon.Layers },
+      { id: 'storage', label: 'Storage & Cleaner', icon: SidebarIcon.Storage },
     ],
   },
 ];
+
+function GlidingSeg({ value, options, onChange, layoutId }) {
+  return (
+    <div className="bento-seg">
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            className={`bento-seg-btn${active ? ' is-active' : ''}`}
+            onClick={() => onChange(opt.value)}
+          >
+            {active && (
+              <motion.span
+                layoutId={layoutId}
+                className="bento-seg-pill"
+                transition={{ type: 'spring', stiffness: 520, damping: 34 }}
+              />
+            )}
+            <span className="bento-seg-lbl">{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 const ALL_TABS = NAV_GROUPS.flatMap((g) => g.items.map((it) => ({ ...it, group: g.label })));
 
@@ -126,6 +185,8 @@ export default function SettingsApp() {
   const [cleanerScan, setCleanerScan] = useState({ loading: false, drives: [], ram: null, caches: {}, largeFiles: [] });
   const [cleanerBusyId, setCleanerBusyId] = useState(null);
   const [cleanerMsg, setCleanerMsg] = useState('');
+  const [cleanerFilter, setCleanerFilter] = useState('all');
+  const [openMenuId, setOpenMenuId] = useState(null);
   const [livePower, setLivePower] = useState({ percent: 85, isCharging: false });
 
   const [powerSounds, setPowerSounds] = useState(() => {
@@ -154,7 +215,7 @@ export default function SettingsApp() {
   const [groqKeyInput, setGroqKeyInput] = useState('');
   const [groqKeyFeedback, setGroqKeyFeedback] = useState(null);
 
-  const { appearanceMode, setAppearanceMode, accentColor } = useThemeMode();
+  const { appearanceMode, setAppearanceMode, accentColor, hasAlbumColor, windowStyle } = useThemeMode();
   const { isMaximized, isTransitioning, toggleMaximize } = useWindowState();
 
   const flashSaved = () => {
@@ -262,9 +323,14 @@ export default function SettingsApp() {
 
   const runCleanerScan = async () => {
     if (!window.island?.cleaner?.scan) return;
+    const startedAt = Date.now();
     setCleanerScan((prev) => ({ ...prev, loading: true }));
     try {
       const res = await window.island.cleaner.scan();
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 650) {
+        await new Promise((r) => setTimeout(r, 650 - elapsed));
+      }
       if (res?.ok) {
         setCleanerScan({
           loading: false,
@@ -396,7 +462,10 @@ export default function SettingsApp() {
   const rowHighlightClass = (id) => (highlightedId === id ? ' is-highlighted' : '');
 
   return (
-    <div className={`bento-settings qg-window${isMaximized ? ' is-maximized' : ''}${isTransitioning ? ' is-transitioning' : ''}`}>
+    <div
+      className={`bento-settings qg-window${hasAlbumColor ? ' is-dynamic' : ''}${isMaximized ? ' is-maximized' : ''}${isTransitioning ? ' is-transitioning' : ''}`}
+      style={windowStyle}
+    >
       <Titlebar
         title="Settings"
         subtitle={activeTabMeta.label}
@@ -555,18 +624,15 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Appearance Mode</span>
                             <span className="bento-row__sub">Dark neutral or Dynamic album-art tint</span>
                           </div>
-                          <div className="bento-seg">
-                            {['dark', 'dynamic'].map((m) => (
-                              <button
-                                key={m}
-                                type="button"
-                                className={`bento-seg-btn${appearanceMode === m ? ' is-active' : ''}`}
-                                onClick={() => { setAppearanceMode(m); flashSaved(); }}
-                              >
-                                {m === 'dark' ? 'Dark' : 'Dynamic'}
-                              </button>
-                            ))}
-                          </div>
+                          <GlidingSeg
+                            layoutId="seg-appearance"
+                            value={appearanceMode}
+                            options={[
+                              { value: 'dark', label: 'Dark' },
+                              { value: 'dynamic', label: 'Dynamic' },
+                            ]}
+                            onChange={(m) => { setAppearanceMode(m); flashSaved(); }}
+                          />
                         </div>
 
                         <div className={`bento-row${rowHighlightClass('gen-taskbar')}`} data-setting-id="gen-taskbar">
@@ -619,21 +685,28 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Notch Display</span>
                             <span className="bento-row__sub">Monitor hosting the top Dynamic Island</span>
                           </div>
-                          <select
-                            className="bento-select"
-                            value={displayInfo.selectedDisplayId ?? 'primary'}
-                            onChange={(e) => {
-                              const parsed = e.target.value === 'primary' ? null : Number(e.target.value);
+                          <IosMenu
+                            open={openMenuId === 'gen-display'}
+                            onOpenChange={(v) => setOpenMenuId(v ? 'gen-display' : null)}
+                            value={String(displayInfo.selectedDisplayId ?? 'primary')}
+                            align="top-right"
+                            layoutId="settings-display-menu"
+                            width={210}
+                            ariaLabel="Notch Display"
+                            options={[
+                              { value: 'primary', label: 'Primary Display' },
+                              ...(displayInfo.displays || []).map((d, i) => ({
+                                value: String(d.id),
+                                label: `Display ${i + 1} (${d.bounds?.width}×${d.bounds?.height})`,
+                              })),
+                            ]}
+                            onSelect={(val) => {
+                              const parsed = val === 'primary' ? null : Number(val);
                               setDisplayInfo((p) => ({ ...p, selectedDisplayId: parsed }));
                               window.island?.setNotchDisplay?.(parsed);
                               flashSaved();
                             }}
-                          >
-                            <option value="primary">Primary Display</option>
-                            {(displayInfo.displays || []).map((d, i) => (
-                              <option key={d.id} value={d.id}>Display {i + 1} ({d.bounds?.width}×{d.bounds?.height})</option>
-                            ))}
-                          </select>
+                          />
                         </div>
 
                         <div className={`bento-row${rowHighlightClass('gen-diag')}`} data-setting-id="gen-diag">
@@ -713,22 +786,20 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Visibility Mode</span>
                             <span className="bento-row__sub">Control when the resting pill stays visible</span>
                           </div>
-                          <div className="bento-seg">
-                            {['always', 'smart', 'peek'].map((m) => (
-                              <button
-                                key={m}
-                                type="button"
-                                className={`bento-seg-btn${notchVisibility === m ? ' is-active' : ''}`}
-                                onClick={() => {
-                                  setNotchVisibility(m);
-                                  window.island?.setNotchVisibilityMode?.(m);
-                                  flashSaved();
-                                }}
-                              >
-                                {m.charAt(0).toUpperCase() + m.slice(1)}
-                              </button>
-                            ))}
-                          </div>
+                          <GlidingSeg
+                            layoutId="seg-notch-vis"
+                            value={notchVisibility}
+                            options={[
+                              { value: 'always', label: 'Always' },
+                              { value: 'smart', label: 'Smart' },
+                              { value: 'peek', label: 'Peek' },
+                            ]}
+                            onChange={(m) => {
+                              setNotchVisibility(m);
+                              window.island?.setNotchVisibilityMode?.(m);
+                              flashSaved();
+                            }}
+                          />
                         </div>
 
                         <div className={`bento-row${rowHighlightClass('notch-eyes')}`} data-setting-id="notch-eyes">
@@ -752,21 +823,29 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Left &amp; Right Slots</span>
                             <span className="bento-row__sub">Choose idle pill widgets</span>
                           </div>
-                          <div style={{ display: 'inline-flex', gap: 6 }}>
-                            <select
-                              className="bento-select"
+                          <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                            <IosMenu
+                              open={openMenuId === 'notch-left'}
+                              onOpenChange={(v) => setOpenMenuId(v ? 'notch-left' : null)}
                               value={idlePrefs.leftWidget || 'weather'}
-                              onChange={(e) => handleUpdateIdlePrefs({ leftWidget: e.target.value })}
-                            >
-                              {IDLE_WIDGET_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                            </select>
-                            <select
-                              className="bento-select"
+                              align="top-right"
+                              layoutId="settings-left-slot-menu"
+                              width={144}
+                              ariaLabel="Left Slot Widget"
+                              options={IDLE_WIDGET_OPTIONS.map((o) => ({ value: o.id, label: o.label }))}
+                              onSelect={(val) => handleUpdateIdlePrefs({ leftWidget: val })}
+                            />
+                            <IosMenu
+                              open={openMenuId === 'notch-right'}
+                              onOpenChange={(v) => setOpenMenuId(v ? 'notch-right' : null)}
                               value={idlePrefs.rightWidget || 'battery'}
-                              onChange={(e) => handleUpdateIdlePrefs({ rightWidget: e.target.value })}
-                            >
-                              {IDLE_WIDGET_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                            </select>
+                              align="top-right"
+                              layoutId="settings-right-slot-menu"
+                              width={144}
+                              ariaLabel="Right Slot Widget"
+                              options={IDLE_WIDGET_OPTIONS.map((o) => ({ value: o.id, label: o.label }))}
+                              onSelect={(val) => handleUpdateIdlePrefs({ rightWidget: val })}
+                            />
                           </div>
                         </div>
                       </div>
@@ -973,22 +1052,20 @@ export default function SettingsApp() {
                           <span className="bento-row__title">Media Source Mode</span>
                           <span className="bento-row__sub">Auto-detect active player or prefer Spotify / YouTube Music</span>
                         </div>
-                        <div className="bento-seg">
-                          {['smart', 'spotify', 'ytmusic'].map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              className={`bento-seg-btn${mediaSourceMode === m ? ' is-active' : ''}`}
-                              onClick={() => {
-                                setMediaSourceMode(m);
-                                window.island?.media?.setSourceMode?.(m);
-                                flashSaved();
-                              }}
-                            >
-                              {m === 'smart' ? 'Smart' : m === 'spotify' ? 'Spotify' : 'YT Music'}
-                            </button>
-                          ))}
-                        </div>
+                        <GlidingSeg
+                          layoutId="seg-media-src"
+                          value={mediaSourceMode}
+                          options={[
+                            { value: 'smart', label: 'Smart' },
+                            { value: 'spotify', label: 'Spotify' },
+                            { value: 'ytmusic', label: 'YT Music' },
+                          ]}
+                          onChange={(m) => {
+                            setMediaSourceMode(m);
+                            window.island?.media?.setSourceMode?.(m);
+                            flashSaved();
+                          }}
+                        />
                       </div>
                     </div>
 
@@ -1012,13 +1089,15 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Shortcut (Ctrl+Shift+Space)</span>
                             <span className="bento-row__sub">Open chat in Notch or Studio</span>
                           </div>
-                          <div className="bento-seg">
-                            {['notch', 'studio'].map((t) => (
-                              <button key={t} type="button" className={`bento-seg-btn${aiShortcutTarget === t ? ' is-active' : ''}`} onClick={() => handleSetPref('island_ai_shortcut_target', setAiShortcutTarget, t)}>
-                                {t === 'notch' ? 'Notch' : 'Studio'}
-                              </button>
-                            ))}
-                          </div>
+                          <GlidingSeg
+                            layoutId="seg-ai-shortcut"
+                            value={aiShortcutTarget}
+                            options={[
+                              { value: 'notch', label: 'Notch' },
+                              { value: 'studio', label: 'Studio' },
+                            ]}
+                            onChange={(t) => handleSetPref('island_ai_shortcut_target', setAiShortcutTarget, t)}
+                          />
                         </div>
 
                         <div className="bento-row">
@@ -1026,13 +1105,15 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Chat Provider</span>
                             <span className="bento-row__sub">Groq Llama/GPT-OSS or Google Gemini</span>
                           </div>
-                          <div className="bento-seg">
-                            {['groq', 'gemini'].map((p) => (
-                              <button key={p} type="button" className={`bento-seg-btn${chatProvider === p ? ' is-active' : ''}`} onClick={() => handleSetPref('island_chat_provider', setChatProvider, p)}>
-                                {p === 'groq' ? 'Groq' : 'Gemini'}
-                              </button>
-                            ))}
-                          </div>
+                          <GlidingSeg
+                            layoutId="seg-chat-provider"
+                            value={chatProvider}
+                            options={[
+                              { value: 'groq', label: 'Groq' },
+                              { value: 'gemini', label: 'Gemini' },
+                            ]}
+                            onChange={(p) => handleSetPref('island_chat_provider', setChatProvider, p)}
+                          />
                         </div>
 
                         <div className="bento-row">
@@ -1062,13 +1143,16 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Voice Engine</span>
                             <span className="bento-row__sub">Gemini Live, Groq + Whisper, or Local Kokoro</span>
                           </div>
-                          <div className="bento-seg">
-                            {['gemini', 'groq', 'kokoro'].map((v) => (
-                              <button key={v} type="button" className={`bento-seg-btn${voiceEngine === v ? ' is-active' : ''}`} onClick={() => handleSetPref('island_voice_engine', setVoiceEngine, v)}>
-                                {v.charAt(0).toUpperCase() + v.slice(1)}
-                              </button>
-                            ))}
-                          </div>
+                          <GlidingSeg
+                            layoutId="seg-voice-engine"
+                            value={voiceEngine}
+                            options={[
+                              { value: 'gemini', label: 'Gemini' },
+                              { value: 'groq', label: 'Groq' },
+                              { value: 'kokoro', label: 'Kokoro' },
+                            ]}
+                            onChange={(v) => handleSetPref('island_voice_engine', setVoiceEngine, v)}
+                          />
                         </div>
 
                         <div className="bento-row">
@@ -1076,12 +1160,22 @@ export default function SettingsApp() {
                             <span className="bento-row__title">Groq Chat &amp; Whisper Model</span>
                             <span className="bento-row__sub">{groqChatModel} • {groqWhisperModel}</span>
                           </div>
-                          <select className="bento-select" value={speechLanguage} onChange={(e) => handleSetPref('island_speech_language', setSpeechLanguage, e.target.value)}>
-                            <option value="en">English</option>
-                            <option value="hi">Hindi</option>
-                            <option value="es">Spanish</option>
-                            <option value="fr">French</option>
-                          </select>
+                          <IosMenu
+                            open={openMenuId === 'ai-speech-lang'}
+                            onOpenChange={(v) => setOpenMenuId(v ? 'ai-speech-lang' : null)}
+                            value={speechLanguage}
+                            align="top-right"
+                            layoutId="settings-speech-lang-menu"
+                            width={140}
+                            ariaLabel="Speech Language"
+                            options={[
+                              { value: 'en', label: 'English' },
+                              { value: 'hi', label: 'Hindi' },
+                              { value: 'es', label: 'Spanish' },
+                              { value: 'fr', label: 'French' },
+                            ]}
+                            onSelect={(val) => handleSetPref('island_speech_language', setSpeechLanguage, val)}
+                          />
                         </div>
                       </div>
                     </div>
@@ -1131,169 +1225,348 @@ export default function SettingsApp() {
                       const totalReclaimable = Object.values(cleanerScan.caches || {}).reduce((acc, v) => acc + (Number(v) || 0), 0);
                       const reclaimStr = totalReclaimable >= 1024 ** 3
                         ? `${(totalReclaimable / (1024 ** 3)).toFixed(2)} GB`
-                        : `${(totalReclaimable / (1024 * 1024)).toFixed(0)} MB`;
+                        : `${(totalReclaimable / (1024 * 1024)).toFixed(totalReclaimable > 0 && totalReclaimable < 10 * 1024 * 1024 ? 1 : 0)} MB`;
                       const mainDrive = cleanerScan.drives?.[0];
-                      const mainPct = mainDrive && mainDrive.totalBytes > 0 ? Math.round((mainDrive.usedBytes / mainDrive.totalBytes) * 100) : 0;
+                      const mainTotal = mainDrive?.totalBytes || 1;
+                      const mainJunkBytes = mainDrive ? Math.min(totalReclaimable, mainDrive.usedBytes) : 0;
+                      const mainUsedPct = mainDrive ? (Math.max(0, mainDrive.usedBytes - mainJunkBytes) / mainTotal) * 100 : 0;
+                      const mainJunkPct = mainDrive ? (mainJunkBytes / mainTotal) * 100 : 0;
                       const ramObj = cleanerScan.ram;
-                      const ramPct = ramObj && ramObj.totalBytes > 0 ? Math.round((ramObj.usedBytes / ramObj.totalBytes) * 100) : 0;
-                      const r = 18;
-                      const circ = 2 * Math.PI * r;
+                      const ramTotal = ramObj?.totalBytes || 1;
+                      const ramPct = ramObj && ramObj.totalBytes > 0 ? Math.round((ramObj.usedBytes / ramTotal) * 100) : 0;
+                      const secondaryDrives = (cleanerScan.drives || []).slice(1);
+
+                      const cleanerItems = [
+                        { id: 'chrome_cache', category: 'caches', title: 'Chrome Web Cache', sub: 'Google Chrome cached web data', cmd: 'Chrome\\Cache_Data', bytes: cleanerScan.caches?.chrome_cache },
+                        { id: 'edge_cache', category: 'caches', title: 'Edge Web Cache', sub: 'Microsoft Edge cached web data', cmd: 'Edge\\Cache_Data', bytes: cleanerScan.caches?.edge_cache },
+                        { id: 'brave_cache', category: 'caches', title: 'Brave Web Cache', sub: 'Brave Browser cached web data', cmd: 'Brave\\Cache_Data', bytes: cleanerScan.caches?.brave_cache },
+                        { id: 'dx_cache', category: 'caches', title: 'DirectX & GPU Shaders', sub: 'DirectX & NVIDIA compiled shaders', cmd: 'D3DSCache + NVIDIA', bytes: cleanerScan.caches?.dx_cache },
+                        { id: 'user_temp', category: 'caches', title: 'User Temp Files', sub: 'Current user temporary files', cmd: '%TEMP%', bytes: cleanerScan.caches?.user_temp },
+                        { id: 'win_temp', category: 'caches', title: 'Windows Temp', sub: 'Temporary system files', cmd: 'C:\\Windows\\Temp', bytes: cleanerScan.caches?.win_temp },
+                        { id: 'thumb_cache', category: 'caches', title: 'Thumbnail Cache', sub: 'Explorer image & video thumbnails', cmd: 'thumbcache_*.db', bytes: cleanerScan.caches?.thumb_cache },
+                        { id: 'npm_cache', category: 'caches', title: 'npm Package Cache', sub: 'Local Node.js package cache', cmd: '%LOCALAPPDATA%\\npm-cache', bytes: cleanerScan.caches?.npm_cache },
+                        { id: 'dns_flush', category: 'tools', title: 'Flush DNS Cache', sub: 'Reset local DNS resolver cache', cmd: 'ipconfig /flushdns' },
+                        { id: 'recycle_bin', category: 'tools', title: 'Empty Recycle Bin', sub: 'Permanently empty deleted items', cmd: 'Clear-RecycleBin -Force' },
+                        { id: 'disk_cleanup', category: 'tools', title: 'Windows Disk Cleanup', sub: 'Launch native Windows Disk Cleanup', cmd: 'cleanmgr.exe' },
+                      ].filter((it) => cleanerFilter === 'all' || it.category === cleanerFilter);
+
+                      const formatSize = (bytes) => {
+                        if (typeof bytes !== 'number') return null;
+                        if (bytes >= 1000 * 1024 * 1024) return `${(bytes / (1024 ** 3)).toFixed(2)} GB`;
+                        const mb = bytes / (1024 * 1024);
+                        return mb < 0.05 ? 'Clean' : `${mb.toFixed(1)} MB`;
+                      };
+
+                      const renderFileIcon = (name = '') => {
+                        const lower = name.toLowerCase();
+                        if (/\.(mp4|mkv|mov|avi|webm)$/.test(lower)) {
+                          return (
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="2" y="4" width="20" height="16" rx="3" />
+                              <polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none" />
+                            </svg>
+                          );
+                        }
+                        if (/\.(exe|msi|zip|7z|rar|iso)$/.test(lower)) {
+                          return (
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                              <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                              <line x1="12" y1="22.08" x2="12" y2="12" />
+                            </svg>
+                          );
+                        }
+                        return (
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                          </svg>
+                        );
+                      };
+
+                      const renderCleanerIcon = (id) => {
+                        switch (id) {
+                          case 'chrome_cache':
+                            return (
+                              <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+                                <circle cx="12" cy="12" r="10" fill="#EA4335" />
+                                <path d="M12 12L20.66 7A10 10 0 0 1 12 22V12Z" fill="#FBBC05" />
+                                <path d="M12 12L12 22A10 10 0 0 1 3.34 7L12 12Z" fill="#34A853" />
+                                <circle cx="12" cy="12" r="4.8" fill="#ffffff" />
+                                <circle cx="12" cy="12" r="3.6" fill="#4285F4" />
+                              </svg>
+                            );
+                          case 'edge_cache':
+                            return (
+                              <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+                                <circle cx="12" cy="12" r="9.5" fill="#0078D4" />
+                                <path d="M19.5 14.5c-1.8 3.2-5.4 4.8-9 4-3.7-.8-6-4-5.5-7.6.4-2.8 2.4-5.1 5.1-5.8 3.5-.9 7.2 1 8.4 4.4H11.5c-1.6 0-2.8 1.2-2.8 2.7 0 1.5 1.2 2.7 2.8 2.7 1.8 0 3.2-.8 4.4-2.1l3.6 1.7z" fill="#38BDF8" />
+                              </svg>
+                            );
+                          case 'brave_cache':
+                            return (
+                              <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
+                                <path d="M12 2.5L19.5 5.5L18.2 14.2C17.6 17.5 15.1 20.1 12 21.5C8.9 20.1 6.4 17.5 5.8 14.2L4.5 5.5L12 2.5Z" fill="#FB542B" />
+                                <path d="M12 6.2L15.8 8.4L14.8 14.5L12 16.5L9.2 14.5L8.2 8.4L12 6.2Z" fill="#ffffff" fillOpacity="0.92" />
+                                <path d="M12 9.5L13.8 11.2L12 14.2L10.2 11.2L12 9.5Z" fill="#FB542B" />
+                              </svg>
+                            );
+                          case 'dx_cache':
+                            return (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10B981" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="4" y="4" width="16" height="16" rx="2.5" fill="rgba(16,185,129,0.14)" />
+                                <rect x="9" y="9" width="6" height="6" fill="#10B981" stroke="none" />
+                                <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
+                              </svg>
+                            );
+                          case 'user_temp':
+                          case 'win_temp':
+                            return (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="rgba(245,158,11,0.16)" />
+                              </svg>
+                            );
+                          case 'thumb_cache':
+                            return (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A78BFA" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="3" y="3" width="18" height="18" rx="3" fill="rgba(167,139,250,0.14)" />
+                                <circle cx="8.5" cy="8.5" r="1.5" fill="#A78BFA" stroke="none" />
+                                <polyline points="21 15 16 10 5 21" />
+                              </svg>
+                            );
+                          case 'npm_cache':
+                            return (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#EF4444" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" fill="rgba(239,68,68,0.14)" />
+                                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                                <line x1="12" y1="22.08" x2="12" y2="12" />
+                              </svg>
+                            );
+                          case 'dns_flush':
+                            return (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="23 4 23 10 17 10" />
+                                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                              </svg>
+                            );
+                          case 'recycle_bin':
+                            return (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F87171" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" fill="rgba(248,113,113,0.12)" />
+                              </svg>
+                            );
+                          default:
+                            return (
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#60A5FA" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                <ellipse cx="12" cy="5" rx="9" ry="3" fill="rgba(96,165,250,0.14)" />
+                                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+                                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                              </svg>
+                            );
+                        }
+                      };
 
                       return (
-                        <div className="bento-grid-2">
-                          <div className={`bento-card${rowHighlightClass('sys-drives')}`} data-setting-id="sys-drives" style={{ padding: 14 }}>
-                            <div className="settings-cleaner-hero">
-                              <div className="settings-cleaner-gauges">
-                                {mainDrive && (
-                                  <div className="settings-gauge-item">
-                                    <svg width="46" height="46" viewBox="0 0 46 46" className="settings-gauge-svg">
-                                      <circle cx="23" cy="23" r={r} className="settings-gauge-bg" />
-                                      <circle cx="23" cy="23" r={r} className={`settings-gauge-fg${mainPct > 88 ? ' is-warn' : ''}`} strokeDasharray={circ} strokeDashoffset={circ * (1 - mainPct / 100)} />
-                                    </svg>
-                                    <div className="settings-gauge-meta">
-                                      <span className="settings-gauge-val">{mainPct}%</span>
-                                      <span className="settings-gauge-lbl">{mainDrive.id} Full</span>
-                                    </div>
-                                  </div>
-                                )}
-                                {ramObj && (
-                                  <div className="settings-gauge-item">
-                                    <svg width="46" height="46" viewBox="0 0 46 46" className="settings-gauge-svg">
-                                      <circle cx="23" cy="23" r={r} className="settings-gauge-bg" />
-                                      <circle cx="23" cy="23" r={r} className="settings-gauge-fg settings-gauge-fg--ram" strokeDasharray={circ} strokeDashoffset={circ * (1 - ramPct / 100)} />
-                                    </svg>
-                                    <div className="settings-gauge-meta">
-                                      <span className="settings-gauge-val">{ramPct}%</span>
-                                      <span className="settings-gauge-lbl">RAM ({(ramObj.usedBytes / (1024 ** 3)).toFixed(1)}/{(ramObj.totalBytes / (1024 ** 3)).toFixed(0)}G)</span>
-                                    </div>
-                                  </div>
-                                )}
+                        <div className="bento-storage-wrap">
+                          {/* Unified macOS-style Storage Hero Card */}
+                          <div className={`bento-card bento-hero-storage${rowHighlightClass('sys-drives')}`} data-setting-id="sys-drives">
+                            <div className="bento-hero-storage__top">
+                              <div className="bento-hero-storage__title">
+                                <span>System Drive {mainDrive?.id || 'C:'}</span>
+                                <span className="bento-hero-storage__cap">
+                                  {mainDrive
+                                    ? `— ${(mainDrive.freeBytes / (1024 ** 3)).toFixed(1)} GB free of ${(mainDrive.totalBytes / (1024 ** 3)).toFixed(0)} GB`
+                                    : 'Scanning…'}
+                                </span>
                               </div>
-                              <div className="settings-cleaner-hero-right">
-                                <div className="settings-reclaim-box">
-                                  <span className="settings-reclaim-val">{reclaimStr}</span>
-                                  <span className="settings-reclaim-lbl">Reclaimable</span>
-                                </div>
-                                <button type="button" className="settings-smart-clean-btn" disabled={Boolean(cleanerBusyId)} onClick={() => handleRunCleanup('smart_all')}>
+                              <div className="bento-hero-storage__actions">
+                                <button
+                                  type="button"
+                                  className="bento-btn bento-scan-btn"
+                                  onClick={runCleanerScan}
+                                  disabled={cleanerScan.loading}
+                                >
+                                  <svg
+                                    width="13"
+                                    height="13"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    className={cleanerScan.loading ? 'bento-spin' : ''}
+                                  >
+                                    <polyline points="23 4 23 10 17 10" />
+                                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                                  </svg>
+                                  <span>{cleanerScan.loading ? 'Scanning…' : 'Scan'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="bento-btn is-primary"
+                                  disabled={Boolean(cleanerBusyId) || cleanerScan.loading}
+                                  onClick={() => handleRunCleanup('smart_all')}
+                                >
                                   {cleanerBusyId === 'smart_all' ? 'Cleaning…' : 'Smart Clean'}
                                 </button>
-                                <button type="button" className="bento-btn" onClick={runCleanerScan} disabled={cleanerScan.loading}>
-                                  {cleanerScan.loading ? '…' : 'Scan'}
-                                </button>
                               </div>
                             </div>
 
-                            {cleanerScan.drives.length > 0 && (
-                              <>
-                                <div className="settings-drives-grid">
-                                  {cleanerScan.drives.map((drv, idx) => {
-                                    const total = drv.totalBytes || 1;
-                                    const junkBytes = idx === 0 ? Math.min(totalReclaimable, drv.usedBytes) : 0;
-                                    const usedPct = (Math.max(0, drv.usedBytes - junkBytes) / total) * 100;
-                                    const junkPct = (junkBytes / total) * 100;
-                                    return (
-                                      <div key={drv.id} className="settings-drive-card">
-                                        <div className="settings-drive-head">
-                                          <span className="settings-drive-name">{drv.id} {drv.label}</span>
-                                          <span className="settings-drive-pct">{(drv.freeBytes / (1024 ** 3)).toFixed(1)} GB free / {(drv.totalBytes / (1024 ** 3)).toFixed(0)} GB</span>
-                                        </div>
-                                        <div className="settings-drive-bar settings-drive-bar--seg">
-                                          <div className="settings-drive-seg is-used" style={{ width: `${usedPct.toFixed(2)}%` }} />
-                                          {junkPct > 0.1 && <div className="settings-drive-seg is-junk" style={{ width: `${Math.max(1.2, junkPct).toFixed(2)}%` }} />}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
+                            <div className={`bento-hero-bar${cleanerScan.loading ? ' is-scanning' : ''}`}>
+                              <div className="bento-hero-bar__used" style={{ width: `${mainUsedPct.toFixed(2)}%` }} />
+                              {mainJunkPct > 0.05 && (
+                                <div className="bento-hero-bar__junk" style={{ width: `${Math.max(4, mainJunkPct).toFixed(2)}%` }}>
+                                  <span>Reclaimable {reclaimStr}</span>
                                 </div>
-                                <div className="settings-drive-legend">
-                                  <span><i className="is-used" /> System &amp; Apps</span>
-                                  <span><i className="is-junk" /> Reclaimable Cache</span>
-                                  <span><i className="is-free" /> Free Space</span>
-                                </div>
-                              </>
-                            )}
+                              )}
+                            </div>
 
-                            {cleanerScan.largeFiles?.length > 0 && (
-                              <div className="settings-large-files">
-                                <div className="settings-order-heading" style={{ marginTop: 8 }}>Large Files (&gt; 50 MB)</div>
-                                {cleanerScan.largeFiles.map((lf) => (
-                                  <div key={lf.path} className="settings-cleaner-row">
-                                    <div className="settings-cleaner-info">
-                                      <span className="settings-cleaner-title">{lf.name}</span>
-                                      <code className="settings-cleaner-cmd">{lf.folder}</code>
-                                    </div>
-                                    <div className="settings-cleaner-acts">
-                                      <span className="settings-cleaner-size">{(lf.sizeBytes / (1024 * 1024)).toFixed(0)} MB</span>
-                                      <button type="button" className="bento-btn" onClick={() => window.island?.cleaner?.reveal?.(lf.path)}>Show</button>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
+                            <div className="bento-hero-pills">
+                              {cleanerScan.loading && (
+                                <span className="bento-inline-pill is-scanning">
+                                  <span className="bento-scan-dot" />
+                                  Scanning drives &amp; caches…
+                                </span>
+                              )}
+                              {secondaryDrives.map((drv) => (
+                                <span key={drv.id} className="bento-inline-pill" title={`${drv.label || 'Local Volume'} (${(drv.usedBytes / (1024 ** 3)).toFixed(1)} / ${(drv.totalBytes / (1024 ** 3)).toFixed(0)} GB used)`}>
+                                  {drv.id} {(drv.freeBytes / (1024 ** 3)).toFixed(1)} GB free
+                                </span>
+                              ))}
+                              {ramObj && (
+                                <button
+                                  type="button"
+                                  className="bento-inline-pill bento-inline-pill--action"
+                                  disabled={Boolean(cleanerBusyId)}
+                                  onClick={() => handleRunCleanup('optimize_ram')}
+                                  title="Trim idle process memory working sets"
+                                >
+                                  <span>RAM {ramPct}%</span>
+                                  <span className="bento-inline-pill__dot">•</span>
+                                  <span className="bento-inline-pill__cta">
+                                    {cleanerBusyId === 'optimize_ram' ? 'Optimizing…' : 'Optimize'}
+                                  </span>
+                                </button>
+                              )}
+                              {totalReclaimable === 0 && (
+                                <span className="bento-inline-pill is-clean">All caches clean</span>
+                              )}
+                            </div>
                           </div>
 
-                          <div className={rowHighlightClass('sys-caches')} data-setting-id="sys-caches" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                          {/* 2-Column Flat Hairline-Divided Bento Lists (No Inner Scrollbars) */}
+                          <div className="bento-grid-2">
+                            {/* Left: Large Files (> 50 MB) */}
                             <div className="bento-card">
-                              <div className="bento-card__head">Browser &amp; Shader Caches</div>
-                              <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                {[
-                                  { id: 'chrome_cache', title: 'Chrome Web Cache', cmd: 'Chrome\\Cache_Data', bytes: cleanerScan.caches?.chrome_cache },
-                                  { id: 'edge_cache', title: 'Edge Web Cache', cmd: 'Edge\\Cache_Data', bytes: cleanerScan.caches?.edge_cache },
-                                  { id: 'brave_cache', title: 'Brave Web Cache', cmd: 'Brave\\Cache_Data', bytes: cleanerScan.caches?.brave_cache },
-                                  { id: 'dx_cache', title: 'DirectX & GPU Shaders', cmd: 'D3DSCache + NVIDIA', bytes: cleanerScan.caches?.dx_cache },
-                                ].map((act) => {
-                                  const mb = typeof act.bytes === 'number' ? (act.bytes / (1024 * 1024)).toFixed(1) : null;
-                                  const busy = cleanerBusyId === act.id;
-                                  return (
-                                    <div key={act.id} className="settings-cleaner-row">
-                                      <div className="settings-cleaner-info">
-                                        <span className="settings-cleaner-title">{act.title}</span>
-                                        <code className="settings-cleaner-cmd">{act.cmd}</code>
+                              <div className="bento-card__head">Large Files (&gt; 50 MB)</div>
+                              {cleanerScan.largeFiles?.length > 0 ? (
+                                <div className="bento-hairline-list">
+                                  {cleanerScan.largeFiles.map((lf) => (
+                                    <div key={lf.path} className="bento-hairline-row" title={lf.path}>
+                                      <div className="bento-hairline-left">
+                                        <span className="bento-hairline-ico">{renderFileIcon(lf.name)}</span>
+                                        <div className="bento-cleaner-info">
+                                          <span className="bento-cleaner-title">{lf.name}</span>
+                                          <span className="bento-cleaner-sub">{lf.folder}</span>
+                                        </div>
                                       </div>
-                                      <div className="settings-cleaner-acts">
-                                        {mb !== null && <span className="settings-cleaner-size">{mb} MB</span>}
-                                        <button type="button" className="bento-btn" disabled={Boolean(cleanerBusyId)} onClick={() => handleRunCleanup(act.id)}>
-                                          {busy ? 'Running…' : 'Clean'}
+                                      <div className="bento-cleaner-acts">
+                                        <span className="bento-hairline-size">{(lf.sizeBytes / (1024 * 1024)).toFixed(0)} MB</span>
+                                        <button
+                                          type="button"
+                                          className="bento-icon-btn"
+                                          onClick={() => window.island?.cleaner?.reveal?.(lf.path)}
+                                          title="Show in Explorer"
+                                          aria-label={`Show ${lf.name} in Explorer`}
+                                        >
+                                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                                            <polyline points="15 3 21 3 21 9" />
+                                            <line x1="10" y1="14" x2="21" y2="3" />
+                                          </svg>
                                         </button>
                                       </div>
                                     </div>
-                                  );
-                                })}
-                              </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div className="bento-cleaner-empty" style={{ padding: '14px 16px' }}>
+                                  No files over 50 MB found in Downloads or Videos.
+                                </div>
+                              )}
                             </div>
 
-                            <div className="bento-card">
-                              <div className="bento-card__head">System &amp; Temp Tools</div>
-                              <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                {[
-                                  { id: 'user_temp', title: 'User Temp Files', cmd: '%TEMP%', bytes: cleanerScan.caches?.user_temp },
-                                  { id: 'win_temp', title: 'Windows Temp', cmd: 'C:\\Windows\\Temp', bytes: cleanerScan.caches?.win_temp },
-                                  { id: 'thumb_cache', title: 'Thumbnail Cache', cmd: 'thumbcache_*.db', bytes: cleanerScan.caches?.thumb_cache },
-                                  { id: 'npm_cache', title: 'npm Package Cache', cmd: '%LOCALAPPDATA%\\npm-cache', bytes: cleanerScan.caches?.npm_cache },
-                                  { id: 'dns_flush', title: 'Flush DNS Cache', cmd: 'ipconfig /flushdns' },
-                                  { id: 'recycle_bin', title: 'Empty Recycle Bin', cmd: 'Clear-RecycleBin -Force' },
-                                  { id: 'disk_cleanup', title: 'Windows Disk Cleanup', cmd: 'cleanmgr.exe' },
-                                ].map((act) => {
-                                  const mb = typeof act.bytes === 'number' ? (act.bytes / (1024 * 1024)).toFixed(1) : null;
+                            {/* Right: System & App Cleaners */}
+                            <div className={`bento-card${rowHighlightClass('sys-caches')}`} data-setting-id="sys-caches">
+                              <div className="bento-card__head bento-card__head--flex">
+                                <span>System &amp; App Cleaners</span>
+                                <GlidingSeg
+                                  layoutId="seg-cleaner-filter"
+                                  value={cleanerFilter}
+                                  options={[
+                                    { value: 'all', label: 'All' },
+                                    { value: 'caches', label: 'Caches' },
+                                    { value: 'tools', label: 'Tools' },
+                                  ]}
+                                  onChange={setCleanerFilter}
+                                />
+                              </div>
+
+                              <div className={`bento-hairline-list${cleanerScan.loading ? ' is-scanning' : ''}`}>
+                                {cleanerItems.map((act) => {
+                                  const sizeStr = formatSize(act.bytes);
+                                  const isSizable = typeof act.bytes === 'number' && act.bytes > 50 * 1024 * 1024;
+                                  const isEmpty = sizeStr === 'Clean';
                                   const busy = cleanerBusyId === act.id;
                                   return (
-                                    <div key={act.id} className="settings-cleaner-row">
-                                      <div className="settings-cleaner-info">
-                                        <span className="settings-cleaner-title">{act.title}</span>
-                                        <code className="settings-cleaner-cmd">{act.cmd}</code>
+                                    <div key={act.id} className={`bento-hairline-row${isEmpty ? ' is-muted' : ''}`} title={act.cmd}>
+                                      <div className="bento-hairline-left">
+                                        <span className="bento-hairline-ico">{renderCleanerIcon(act.id)}</span>
+                                        <div className="bento-cleaner-info">
+                                          <span className="bento-cleaner-title">{act.title}</span>
+                                          <span className="bento-cleaner-sub">{act.sub}</span>
+                                        </div>
                                       </div>
-                                      <div className="settings-cleaner-acts">
-                                        {mb !== null && <span className="settings-cleaner-size">{mb} MB</span>}
-                                        <button type="button" className="bento-btn" disabled={Boolean(cleanerBusyId)} onClick={() => handleRunCleanup(act.id)}>
-                                          {busy ? 'Running…' : 'Clean'}
+                                      <div className="bento-cleaner-acts">
+                                        {sizeStr !== null && (
+                                          <span className={`bento-hairline-size${isSizable ? ' is-amber' : isEmpty ? ' is-clean' : ''}${cleanerScan.loading ? ' is-scanning-val' : ''}`}>
+                                            {sizeStr}
+                                          </span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          className="bento-icon-btn"
+                                          disabled={Boolean(cleanerBusyId) || cleanerScan.loading}
+                                          onClick={() => handleRunCleanup(act.id)}
+                                          title={act.category === 'tools' ? `Run ${act.title}` : `Clean ${act.title}`}
+                                          aria-label={act.category === 'tools' ? `Run ${act.title}` : `Clean ${act.title}`}
+                                        >
+                                          {busy ? (
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="bento-spin">
+                                              <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                                            </svg>
+                                          ) : act.category === 'tools' ? (
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                              <polygon points="5 3 19 12 5 21 5 3" />
+                                            </svg>
+                                          ) : (
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">
+                                              <path d="m16 22-1-4" />
+                                              <path d="M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1" />
+                                              <path d="M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233z" />
+                                              <path d="m8 22 1-4" />
+                                            </svg>
+                                          )}
                                         </button>
                                       </div>
                                     </div>
                                   );
                                 })}
                               </div>
+                              {cleanerMsg && <div className="settings-cleaner-msg bento-cleaner-msg">{cleanerMsg}</div>}
                             </div>
-                            {cleanerMsg && <div className="settings-cleaner-msg">{cleanerMsg}</div>}
                           </div>
                         </div>
                       );

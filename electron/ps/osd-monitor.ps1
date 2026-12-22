@@ -4,6 +4,7 @@ $ErrorActionPreference = 'SilentlyContinue'
 $code = @'
 using System;
 using System.Diagnostics;
+using System.Management;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
@@ -43,70 +44,130 @@ interface IMMDeviceEnumerator {
 class MMDeviceEnumeratorCom {}
 
 public static class CoreAudioReader {
-    private static readonly object _audioLock = new object();
-    private static IAudioEndpointVolume _ep;
+    [ThreadStatic]
+    private static IAudioEndpointVolume _threadEp;
 
     private static IAudioEndpointVolume GetEndpoint() {
-        if (_ep != null) return _ep;
+        if (_threadEp != null) return _threadEp;
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
         IMMDevice dev;
-        enumerator.GetDefaultAudioEndpoint(0, 1, out dev);
-        if (dev == null) return null;
+        int hrDev = enumerator.GetDefaultAudioEndpoint(0, 1, out dev);
+        if (hrDev != 0 || dev == null) {
+            Console.Error.WriteLine("[osd-monitor] GetDefaultAudioEndpoint failed hr=0x" + hrDev.ToString("X8"));
+            return null;
+        }
         Guid iid = typeof(IAudioEndpointVolume).GUID;
         object o;
-        dev.Activate(ref iid, 23, IntPtr.Zero, out o);
-        _ep = o as IAudioEndpointVolume;
-        return _ep;
+        int hrAct = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+        if (hrAct != 0 || o == null) {
+            Console.Error.WriteLine("[osd-monitor] IMMDevice.Activate failed hr=0x" + hrAct.ToString("X8"));
+            return null;
+        }
+        _threadEp = o as IAudioEndpointVolume;
+        return _threadEp;
     }
 
     public static bool TryRead(out int vol, out bool muted) {
         vol = -1; muted = false;
-        lock (_audioLock) {
-            try {
-                var ep = GetEndpoint();
-                if (ep == null) return false;
-                float scalar;
-                bool m;
-                if (ep.GetMasterVolumeLevelScalar(out scalar) != 0) { _ep = null; return false; }
-                ep.GetMute(out m);
-                vol = (int)Math.Round(scalar * 100.0f);
-                muted = m;
-                return true;
-            } catch {
-                _ep = null;
-                return false;
+        try {
+            var ep = GetEndpoint();
+            if (ep == null) return false;
+            float scalar;
+            bool m;
+            int hr = ep.GetMasterVolumeLevelScalar(out scalar);
+            if (hr != 0) { _threadEp = null; return false; }
+            ep.GetMute(out m);
+            vol = (int)Math.Round(scalar * 100.0f);
+            muted = m;
+            return true;
+        } catch (Exception ex) {
+            Console.Error.WriteLine("[osd-monitor] TryRead error: " + ex.Message);
+            _threadEp = null;
+            return false;
+        }
+    }
+
+    public static void AdjustScalar(float delta) {
+        try {
+            var ep = GetEndpoint();
+            if (ep == null) return;
+            float scalar;
+            int hrGet = ep.GetMasterVolumeLevelScalar(out scalar);
+            if (hrGet != 0) {
+                Console.Error.WriteLine("[osd-monitor] GetMasterVolumeLevelScalar failed hr=0x" + hrGet.ToString("X8"));
+                _threadEp = null;
+                return;
             }
-        }
-    }
-
-    public static void StepUp() {
-        lock (_audioLock) {
-            try {
-                var ep = GetEndpoint();
-                if (ep != null) ep.VolumeStepUp(Guid.Empty);
-            } catch { _ep = null; }
-        }
-    }
-
-    public static void StepDown() {
-        lock (_audioLock) {
-            try {
-                var ep = GetEndpoint();
-                if (ep != null) ep.VolumeStepDown(Guid.Empty);
-            } catch { _ep = null; }
+            float next = Math.Max(0.0f, Math.Min(1.0f, scalar + delta));
+            next = (float)(Math.Round(next * 50.0) / 50.0);
+            int hrSet = ep.SetMasterVolumeLevelScalar(next, Guid.Empty);
+            if (hrSet != 0) {
+                Console.Error.WriteLine("[osd-monitor] SetMasterVolumeLevelScalar failed hr=0x" + hrSet.ToString("X8"));
+                _threadEp = null;
+                return;
+            }
+            if (delta > 0.0f) {
+                bool muted;
+                if (ep.GetMute(out muted) == 0 && muted) {
+                    ep.SetMute(false, Guid.Empty);
+                }
+            }
+        } catch (Exception ex) {
+            Console.Error.WriteLine("[osd-monitor] AdjustScalar error: " + ex.Message);
+            _threadEp = null;
         }
     }
 
     public static void ToggleMute() {
-        lock (_audioLock) {
-            try {
-                var ep = GetEndpoint();
-                if (ep != null) {
-                    bool m;
-                    if (ep.GetMute(out m) == 0) ep.SetMute(!m, Guid.Empty);
-                }
-            } catch { _ep = null; }
+        try {
+            var ep = GetEndpoint();
+            if (ep == null) return;
+            bool m;
+            int hrGet = ep.GetMute(out m);
+            if (hrGet != 0) {
+                Console.Error.WriteLine("[osd-monitor] GetMute failed hr=0x" + hrGet.ToString("X8"));
+                _threadEp = null;
+                return;
+            }
+            int hrSet = ep.SetMute(!m, Guid.Empty);
+            if (hrSet != 0) {
+                Console.Error.WriteLine("[osd-monitor] SetMute failed hr=0x" + hrSet.ToString("X8"));
+                _threadEp = null;
+            }
+        } catch (Exception ex) {
+            Console.Error.WriteLine("[osd-monitor] ToggleMute error: " + ex.Message);
+            _threadEp = null;
         }
+    }
+}
+
+public static class WmiBrightnessHelper {
+    public static int GetBrightness() {
+        try {
+            using (var s = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness")) {
+                foreach (ManagementObject obj in s.Get()) {
+                    return Convert.ToInt32(obj["CurrentBrightness"]);
+                }
+            }
+        } catch {}
+        return -1;
+    }
+
+    public static int AdjustBrightness(int delta) {
+        try {
+            int cur = GetBrightness();
+            if (cur < 0) return -1;
+            int next = Math.Max(0, Math.Min(100, cur + delta));
+            using (var s = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM WmiMonitorBrightnessMethods")) {
+                foreach (ManagementObject obj in s.Get()) {
+                    obj.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)next });
+                    return next;
+                }
+            }
+        } catch (Exception ex) {
+            Console.Error.WriteLine("[osd-monitor] WmiSetBrightness error: " + ex.Message);
+        }
+        return -1;
     }
 }
 
@@ -119,6 +180,11 @@ public static class OsdHookNative {
     private const int VK_VOLUME_MUTE = 0xAD;
     private const int VK_VOLUME_DOWN = 0xAE;
     private const int VK_VOLUME_UP = 0xAF;
+    private const int VK_SHIFT = 0x10;
+    private const int VK_CONTROL = 0x11;
+    private const int VK_MENU = 0x12;
+    private const int VK_UP = 0x26;
+    private const int VK_DOWN = 0x28;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct KBDLLHOOKSTRUCT {
@@ -142,7 +208,7 @@ public static class OsdHookNative {
     private static extern IntPtr GetModuleHandle(string lpModuleName);
 
     [DllImport("user32.dll")]
-    public static extern short GetAsyncKeyState(int vKey);
+    private static extern short GetAsyncKeyState(int vKey);
 
     private static LowLevelKeyboardProc _procDelegate;
     private static IntPtr _hookId = IntPtr.Zero;
@@ -151,19 +217,35 @@ public static class OsdHookNative {
     private static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
         if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN)) {
             int vk = Marshal.ReadInt32(lParam);
+
             if (vk == VK_VOLUME_UP) {
-                CoreAudioReader.StepUp();
+                CoreAudioReader.AdjustScalar(0.02f);
                 EmitBoundaryIfAtEdge(true);
                 return (IntPtr)1;
             }
             if (vk == VK_VOLUME_DOWN) {
-                CoreAudioReader.StepDown();
+                CoreAudioReader.AdjustScalar(-0.02f);
                 EmitBoundaryIfAtEdge(false);
                 return (IntPtr)1;
             }
             if (vk == VK_VOLUME_MUTE) {
                 CoreAudioReader.ToggleMute();
                 return (IntPtr)1;
+            }
+
+            if (vk == VK_UP || vk == VK_DOWN) {
+                bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+                bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+                bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+                if (ctrl && alt && !shift) {
+                    int delta = vk == VK_UP ? 5 : -5;
+                    int newVal = WmiBrightnessHelper.AdjustBrightness(delta);
+                    if (newVal >= 0) {
+                        Console.Out.WriteLine("{\"type\":\"brightness\",\"value\":" + newVal + ",\"delta\":" + delta + ",\"muted\":false}");
+                        Console.Out.Flush();
+                    }
+                    return (IntPtr)1;
+                }
             }
         }
         return CallNextHookEx(_hookId, nCode, wParam, lParam);
@@ -225,7 +307,7 @@ public static class OsdHookNative {
 }
 '@
 
-Add-Type -ReferencedAssemblies System.Windows.Forms -TypeDefinition $code -Language CSharp | Out-Null
+Add-Type -ReferencedAssemblies System.Windows.Forms,System.Management -TypeDefinition $code -Language CSharp | Out-Null
 
 $bgScript = {
     param([int]$WatchPid)
@@ -234,20 +316,12 @@ $bgScript = {
     $lastBri = -1
     $briTick = 0
 
-    function Get-Brightness {
-        try {
-            $m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction Stop | Select-Object -First 1
-            if ($null -ne $m) { return [int]$m.CurrentBrightness }
-        } catch {}
-        return -1
-    }
-
     $v = 0; $m = $false
     if ([CoreAudioReader]::TryRead([ref]$v, [ref]$m)) {
         $lastVol = $v
         $lastMuted = $m
     }
-    $lastBri = Get-Brightness
+    $lastBri = [WmiBrightnessHelper]::GetBrightness()
 
     while ($true) {
         if ($WatchPid -gt 0) {
@@ -278,7 +352,7 @@ $bgScript = {
         $briTick++
         if ($briTick -ge 2) {
             $briTick = 0
-            $curB = Get-Brightness
+            $curB = [WmiBrightnessHelper]::GetBrightness()
             if ($curB -ge 0) {
                 if ($lastBri -ge 0 -and $curB -ne $lastBri) {
                     $bDelta = $curB - $lastBri

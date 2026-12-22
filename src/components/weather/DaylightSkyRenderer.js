@@ -326,49 +326,58 @@ const FRAGMENT_SHADER = /* glsl */ `
     float starMask = nightStarFactor * (1.0 - smoothstep(0.12, 0.65, uCloudCover)) * smoothstep(0.10, 0.68, h);
     skyColor += starLight * starMask;
 
-    // 3. Approved Phase B.2 Luminous Solar Core & Natural Atmospheric Mie Corona
+    // 3. Apple Weather Corner Sun Wash (Pure Exponential Scattering + Diagonal Lens Flare)
     float mieCorona = 0.0;
-    vec3 sunCoronaCol = mix(vec3(1.0, 0.55, 0.15), vec3(1.0, 0.92, 0.68), clamp(uSolarElevation / 25.0, 0.0, 1.0));
+    vec3 sunCoronaCol = mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.97, 0.92), clamp(uSolarElevation / 25.0, 0.0, 1.0));
 
     if (uIsDay > 0.02) {
       vec2 dSun = (uv - uSunPos) * vec2(aspect, 1.0);
       float distToSun = length(dSun);
 
-      // Core Solar Disc (soft luminous core blending smoothly without harsh glare)
-      float solarDisc = smoothstep(0.044, 0.014, distToSun);
+      // Cloud occlusion factor
+      float sunOcclusion = (1.0 - smoothstep(0.35, 0.85, uCloudCover)) * uIsDay;
+      mieCorona = exp(-distToSun * 4.5) * 0.30;
 
-      // Forward-scattering Mie Corona (gentle atmospheric bloom)
-      mieCorona = exp(-distToSun * 4.5) * 0.36;
-      float outerGlow = exp(-distToSun * 1.8) * 0.18;
-
-      // Subtle Directional Sun Rays / Sunbeams (calm drifting solar warmth)
-      float sunAngle = atan(dSun.y, dSun.x);
-      float rayMod = sin(sunAngle * 12.0 + uTime * 0.00010) * 0.5 + 0.5;
-      rayMod *= sin(sunAngle * 22.0 - uTime * 0.00008) * 0.5 + 0.5;
-      rayMod = pow(rayMod, 2.0);
-      float sunRays = exp(-distToSun * 4.2) * rayMod * 0.09;
+      // Pure exponential atmospheric scattering (zero hard disc, zero green/cyan rim)
+      float glow = pow(max(0.0, 1.0 - distToSun * 0.85), 3.5) * 0.42 + exp(-distToSun * 5.5) * 0.68;
+      vec3 sunTargetCol = vec3(1.0, 0.99, 0.96);
+      float blendAmt = clamp(glow * sunOcclusion, 0.0, 0.92);
+      skyColor = mix(skyColor, sunTargetCol, blendAmt);
 
       // Authentic 22° Optical Ice Crystal Halo (active when cold/cirrus conditions support it)
-      float halo = 0.0;
-      vec3 haloCol = vec3(0.0);
       if (uHaloIntensity > 0.01) {
         float haloDist = abs(distToSun - 0.26);
-        halo = smoothstep(0.028, 0.0, haloDist) * 0.24 * uHaloIntensity;
-        haloCol = mix(vec3(1.0, 0.90, 0.82), vec3(0.86, 0.94, 1.0), clamp((distToSun - 0.24) / 0.04, 0.0, 1.0));
+        float halo = smoothstep(0.028, 0.0, haloDist) * 0.18 * uHaloIntensity * sunOcclusion;
+        vec3 haloCol = mix(vec3(1.0, 0.92, 0.88), vec3(0.88, 0.94, 1.0), clamp((distToSun - 0.24) / 0.04, 0.0, 1.0));
+        skyColor += halo * haloCol;
       }
 
-      vec3 sunCoreCol = vec3(1.0, 0.98, 0.92);
+      // Diagonal Lens Flare Arc & Soft Bokeh along (0.94, 0.90) -> (0.35, 0.30)
+      vec2 flareAxis = vec2(0.35, 0.30) - uSunPos;
+      vec2 flareDir = normalize(flareAxis);
+      float clearFlare = sunOcclusion * (1.0 - smoothstep(0.15, 0.55, uCloudCover));
 
-      // Sun dimming under dense clouds
-      float sunOcclusion = (1.0 - smoothstep(0.35, 0.80, uCloudCover)) * uIsDay;
-      // Very subtle horizontal solar glint when sky is mostly clear
-      float anamorphicGlint = exp(-abs(dSun.y) * 56.0) * exp(-abs(dSun.x) * 4.2) * 0.03 * (1.0 - smoothstep(0.10, 0.45, uCloudCover));
-      vec3 sunLight = (solarDisc * sunCoreCol * 0.92 +
-                       (mieCorona + outerGlow) * sunCoronaCol +
-                       sunRays * mix(sunCoronaCol, vec3(1.0), 0.35) +
-                       anamorphicGlint * sunCoronaCol +
-                       halo * haloCol) * sunOcclusion;
-      skyColor += sunLight;
+      // Wide ultra-subtle curved lens-flare halo arc sweeping across mid-sky
+      float arcRadius = 0.52;
+      float arcDist = abs(distToSun - arcRadius);
+      vec2 sunRayDir = distToSun > 0.0001 ? normalize(uv - uSunPos) : vec2(0.0);
+      float arcSector = smoothstep(0.55, 0.95, dot(sunRayDir, flareDir));
+      float flareArc = exp(-pow(arcDist / 0.028, 2.0)) * arcSector * 0.075 * clearFlare;
+
+      // Two large, soft-feathered translucent bokeh discs with gentle drift
+      float drift1 = 0.48 + 0.025 * sin(uTime * 0.00045);
+      vec2 b1Pos = uSunPos + flareAxis * drift1;
+      float b1Dist = length((uv - b1Pos) * vec2(aspect, 1.0));
+      float bokeh1 = smoothstep(0.048, 0.010, b1Dist) * 0.08 * clearFlare;
+
+      float drift2 = 0.78 + 0.025 * cos(uTime * 0.00038);
+      vec2 b2Pos = uSunPos + flareAxis * drift2;
+      float b2Dist = length((uv - b2Pos) * vec2(aspect, 1.0));
+      float bokeh2 = smoothstep(0.028, 0.005, b2Dist) * 0.08 * clearFlare;
+
+      skyColor += flareArc * vec3(0.96, 0.93, 1.0)
+                + bokeh1 * vec3(1.0, 0.96, 0.90)
+                + bokeh2 * vec3(0.90, 0.95, 1.0);
     }
 
     // 4. Real Moon (Nighttime — textured 3D lunar sphere, real astronomical phase & seamless halo)
@@ -990,10 +999,9 @@ export class DaylightSkyRenderer {
         }
       }
 
-      // Calculate Screen Sun Position from solar elevation (-18° to 90°)
-      const normElev = Math.max(0.0, Math.min(1.0, (this.currentElevation + 5.0) / 75.0));
-      const sunY = 0.46 + normElev * 0.36;
-      const sunX = 0.76;
+      // Tuck Sun Core at the top-right corner like Apple Weather
+      const sunY = 0.90;
+      const sunX = 0.94;
 
       // Calculate Moon Screen Position (gracefully tucked in upper-right sky like iOS Weather)
       const moonY = 0.78;
