@@ -175,109 +175,172 @@ const FRAGMENT_SHADER = /* glsl */ `
     return clamp(base * 0.72 + detail * 0.28, 0.0, 1.0);
   }
 
-  // 3. Natural Sparse Jittered Starfield (varied size, brightness, warm/cool color tint)
+  // 3. Fine iOS Circular Pinpoint Starfield (slow Earth-rotation drift + rare Shooting Star)
   vec3 getStars(vec2 uv, float aspect) {
     vec3 stars = vec3(0.0);
 
-    // Layer 1: Sparse prominent anchor stars with sub-cell jitter (no rigid grid)
-    vec2 p1 = uv * vec2(aspect * 22.0, 22.0);
+    // Subtle right-to-left celestial drift simulating Earth's rotation
+    vec2 driftUv = uv + vec2(uTime * 0.0000024, -uTime * 0.0000005);
+
+    // Layer 1: Brighter crisp circular anchor stars (no + cross-glints)
+    vec2 p1 = driftUv * vec2(aspect * 24.0, 24.0);
     vec2 ip1 = floor(p1);
     vec2 fp1 = fract(p1) - 0.5;
     float h1 = hash21(ip1);
-    if (h1 > 0.84) {
+    if (h1 > 0.72) {
       vec2 jitter1 = vec2(hash21(ip1 + 13.7), hash21(ip1 + 41.3)) - 0.5;
       float d1 = length(fp1 - jitter1 * 0.58);
-      float twinkle1 = sin(uTime * 0.0016 * (h1 * 3.5 + 1.0) + h1 * 12.56) * 0.20 + 0.80;
-      float core1 = smoothstep(0.052, 0.0, d1);
-      float glow1 = exp(-d1 * 28.0) * 0.25;
-      vec3 tint1 = mix(vec3(0.82, 0.90, 1.0), vec3(1.0, 0.93, 0.82), fract(h1 * 23.1));
-      stars += tint1 * (core1 + glow1) * twinkle1 * mix(0.45, 1.0, fract(h1 * 7.3));
+      float twinkle1 = sin(uTime * 0.0018 * (h1 * 2.8 + 0.8) + h1 * 12.56) * 0.22 + 0.78;
+      float core1 = smoothstep(0.030, 0.005, d1);
+      float glow1 = exp(-d1 * 42.0) * 0.22;
+      vec3 tint1 = mix(vec3(0.84, 0.92, 1.0), vec3(1.0, 0.95, 0.86), fract(h1 * 23.1));
+      stars += tint1 * (core1 + glow1) * twinkle1 * mix(0.42, 0.88, fract(h1 * 7.3));
     }
 
-    // Layer 2: Medium/faint background stars (jittered, soft)
-    vec2 p2 = uv * vec2(aspect * 46.0, 46.0) + 17.3;
+    // Layer 2: Medium/faint pinpoint stars (1px-like circular dots)
+    vec2 p2 = driftUv * vec2(aspect * 54.0, 54.0) + 17.3;
     vec2 ip2 = floor(p2);
     vec2 fp2 = fract(p2) - 0.5;
     float h2 = hash21(ip2);
-    if (h2 > 0.88) {
+    if (h2 > 0.70) {
       vec2 jitter2 = vec2(hash21(ip2 + 5.1), hash21(ip2 + 29.9)) - 0.5;
       float d2 = length(fp2 - jitter2 * 0.62);
-      float twinkle2 = sin(uTime * 0.0011 * (h2 * 2.5 + 1.0) + h2 * 9.42) * 0.16 + 0.84;
-      float dot2 = smoothstep(0.042, 0.0, d2);
-      stars += vec3(0.84, 0.90, 1.0) * dot2 * twinkle2 * mix(0.18, 0.48, fract(h2 * 11.7));
+      float twinkle2 = sin(uTime * 0.0012 * (h2 * 2.2 + 0.7) + h2 * 9.42) * 0.18 + 0.82;
+      float dot2 = smoothstep(0.026, 0.004, d2);
+      stars += vec3(0.86, 0.92, 1.0) * dot2 * twinkle2 * mix(0.16, 0.55, fract(h2 * 11.7));
+    }
+
+    // Layer 3: Dense deep-sky micro pinpoints
+    vec2 p3 = driftUv * vec2(aspect * 84.0, 84.0) + 41.9;
+    vec2 ip3 = floor(p3);
+    vec2 fp3 = fract(p3) - 0.5;
+    float h3 = hash21(ip3 + 12.4);
+    if (h3 > 0.74) {
+      vec2 j3 = vec2(hash21(ip3 + 7.2), hash21(ip3 + 31.1)) - 0.5;
+      float d3 = length(fp3 - j3 * 0.56);
+      float dot3 = smoothstep(0.024, 0.004, d3);
+      stars += vec3(0.85, 0.91, 1.0) * dot3 * mix(0.12, 0.34, fract(h3 * 5.9));
+    }
+
+    // Layer 4: Rare, Graceful Shooting Star (~2.4s glide once every ~55s, never at t=0)
+    float sec = uTime * 0.001;
+    float cycleIdx = floor(sec / 55.0);
+    float cycleT = mod(sec, 55.0);
+    if (cycleT >= 26.0 && cycleT < 28.4) {
+      float lin = (cycleT - 26.0) / 2.4;
+      float prog = 1.0 - pow(1.0 - lin, 2.0);
+      float seed = hash21(vec2(cycleIdx, 4.7));
+      vec2 mStart = vec2(0.10 + seed * 0.22, 0.86 + fract(seed * 7.3) * 0.07);
+      vec2 mDir = normalize(vec2(0.90, -0.34));
+      vec2 mHead = mStart + mDir * (prog * 0.96);
+      vec2 rel = (uv - mHead) * vec2(aspect, 1.0);
+      vec2 dirAsp = normalize(mDir * vec2(aspect, 1.0));
+      float along = dot(rel, -dirAsp);
+      float perp = length(rel + dirAsp * along);
+      float tailLen = 0.24;
+      if (along >= 0.0 && along <= tailLen) {
+        float fadeEnv = smoothstep(0.0, 0.12, lin) * smoothstep(1.0, 0.82, lin);
+        float tailProfile = (1.0 - along / tailLen);
+        float width = mix(0.0018, 0.0004, along / tailLen);
+        float streak = smoothstep(width * 2.2, 0.0, perp) * pow(tailProfile, 2.1) * fadeEnv;
+        float headGlow = smoothstep(0.0045, 0.0, length(rel)) * fadeEnv;
+        stars += vec3(0.92, 0.96, 1.0) * (streak * 0.72 + headGlow * 0.95);
+      }
     }
 
     return clamp(stars, vec3(0.0), vec3(1.1));
   }
 
-  // 4. Directional Rain Streaks (2 depth planes + wind slant + organic jitter)
+  // 4. Directional Rain Streaks (3 depth layers, 10-14° slant, motion-blurred streaks)
   float getRain(vec2 uv, float aspect, float time, vec2 windDir, float intensity) {
     if (intensity < 0.02) return 0.0;
-    float slant = windDir.x * 0.30;
+    float slant = clamp(0.21 + windDir.x * 0.05, 0.17, 0.26);
     vec2 rUv = vec2(uv.x * aspect + uv.y * slant, uv.y);
     float rain = 0.0;
 
-    // Fast foreground drops
-    vec2 p1 = rUv * vec2(96.0, 13.0) + vec2(0.0, time * 28.0);
+    // Layer 1: Crisp bright foreground streaks
+    vec2 p1 = rUv * vec2(74.0, 5.2) + vec2(0.0, time * 26.0);
     vec2 ip1 = floor(p1);
     vec2 fp1 = fract(p1);
     float h1 = hash21(ip1);
-    if (h1 > (1.0 - intensity * 0.36)) {
+    if (h1 > (1.0 - intensity * 0.30)) {
       float xOff = (hash21(ip1 + 3.1) - 0.5) * 0.45;
-      float drop = smoothstep(0.055, 0.0, abs(fp1.x - 0.5 - xOff)) * smoothstep(0.0, 0.85, fp1.y) * smoothstep(1.0, 0.72, fp1.y);
-      rain += drop * 0.62;
+      float drop = smoothstep(0.042, 0.0, abs(fp1.x - 0.5 - xOff))
+                 * smoothstep(0.02, 0.55, fp1.y) * smoothstep(0.98, 0.65, fp1.y);
+      rain += drop * 0.78;
     }
 
-    // Secondary distant misty streaks
-    vec2 p2 = rUv * vec2(185.0, 20.0) + vec2(0.0, time * 38.0);
+    // Layer 2: Softer mid-ground streaks
+    vec2 p2 = rUv * vec2(126.0, 8.0) + vec2(0.0, time * 32.0);
     vec2 ip2 = floor(p2);
     vec2 fp2 = fract(p2);
     float h2 = hash21(ip2 + 54.12);
-    if (h2 > (1.0 - intensity * 0.52)) {
-      float xOff2 = (hash21(ip2 + 7.4) - 0.5) * 0.4;
-      float drop = smoothstep(0.04, 0.0, abs(fp2.x - 0.5 - xOff2)) * smoothstep(0.0, 0.75, fp2.y) * smoothstep(1.0, 0.7, fp2.y);
-      rain += drop * 0.34;
+    if (h2 > (1.0 - intensity * 0.44)) {
+      float xOff2 = (hash21(ip2 + 7.4) - 0.5) * 0.42;
+      float drop = smoothstep(0.048, 0.0, abs(fp2.x - 0.5 - xOff2))
+                 * smoothstep(0.02, 0.60, fp2.y) * smoothstep(0.98, 0.62, fp2.y);
+      rain += drop * 0.48;
     }
 
-    // Subtle bottom-edge mist/splash shimmer during moderate-to-heavy rain
-    float splashBand = exp(-uv.y * 14.0) * smoothstep(0.35, 1.0, intensity);
-    float splashNoise = sin(uv.x * 45.0 + time * 11.0) * cos(uv.x * 23.0 - time * 8.0) * 0.5 + 0.5;
-    rain += splashBand * splashNoise * 0.22;
+    // Layer 3: Distant fine misty rain sheets
+    vec2 p3 = rUv * vec2(210.0, 12.0) + vec2(0.0, time * 40.0);
+    vec2 ip3 = floor(p3);
+    vec2 fp3 = fract(p3);
+    float h3 = hash21(ip3 + 91.7);
+    if (h3 > (1.0 - intensity * 0.56)) {
+      float xOff3 = (hash21(ip3 + 11.2) - 0.5) * 0.4;
+      float drop = smoothstep(0.055, 0.0, abs(fp3.x - 0.5 - xOff3))
+                 * smoothstep(0.0, 0.65, fp3.y) * smoothstep(1.0, 0.6, fp3.y);
+      rain += drop * 0.24;
+    }
 
     return clamp(rain, 0.0, 1.0);
   }
 
-  // 5. Gentle Fluttering Snow (soft depth-layered flakes)
+  // 5. Multi-Depth Bokeh Snowflakes (3 layers with gentle horizontal sine-wave sway)
   float getSnow(vec2 uv, float aspect, float time, vec2 windDir, float intensity) {
     if (intensity < 0.02) return 0.0;
-    float slant = windDir.x * 0.18;
+    float slant = windDir.x * 0.14;
     vec2 sUv = vec2(uv.x * aspect + uv.y * slant, uv.y);
     float snow = 0.0;
 
-    // Near soft bokeh flakes
-    vec2 p1 = sUv * vec2(28.0, 28.0);
-    p1.y += time * 1.9;
-    p1.x += sin(time * 2.2 + p1.y * 0.55) * 0.38;
+    // Layer 1: Large soft out-of-focus foreground bokeh flakes
+    vec2 p1 = sUv * vec2(15.0, 15.0);
+    p1.y += time * 1.35;
+    p1.x += sin(time * 1.4 + p1.y * 0.45) * 0.42;
     vec2 ip1 = floor(p1);
     vec2 fp1 = fract(p1) - 0.5;
     float h1 = hash21(ip1);
-    if (h1 > (1.0 - intensity * 0.32)) {
-      vec2 j1 = (vec2(hash21(ip1 + 2.3), hash21(ip1 + 8.9)) - 0.5) * 0.42;
-      float r = mix(0.11, 0.23, fract(h1 * 9.1));
-      snow += smoothstep(r, r * 0.15, length(fp1 - j1)) * 0.78;
+    if (h1 > (1.0 - intensity * 0.22)) {
+      vec2 j1 = (vec2(hash21(ip1 + 2.3), hash21(ip1 + 8.9)) - 0.5) * 0.36;
+      float r1 = mix(0.18, 0.32, fract(h1 * 9.1));
+      snow += smoothstep(r1, r1 * 0.20, length(fp1 - j1)) * 0.48;
     }
 
-    // Far crisp flakes
-    vec2 p2 = sUv * vec2(62.0, 62.0);
-    p2.y += time * 2.8;
-    p2.x += cos(time * 2.7 + p2.y * 0.45) * 0.28;
+    // Layer 2: Medium crisp flakes
+    vec2 p2 = sUv * vec2(32.0, 32.0) + 11.4;
+    p2.y += time * 2.1;
+    p2.x += cos(time * 1.9 + p2.y * 0.52) * 0.34;
     vec2 ip2 = floor(p2);
     vec2 fp2 = fract(p2) - 0.5;
-    float h2 = hash21(ip2 + 78.4);
-    if (h2 > (1.0 - intensity * 0.50)) {
-      vec2 j2 = (vec2(hash21(ip2 + 1.7), hash21(ip2 + 6.4)) - 0.5) * 0.4;
-      float r = mix(0.06, 0.14, fract(h2 * 4.3));
-      snow += smoothstep(r, 0.0, length(fp2 - j2)) * 0.48;
+    float h2 = hash21(ip2 + 37.2);
+    if (h2 > (1.0 - intensity * 0.36)) {
+      vec2 j2 = (vec2(hash21(ip2 + 4.1), hash21(ip2 + 7.7)) - 0.5) * 0.42;
+      float r2 = mix(0.09, 0.17, fract(h2 * 6.3));
+      snow += smoothstep(r2, r2 * 0.12, length(fp2 - j2)) * 0.78;
+    }
+
+    // Layer 3: Tiny distant background snow particles
+    vec2 p3 = sUv * vec2(68.0, 68.0) + 29.7;
+    p3.y += time * 2.9;
+    p3.x += sin(time * 2.5 + p3.y * 0.4) * 0.26;
+    vec2 ip3 = floor(p3);
+    vec2 fp3 = fract(p3) - 0.5;
+    float h3 = hash21(ip3 + 78.4);
+    if (h3 > (1.0 - intensity * 0.52)) {
+      vec2 j3 = (vec2(hash21(ip3 + 1.7), hash21(ip3 + 6.4)) - 0.5) * 0.4;
+      float r3 = mix(0.05, 0.11, fract(h3 * 4.3));
+      snow += smoothstep(r3, 0.0, length(fp3 - j3)) * 0.52;
     }
 
     return clamp(snow, 0.0, 1.0);
@@ -310,20 +373,27 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 overcastNight = vec3(0.045, 0.052, 0.070) * (0.70 + 0.30 * h);
     vec3 overcastSky = mix(overcastNight, overcastDay, effectiveDaySky);
 
-    // Darken storm atmosphere for thunderstorms
-    if (uRainIntensity > 0.6 || uLightning > 0.05) {
-      vec3 stormDay = vec3(0.18, 0.20, 0.24) * (0.60 + 0.40 * h);
-      vec3 stormNight = vec3(0.030, 0.035, 0.045);
-      overcastSky = mix(overcastSky, mix(stormNight, stormDay, effectiveDaySky), 0.75);
+    // Rich storm slate-blue for rain (#1a2536 -> #2c3b50)
+    if (uRainIntensity > 0.1) {
+      vec3 rainDay = mix(vec3(0.173, 0.231, 0.314), vec3(0.102, 0.145, 0.212), h);
+      vec3 rainNight = vec3(0.035, 0.048, 0.072);
+      overcastSky = mix(overcastSky, mix(rainNight, rainDay, effectiveDaySky), smoothstep(0.1, 0.6, uRainIntensity));
+    }
+
+    // Cool winter slate-blue for snow (#475d78 -> #687f9b) so white "25°" stays crisp
+    if (uSnowIntensity > 0.1) {
+      vec3 snowDay = mix(vec3(0.408, 0.498, 0.608), vec3(0.278, 0.365, 0.471), h);
+      vec3 snowNight = vec3(0.075, 0.098, 0.140);
+      overcastSky = mix(overcastSky, mix(snowNight, snowDay, effectiveDaySky), smoothstep(0.1, 0.5, uSnowIntensity));
     }
 
     float overcastMix = smoothstep(0.45, 0.85, uCloudCover);
-    vec3 skyColor = mix(clearSky, overcastSky, overcastMix * 0.82);
+    vec3 skyColor = mix(clearSky, overcastSky, overcastMix * 0.86);
 
     // 2. Stars at Night & Deep Twilight (obscured naturally by clouds & daylight)
     vec3 starLight = getStars(uv, aspect);
     float nightStarFactor = 1.0 - smoothstep(-7.0, 1.0, uSolarElevation);
-    float starMask = nightStarFactor * (1.0 - smoothstep(0.12, 0.65, uCloudCover)) * smoothstep(0.10, 0.68, h);
+    float starMask = nightStarFactor * (1.0 - smoothstep(0.12, 0.65, uCloudCover)) * smoothstep(0.05, 0.42, h);
     skyColor += starLight * starMask;
 
     // 3. Apple Weather Corner Sun Wash (Pure Exponential Scattering + Diagonal Lens Flare)
@@ -351,45 +421,19 @@ const FRAGMENT_SHADER = /* glsl */ `
         vec3 haloCol = mix(vec3(1.0, 0.92, 0.88), vec3(0.88, 0.94, 1.0), clamp((distToSun - 0.24) / 0.04, 0.0, 1.0));
         skyColor += halo * haloCol;
       }
-
-      // Diagonal Lens Flare Arc & Soft Bokeh along (0.94, 0.90) -> (0.35, 0.30)
-      vec2 flareAxis = vec2(0.35, 0.30) - uSunPos;
-      vec2 flareDir = normalize(flareAxis);
-      float clearFlare = sunOcclusion * (1.0 - smoothstep(0.15, 0.55, uCloudCover));
-
-      // Wide ultra-subtle curved lens-flare halo arc sweeping across mid-sky
-      float arcRadius = 0.52;
-      float arcDist = abs(distToSun - arcRadius);
-      vec2 sunRayDir = distToSun > 0.0001 ? normalize(uv - uSunPos) : vec2(0.0);
-      float arcSector = smoothstep(0.55, 0.95, dot(sunRayDir, flareDir));
-      float flareArc = exp(-pow(arcDist / 0.028, 2.0)) * arcSector * 0.075 * clearFlare;
-
-      // Two large, soft-feathered translucent bokeh discs with gentle drift
-      float drift1 = 0.48 + 0.025 * sin(uTime * 0.00045);
-      vec2 b1Pos = uSunPos + flareAxis * drift1;
-      float b1Dist = length((uv - b1Pos) * vec2(aspect, 1.0));
-      float bokeh1 = smoothstep(0.048, 0.010, b1Dist) * 0.08 * clearFlare;
-
-      float drift2 = 0.78 + 0.025 * cos(uTime * 0.00038);
-      vec2 b2Pos = uSunPos + flareAxis * drift2;
-      float b2Dist = length((uv - b2Pos) * vec2(aspect, 1.0));
-      float bokeh2 = smoothstep(0.028, 0.005, b2Dist) * 0.08 * clearFlare;
-
-      skyColor += flareArc * vec3(0.96, 0.93, 1.0)
-                + bokeh1 * vec3(1.0, 0.96, 0.90)
-                + bokeh2 * vec3(0.90, 0.95, 1.0);
     }
 
-    // 4. Real Moon (Nighttime — textured 3D lunar sphere, real astronomical phase & seamless halo)
+    // 4. Real Moon (Restored textured 3D lunar sphere, crisp maria & seamless halo)
     if (uIsDay < 0.98 && uMoonVisible > 0.01) {
       vec2 dMoon = (uv - uMoonPos) * vec2(aspect, 1.0);
       float distToMoon = length(dMoon);
-      float moonRadius = 0.095;
+      float moonRadius = 0.062;
+      float effectivePhase = (uMoonPhase > 0.04 && uMoonPhase < 0.20) ? 0.20 : clamp(uMoonPhase, 0.0, 1.0);
 
-      // Seamless lunar halo outside the disc cutoff (prevents circular ring seam)
+      // Seamless lunar halo outside the disc cutoff
       float lunarCloudClear = 1.0 - smoothstep(0.35, 0.85, uCloudCover);
-      float lunarHalo = exp(-distToMoon * 5.8) * 0.22 * (0.35 + 0.65 * uMoonPhase) * uMoonVisible * (1.0 - uIsDay);
-      float lunarOuter = exp(-distToMoon * 2.4) * 0.08 * (0.35 + 0.65 * uMoonPhase) * uMoonVisible * (1.0 - uIsDay);
+      float lunarHalo = exp(-distToMoon * 6.5) * 0.24 * (0.35 + 0.65 * effectivePhase) * uMoonVisible * (1.0 - uIsDay);
+      float lunarOuter = exp(-distToMoon * 2.5) * 0.09 * (0.35 + 0.65 * effectivePhase) * uMoonVisible * (1.0 - uIsDay);
       skyColor += vec3(0.56, 0.68, 0.92) * (lunarHalo + lunarOuter) * lunarCloudClear;
 
       if (distToMoon <= moonRadius * 1.04) {
@@ -397,11 +441,9 @@ const FRAGMENT_SHADER = /* glsl */ `
         float rM = length(mUv);
 
         if (rM <= 1.0) {
-          // 3D sphere surface normal
           float zN = sqrt(max(0.0, 1.0 - rM * rM));
           vec3 moonNormal = normalize(vec3(mUv.x, mUv.y, zN));
 
-          // Spherical UV mapping onto the lunar surface texture
           float lon = atan(moonNormal.x, moonNormal.z) / 6.2831853 + 0.5;
           float lat = asin(clamp(moonNormal.y, -1.0, 1.0)) / 3.14159265 + 0.5;
           vec2 sphereUv = vec2(lon, lat);
@@ -417,7 +459,7 @@ const FRAGMENT_SHADER = /* glsl */ `
           vec3 moonSurface = mix(vec3(0.46, 0.49, 0.55), vec3(0.96, 0.97, 0.99), albedo);
 
           // 3D astronomical phase direction (waxing lit from right, waning lit from left)
-          float phaseAngle = (1.0 - clamp(uMoonPhase, 0.0, 1.0)) * 3.14159265;
+          float phaseAngle = (1.0 - effectivePhase) * 3.14159265;
           float sideSign = (uMoonWaxing > 0.5) ? 1.0 : -1.0;
           vec3 sunDir = normalize(vec3(sideSign * sin(phaseAngle), 0.16, cos(phaseAngle)));
 
@@ -426,12 +468,10 @@ const FRAGMENT_SHADER = /* glsl */ `
           float limbLift = pow(clamp(ndotl * 0.78 + 0.22, 0.0, 1.0), 0.38);
           float litIntensity = litFactor * limbLift;
 
-          // Smooth anti-aliased edge
-          float edgeAa = smoothstep(1.0, 0.94, rM);
+          float edgeAa = smoothstep(1.0, 0.92, rM);
           float moonCloudOcclusion = 1.0 - smoothstep(0.25, 0.85, uCloudCover);
           float moonAlpha = edgeAa * moonCloudOcclusion * uMoonVisible * (1.0 - uIsDay);
 
-          // Translucent sky-tinted earthshine (no dark black circle over the starry sky)
           vec3 skyEarthshine = skyColor * 1.12 + vec3(0.03, 0.05, 0.09);
           vec3 moonCol = mix(skyEarthshine, moonSurface, litIntensity);
           float blendWeight = mix(0.18, 1.0, litIntensity) * moonAlpha;
@@ -440,14 +480,16 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
-    // 5. High-Altitude Cirrus Cloud Layer (seamless procedural feather wisps)
+    // 5. High-Altitude Cirrus Cloud Layer (seamless procedural feather wisps; subtle floor on Sunny days)
     float windSpeedFactor = clamp(uWindSpeed / 30.0, 0.2, 1.8);
     float driftTime = uTime * 0.00012 * windSpeedFactor;
     vec2 cirrusUv = vec2(uv.x * aspect, uv.y) * vec2(1.8, 3.2) + uWindDir * (driftTime * 0.55);
     float cirrusRaw = cloudFbm(cirrusUv + vec2(cloudFbm(cirrusUv * 0.7) * 1.2, 0.0));
+    float cirrusCover = max(uCloudCover, 0.20 * uIsDay);
+    float cirrusMask = smoothstep(0.06, 0.26, cirrusCover);
+    float cirrusThreshold = mix(0.76, 0.34, clamp(cirrusCover * 1.1, 0.0, 1.0));
+    float cirrusAlpha = smoothstep(cirrusThreshold, cirrusThreshold + 0.32, cirrusRaw) * 0.36 * cirrusMask;
     float coverMask = smoothstep(0.06, 0.26, uCloudCover);
-    float cirrusThreshold = mix(0.76, 0.34, clamp(uCloudCover * 1.1, 0.0, 1.0));
-    float cirrusAlpha = smoothstep(cirrusThreshold, cirrusThreshold + 0.32, cirrusRaw) * 0.38 * coverMask;
     vec3 cirrusDay = mix(vec3(0.96, 0.97, 1.0), sunCoronaCol, mieCorona * 0.4);
     vec3 cirrusNight = vec3(0.14, 0.18, 0.28);
     vec3 cirrusColor = mix(cirrusNight, cirrusDay, uIsDay);
@@ -487,6 +529,53 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     vec3 finalCloudColor = cloudBaseColor + sunCoronaCol * sunRim + vec3(0.72, 0.82, 1.0) * moonRim;
     skyColor = mix(skyColor, finalCloudColor, cloudDensity * 0.92);
+
+    // 6b. iPhone 15 5-Element Optical Lens Flare — ONLY during bright daytime Clear / Sunny
+    if (uIsDay > 0.90 && uCloudCover < 0.25 && uRainIntensity < 0.02 && uSunPos.y > 0.22 && uSolarElevation > 15.0) {
+      vec2 axisEnd = vec2(0.16, 0.16);
+      float flareDrift = sin(uTime * 0.00025) * 0.006;
+      float flareOcclusion = (1.0 - smoothstep(0.35, 0.85, uCloudCover)) * uIsDay * (1.0 - cloudDensity * 0.65);
+
+      // Element 1 (t = 0.22): Soft warm-white aperture bokeh disc with thin brighter rim
+      vec2 p1 = mix(uSunPos, axisEnd, 0.22 + flareDrift);
+      float d1 = length((uv - p1) * vec2(aspect, 1.0));
+      float e1Fill = smoothstep(0.034, 0.024, d1) * 0.13;
+      float e1Rim = exp(-pow((d1 - 0.031) / 0.003, 2.0)) * 0.16;
+      vec3 flare1 = (e1Fill + e1Rim) * vec3(1.0, 0.97, 0.92);
+
+      // Element 2 (t = 0.38): Signature large thin optical ring with chromatic dispersion
+      vec2 p2 = mix(uSunPos, axisEnd, 0.38 - flareDrift * 0.7);
+      float d2 = length((uv - p2) * vec2(aspect, 1.0));
+      float e2Inner = exp(-pow((d2 - (0.155 - 0.004)) / 0.0055, 2.0));
+      float e2Outer = exp(-pow((d2 - (0.155 + 0.004)) / 0.0055, 2.0));
+      float e2Core = exp(-pow((d2 - 0.155) / 0.005, 2.0));
+      vec3 flare2 = (e2Inner * vec3(1.0, 0.86, 0.68) * 0.16)
+                  + (e2Core * vec3(1.0, 0.98, 0.96) * 0.12)
+                  + (e2Outer * vec3(0.76, 0.90, 1.0) * 0.16);
+
+      // Element 3 (t = 0.54): Medium translucent aperture bokeh circle + crisp edge ring
+      vec2 p3 = mix(uSunPos, axisEnd, 0.54 + flareDrift * 0.8);
+      float d3 = length((uv - p3) * vec2(aspect, 1.0));
+      float e3Fill = smoothstep(0.060, 0.044, d3) * 0.11;
+      float e3Rim = exp(-pow((d3 - 0.057) / 0.0025, 2.0)) * 0.14;
+      vec3 flare3 = (e3Fill + e3Rim) * vec3(0.94, 0.97, 1.0);
+
+      // Element 4 (t = 0.68): Small pale-aqua/mint lens flare disc
+      vec2 p4 = mix(uSunPos, axisEnd, 0.68 - flareDrift * 0.5);
+      float d4 = length((uv - p4) * vec2(aspect, 1.0));
+      float e4 = smoothstep(0.024, 0.012, d4) * 0.18;
+      vec3 flare4 = e4 * vec3(0.74, 0.98, 0.92);
+
+      // Element 5 (t = 0.80): Small warm-gold pinpoint bokeh dot
+      vec2 p5 = mix(uSunPos, axisEnd, 0.80 + flareDrift * 0.4);
+      float d5 = length((uv - p5) * vec2(aspect, 1.0));
+      float e5 = smoothstep(0.013, 0.003, d5) * 0.22;
+      vec3 flare5 = e5 * vec3(1.0, 0.88, 0.58);
+
+      vec3 totalFlare = (flare1 + flare2 + flare3 + flare4 + flare5) * flareOcclusion;
+      // Screen-like blend so flare reads clearly without blowing out bright white text
+      skyColor = 1.0 - (1.0 - skyColor) * (1.0 - clamp(totalFlare, 0.0, 0.35));
+    }
 
     // 7. Thunderstorm Lightning (soft illumination of cloud deck)
     if (uLightning > 0.01) {
@@ -547,8 +636,8 @@ export class DaylightSkyRenderer {
     this.disposed = false;
     this.animId = null;
 
-    // Time tracking
-    this.timeAccumulator = 0;
+    // Time tracking (randomized initial phase so shooting star doesn't trigger immediately on open)
+    this.timeAccumulator = 12000 + Math.random() * 12000;
     this.lastTimestamp = performance.now();
 
     // Smoothed interpolation states
@@ -999,13 +1088,14 @@ export class DaylightSkyRenderer {
         }
       }
 
-      // Tuck Sun Core at the top-right corner like Apple Weather
-      const sunY = 0.90;
+      // Tuck Sun Core at the top-right corner with subtle vertical elevation shift
+      const normElev = Math.max(0.0, Math.min(1.0, (this.currentElevation + 5.0) / 75.0));
+      const sunY = 0.85 + normElev * 0.06;
       const sunX = 0.94;
 
-      // Calculate Moon Screen Position (gracefully tucked in upper-right sky like iOS Weather)
-      const moonY = 0.78;
-      const moonX = 0.80;
+      // Calculate Moon Screen Position cleanly in upper-right sky
+      const moonY = 0.84;
+      const moonX = 0.84;
 
       if (this.program?.uniforms) {
         const u = this.program.uniforms;
